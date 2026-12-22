@@ -1,0 +1,6 @@
+{
+  "name": "Photon",
+  "description": "Estudio nativo de dibujo y edición BMP indexado de 8 bits para máquinas Santoni TOP2 y EVO (Photon).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

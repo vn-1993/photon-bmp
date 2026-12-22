@@ -1,0 +1,3709 @@
+package com.example.studio
+
+import android.Manifest
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.engine.AreaSelectionEngine
+import com.example.engine.AreaSelectionRect
+import com.example.engine.BmpCodec
+import com.example.engine.BoxVectorObject
+import com.example.engine.ConversionProfile
+import com.example.engine.ConversionRepository
+import com.example.engine.ContourEngine
+import com.example.engine.CurveObj
+import com.example.engine.DefaultPatterns
+import com.example.engine.DrawTool
+import com.example.engine.EllipseObj
+import com.example.engine.FreehandObj
+import com.example.engine.HardRasterizer
+import com.example.engine.ImageImportProcessor
+import com.example.engine.ImageOverlayObj
+import com.example.engine.IndexCleanup
+import com.example.engine.SdiDisFolders
+import com.example.engine.LineObj
+import com.example.engine.MirrorMode
+import com.example.engine.PaletteMode
+import com.example.engine.PatternContainer
+import com.example.engine.PatternLibraryData
+import com.example.engine.PatternRepository
+import com.example.engine.PatternViewMode
+import com.example.engine.PhotonPalette
+import com.example.engine.PreparedOverlayImport
+import com.example.engine.RectObj
+import com.example.engine.StitchPattern
+import com.example.engine.TriangleObj
+import com.example.engine.Vec2
+import com.example.engine.VectorGeometry
+import com.example.engine.VectorObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.roundToInt
+
+private data class HistoryEntry(
+    val label: String,
+    val objects: List<VectorObject>,
+    val selectedId: Int?,
+    val baseIdxSnapshot: ByteArray?,
+    val baseTransparentSnapshot: BooleanArray? = null,
+)
+
+class StudioViewModel : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        StudioUiState(
+            containers = DefaultPatterns.defaultContainers(),
+            patterns = DefaultPatterns.starterPatterns(),
+        )
+    )
+    val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
+
+    var palette: ByteArray = PhotonPalette.buildMasterPalette(null)
+        private set
+    private var baseIdx: ByteArray = ByteArray(0)
+    private var baseTransparent: BooleanArray? = null
+    private var backingBitmap: Bitmap? = null
+    private var backingProtectedBitmap: Bitmap? = null
+    private var patternRepository: PatternRepository? = null
+    private var conversionRepository: ConversionRepository? = null
+    private var conversionProfilesCache: List<ConversionProfile> = emptyList()
+    private var repoLoaded: Boolean = false
+
+    private var nextId: Int = 1
+    // Contorno (v6): buffer compuesto sobre el que trabaja el modal + generación anti-obsoleta
+    private var contourBase: ByteArray? = null
+    private var contourBaseTransparent: BooleanArray? = null
+    private var contourGeneration: Int = 0
+    private val history = ArrayList<HistoryEntry>(40)
+    private var historyPos: Int = -1
+    private var hasAutoFitted: Boolean = false
+    private var toastJob: Job? = null
+    private var draftStartJoinCandidate: CurveJoinState? = null
+
+    init {
+        createBlankCanvas(
+            width = 1440,
+            height = 4360,
+            fillIdx = 11,
+            name = "lienzo_santoni",
+            withStarterBands = true,
+            announce = "Listo · Herramientas abajo y paleta fija a la derecha",
+        )
+    }
+
+    fun ensurePatternRepositoryLoaded(context: Context) {
+        if (repoLoaded) return
+        repoLoaded = true
+        val repo = PatternRepository(context.applicationContext)
+        patternRepository = repo
+        val convRepo = ConversionRepository(context.applicationContext)
+        conversionRepository = convRepo
+        viewModelScope.launch {
+            val data = withContext(Dispatchers.IO) { repo.load() }
+            conversionProfilesCache = withContext(Dispatchers.IO) { convRepo.load() }
+            _uiState.update {
+                it.copy(
+                    containers = data.containers,
+                    patterns = data.patterns,
+                    patternViewMode = data.viewMode,
+                )
+            }
+        }
+    }
+
+    private fun persistPatternLibrary() {
+        val repo = patternRepository ?: return
+        val st = _uiState.value
+        val snapshot = PatternLibraryData(
+            containers = st.containers,
+            patterns = st.patterns,
+            viewMode = st.patternViewMode,
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.save(snapshot)
+        }
+    }
+
+    fun getPixelIndexAt(ix: Float, iy: Float): Int? {
+        val st = _uiState.value
+        val x = ix.roundToInt()
+        val y = iy.roundToInt()
+        if (x !in 0 until st.canvasWidth || y !in 0 until st.canvasHeight) return null
+        val pos = y * st.canvasWidth + x
+        if (pos !in baseIdx.indices) return null
+        return baseIdx[pos].toInt() and 0xFF
+    }
+
+    fun onViewportSized(width: Float, height: Float) {
+        if (width <= 0f || height <= 0f) return
+        val prev = _uiState.value
+        val changed = abs(prev.viewportWidth - width) > 1f || abs(prev.viewportHeight - height) > 1f
+        if (!changed) return
+        _uiState.update { it.copy(viewportWidth = width, viewportHeight = height) }
+        if (!hasAutoFitted && prev.baseBitmap != null) {
+            hasAutoFitted = true
+            fitToScreen()
+        }
+    }
+
+    // =========================================================================
+    // BASE BMP CREATION / OPEN / EXPORT
+    // =========================================================================
+    fun createBlankCanvas(
+        width: Int,
+        height: Int,
+        fillIdx: Int = 11,
+        name: String = "nuevo_${width}x${height}",
+        withStarterBands: Boolean = false,
+        announce: String? = "Lienzo limpio ${width}×${height} creado",
+    ) {
+        val safeW = width.coerceIn(64, 4096)
+        val safeH = height.coerceIn(64, 8000)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, showNewDialog = false) }
+            val result = withContext(Dispatchers.Default) {
+                val pal = PhotonPalette.buildMasterPalette(null)
+                val buf = ByteArray(safeW * safeH) { fillIdx.toByte() }
+                if (withStarterBands) {
+                    val cuffH = (safeH * 0.042f).roundToInt()
+                    for (y in (safeH - cuffH) until safeH) {
+                        val row = y * safeW
+                        for (x in 0 until safeW) buf[row + x] = 12
+                    }
+                    val topH = (safeH * 0.025f).roundToInt()
+                    for (y in 0 until topH) {
+                        val row = y * safeW
+                        for (x in 0 until safeW) buf[row + x] = 6
+                    }
+                }
+                val bmp = BmpCodec.indicesToBitmap(buf, safeW, safeH, pal)
+                Triple(pal, buf, bmp)
+            }
+            palette = result.first
+            baseIdx = result.second
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = result.third
+            backingProtectedBitmap = null
+            nextId = 1
+            history.clear()
+            historyPos = -1
+
+            _uiState.update {
+                it.copy(
+                    fileName = name,
+                    canvasWidth = safeW,
+                    canvasHeight = safeH,
+                    baseBitmap = result.third.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            pushHistory("Inicio", includeBase = true)
+            if (_uiState.value.viewportWidth > 0f && _uiState.value.viewportHeight > 0f) {
+                hasAutoFitted = true
+                fitToScreen()
+            } else {
+                hasAutoFitted = false
+            }
+            if (announce != null) showToast(announce, 3200)
+        }
+    }
+
+    fun loadImageFromUri(contentResolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val displayName = resolveDisplayName(contentResolver, uri)
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "patron_santoni"
+                    val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@withContext null
+                    val decoded = BmpCodec.decodeImageBytes(rawBytes) ?: return@withContext null
+                    val bmp = BmpCodec.indicesToBitmap(
+                        decoded.indices,
+                        decoded.width,
+                        decoded.height,
+                        decoded.palette,
+                    )
+                    Triple(displayName, decoded, bmp)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            if (loaded == null) {
+                _uiState.update { it.copy(isBusy = false) }
+                showToast("No se pudo leer el archivo BMP o imagen")
+                return@launch
+            }
+
+            val (baseName, decoded, bmp) = loaded
+            palette = decoded.palette
+            baseIdx = decoded.indices
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = bmp
+            backingProtectedBitmap = null
+            nextId = 1
+            history.clear()
+            historyPos = -1
+
+            _uiState.update {
+                it.copy(
+                    fileName = baseName,
+                    canvasWidth = decoded.width,
+                    canvasHeight = decoded.height,
+                    baseBitmap = bmp.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            pushHistory("Abrir BMP", includeBase = true)
+            fitToScreen()
+            val modeTag = if (decoded.isNative8Bit) "8-bit exacto" else "cuantizado TOP2/EVO"
+            showToast("Cargado ${decoded.width}×${decoded.height} · $modeTag", 3400)
+        }
+    }
+
+    fun exportPhotonBmpToUri(contentResolver: ContentResolver, uri: Uri) {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val objectsCopy = st.objects
+        val protectedCopy = st.protectedColors
+        val baseCopy = baseIdx.copyOf()
+        val palCopy = palette.copyOf()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
+            showToast("Generando BMP 8-bit indexado para Photon…", 1800)
+
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                        baseIdx = baseCopy,
+                        width = w,
+                        height = h,
+                        objects = objectsCopy,
+                        protectedColors = protectedCopy,
+                    )
+                    val used = BooleanArray(256)
+                    var uniqueCount = 0
+                    var usesEvo = false
+                    for (b in merged) {
+                        val ci = b.toInt() and 0xFF
+                        if (!used[ci]) {
+                            used[ci] = true
+                            uniqueCount++
+                            if (PhotonPalette.colorForIndexOrNull(ci)?.isEvo == true) {
+                                usesEvo = true
+                            }
+                        }
+                    }
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        BmpCodec.writeBmp8Bit(merged, w, h, palCopy, out)
+                    } ?: return@withContext null
+                    Pair(uniqueCount, usesEvo)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            _uiState.update { it.copy(isBusy = false) }
+            if (result == null) {
+                showToast("Error al guardar el archivo BMP")
+            } else {
+                val (colorCount, usesEvo) = result
+                val compat = if (usesEvo || colorCount > 21) "Requiere EVO" else "Compatible TOP2"
+                showToast("Guardado ${w}×${h} · $colorCount colores · $compat", 4200)
+            }
+        }
+    }
+
+    fun suggestedExportFileName(): String = "${_uiState.value.fileName}_photon_editado.bmp"
+
+    // =========================================================================
+    // CONVERSIÓN SDI → DIS (machote sólido → diseño de trabajo con puntadas)
+    // =========================================================================
+
+    fun conversionProfiles(): List<ConversionProfile> = conversionProfilesCache
+
+    fun saveConversionProfile(name: String, map: Map<Int, String>) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || map.isEmpty()) return
+        val next = conversionProfilesCache.filterNot {
+            it.name.equals(cleanName, ignoreCase = true)
+        } + ConversionProfile(name = cleanName, patternByColorIdx = LinkedHashMap(map))
+        conversionProfilesCache = next
+        val repo = conversionRepository ?: return
+        viewModelScope.launch(Dispatchers.IO) { repo.save(next) }
+    }
+
+    fun deleteConversionProfile(name: String) {
+        val next = conversionProfilesCache.filterNot { it.name == name }
+        if (next.size == conversionProfilesCache.size) return
+        conversionProfilesCache = next
+        val repo = conversionRepository ?: return
+        viewModelScope.launch(Dispatchers.IO) { repo.save(next) }
+    }
+
+    /** Índices de color distintos presentes en el lienzo ya aplanado (base + objetos), ordenados. */
+    fun distinctCanvasColorIdxs(): List<Int> {
+        val st = _uiState.value
+        val buf = buildCompositeIndexBuffer(st)
+        val seen = BooleanArray(256)
+        for (b in buf) {
+            seen[b.toInt() and 0xFF] = true
+        }
+        return (0..255).filter { seen[it] }
+    }
+
+    /** Codifica sincrónicamente el BMP 8-bit del lienzo actual (base + objetos) a bytes. */
+    fun saveCurrentCanvasBmpBytes(): ByteArray? {
+        val st = _uiState.value
+        return try {
+            val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                baseIdx = baseIdx,
+                width = st.canvasWidth,
+                height = st.canvasHeight,
+                objects = st.objects,
+                protectedColors = st.protectedColors,
+            )
+            val baos = ByteArrayOutputStream()
+            BmpCodec.writeBmp8Bit(merged, st.canvasWidth, st.canvasHeight, palette, baos)
+            baos.toByteArray()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Convierte el machote actual (SDI, colores sólidos) a diseño de trabajo (DIS):
+     * cada color sólido con patrón asignado se rellena con ese patrón usando siempre
+     * puntada Negro idx 1 sobre fondo Amarillo limón idx 4 (nunca transparente).
+     * El resultado queda como nueva base y el nombre del archivo gana el sufijo "_dis".
+     * [onConverted] se invoca al terminar con el nombre de archivo ya actualizado.
+     */
+    fun convertCurrentCanvasToDis(
+        mapping: Map<Int, StitchPattern>,
+        onConverted: ((String) -> Unit)? = null,
+    ) {
+        if (mapping.isEmpty()) {
+            showToast("Elige al menos un patrón para convertir")
+            return
+        }
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val converted = withContext(Dispatchers.Default) {
+                val composite = buildCompositeIndexBuffer(st)
+                val out = ByteArray(composite.size)
+                for (y in 0 until h) {
+                    val row = y * w
+                    for (x in 0 until w) {
+                        val pos = row + x
+                        val c = composite[pos].toInt() and 0xFF
+                        val pattern = mapping[c]
+                        out[pos] = if (pattern != null) {
+                            (pattern.sampleColorIndex(x, y, 1, 4, false) ?: c).toByte()
+                        } else {
+                            c.toByte()
+                        }
+                    }
+                }
+                out
+            }
+            val oldBmp = backingBitmap
+            baseIdx = converted
+            baseTransparent = null
+            val bmp = BmpCodec.indicesToBitmap(converted, w, h, palette)
+            backingBitmap = bmp
+            val newName = if (st.fileName.endsWith("_dis")) st.fileName else "${st.fileName}_dis"
+            _uiState.update {
+                it.copy(
+                    baseBitmap = bmp.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    fileName = newName,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (st.protectedColors.isNotEmpty()) rebuildProtectedMaskAsync(st.protectedColors)
+            pushHistory("Convertir SDI a DIS", includeBase = true)
+            showToast("Convertido a DIS: ${mapping.size} colores con puntada", 3600)
+            onConverted?.invoke(newName)
+        }
+    }
+
+    // =========================================================================
+    // COLOR PROTECTION & 2-SECOND HOLD MENU
+    // =========================================================================
+    fun openColorOptions(idx: Int) {
+        _uiState.update { it.copy(colorOptionsTargetIdx = idx) }
+    }
+
+    fun dismissColorOptions() {
+        _uiState.update { it.copy(colorOptionsTargetIdx = null) }
+    }
+
+    fun toggleProtectColor(idx: Int) {
+        val cur = _uiState.value.protectedColors
+        val next = if (idx in cur) cur - idx else cur + idx
+        applyProtectedColors(next)
+        val c = PhotonPalette.colorForIndex(idx)
+        showToast(
+            if (idx in next) "Color protegido: ${c.name} (idx $idx)"
+            else "Protección quitada: ${c.name} (idx $idx)"
+        )
+    }
+
+    fun protectAllActiveColors() {
+        val idxSnap = baseIdx.copyOf()
+        viewModelScope.launch {
+            val activeSet = withContext(Dispatchers.Default) {
+                val present = BooleanArray(256)
+                for (b in idxSnap) {
+                    present[b.toInt() and 0xFF] = true
+                }
+                val result = LinkedHashSet<Int>()
+                for (i in 0 until 256) {
+                    if (present[i]) result.add(i)
+                }
+                result
+            }
+            if (activeSet.isEmpty()) {
+                showToast("No hay colores activos en el BMP")
+                return@launch
+            }
+            applyProtectedColors(activeSet)
+            showToast("${activeSet.size} color(es) activos del BMP protegidos")
+        }
+    }
+
+    fun unprotectSingleColor(idx: Int) {
+        val cur = _uiState.value.protectedColors
+        if (idx !in cur) return
+        val next = cur - idx
+        applyProtectedColors(next)
+        val c = PhotonPalette.colorForIndex(idx)
+        showToast("Protección quitada: ${c.name} (idx $idx)")
+    }
+
+    fun protectAllExcept(idx: Int) {
+        val idxSnap = baseIdx.copyOf()
+        viewModelScope.launch {
+            val activeSet = withContext(Dispatchers.Default) {
+                val present = BooleanArray(256)
+                for (b in idxSnap) {
+                    present[b.toInt() and 0xFF] = true
+                }
+                val result = LinkedHashSet<Int>()
+                for (i in 0 until 256) {
+                    if (present[i] && i != idx) result.add(i)
+                }
+                result
+            }
+            applyProtectedColors(activeSet)
+            val c = PhotonPalette.colorForIndex(idx)
+            showToast("Todo protegido EXCEPTO ${c.name} (idx $idx)")
+        }
+    }
+
+    fun clearProtectedColors() {
+        if (_uiState.value.protectedColors.isEmpty()) return
+        applyProtectedColors(emptySet())
+        showToast("Todos los colores desprotegidos")
+    }
+
+    // =========================================================================
+    // CONTORNO (v6; corregido en v7) — herramienta del botón flotante y modal
+    // desde el menú del color. El borde del color OBJETIVO se pinta con OTRO
+    // color (el color del contorno), nunca con el mismo.
+    // =========================================================================
+
+    /** Color de contorno por defecto: el color activo si sirve; si no, uno fijo distinto. */
+    private fun defaultContourIdx(targetIdx: Int, activeIdx: Int): Int {
+        if (activeIdx != targetIdx) return activeIdx
+        for (cand in intArrayOf(3, 1, 9, 5, 12)) if (cand != targetIdx) return cand
+        return if (targetIdx != 1) 1 else 3
+    }
+
+    /**
+     * Herramienta «Contorno» del botón flotante: un toque en el lienzo elige el
+     * color bajo el dedo (objetos primero, luego el BMP base, igual que el
+     * gotero) como color OBJETIVO y abre el modal de contorno.
+     */
+    fun pickContourTargetAt(ix: Float, iy: Float) {
+        val st = _uiState.value
+        val x = ix.roundToInt()
+        val y = iy.roundToInt()
+        if (x !in 0 until st.canvasWidth || y !in 0 until st.canvasHeight) return
+        val tol = 4f / max(0.05f, st.zoom)
+        var foundIdx: Int? = null
+        for (i in st.objects.lastIndex downTo 0) {
+            val o = st.objects[i]
+            if (!o.hidden && VectorGeometry.hitTestObject(o, x.toFloat(), y.toFloat(), tol, ignoreLocked = true)) {
+                foundIdx = o.colorIdx
+                break
+            }
+        }
+        if (foundIdx == null) {
+            foundIdx = getPixelIndexAt(x.toFloat(), y.toFloat())
+        }
+        if (foundIdx != null) {
+            openContourDialog(foundIdx)
+        } else {
+            showToast("No se encontró ningún color ahí")
+        }
+    }
+
+    /**
+     * Abre el modal de contorno para [idx] (color objetivo): calcula los colores
+     * vecinos que el contorno tocaría y genera el primer preview. La protección
+     * dentro del modal arranca desde la protección global actual. El color del
+     * contorno arranca en el color activo (si es distinto del objetivo).
+     */
+    fun openContourDialog(idx: Int) {
+        val st = _uiState.value
+        if (baseIdx.isEmpty()) {
+            showToast("No hay BMP cargado")
+            return
+        }
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val composite = buildCompositeIndexBuffer(st)
+        contourBase = composite
+        contourBaseTransparent = baseTransparent?.copyOf()
+        val gen = ++contourGeneration
+        _uiState.update {
+            it.copy(
+                colorOptionsTargetIdx = null,
+                contourUi = ContourUiState(
+                    targetIdx = idx,
+                    contourIdx = defaultContourIdx(idx, st.colorIdx),
+                    protectedInModal = st.protectedColors,
+                    thickness = 1,
+                    working = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val affected = withContext(Dispatchers.Default) {
+                ContourEngine.affectedColors(composite, w, h, idx, defaultContourIdx(idx, st.colorIdx))
+            }
+            if (gen != contourGeneration) return@launch
+            _uiState.update { s ->
+                val cu = s.contourUi ?: return@update s
+                if (cu.targetIdx != idx) return@update s
+                s.copy(
+                    contourUi = cu.copy(
+                        affectedColors = affected.map { it.first },
+                    )
+                )
+            }
+            recomputeContourPreview()
+        }
+    }
+
+    fun dismissContourDialog() {
+        contourGeneration++
+        contourBase = null
+        contourBaseTransparent = null
+        _uiState.update { it.copy(contourUi = null) }
+    }
+
+    /** Protege/desprotege un color afectado dentro del modal (y en la protección global). */
+    fun toggleContourProtection(idx: Int) {
+        val st = _uiState.value
+        val cu = st.contourUi ?: return
+        if (idx == cu.targetIdx || idx == cu.contourIdx) return
+        val nextModal = if (idx in cu.protectedInModal) {
+            cu.protectedInModal - idx
+        } else {
+            cu.protectedInModal + idx
+        }
+        _uiState.update { it.copy(contourUi = cu.copy(protectedInModal = nextModal)) }
+        // Sincroniza con el sistema de protección existente (sin cerrar menús)
+        val nextGlobal = if (idx in nextModal) {
+            st.protectedColors + idx
+        } else {
+            st.protectedColors - idx
+        }
+        if (nextGlobal != st.protectedColors) {
+            _uiState.update { it.copy(protectedColors = nextGlobal) }
+            rebuildProtectedMaskAsync(nextGlobal)
+        }
+        val c = PhotonPalette.colorForIndex(idx)
+        showToast(
+            if (idx in nextModal) "Protegido del contorno: ${c.name} (idx $idx)"
+            else "Sin protección: ${c.name} (idx $idx) SÍ se tocará"
+        )
+        recomputeContourPreview()
+    }
+
+    fun setContourThickness(thickness: Int) {
+        val cu = _uiState.value.contourUi ?: return
+        val t = thickness.coerceIn(1, 3)
+        if (t == cu.thickness) return
+        _uiState.update { it.copy(contourUi = cu.copy(thickness = t)) }
+        recomputeContourPreview()
+    }
+
+    /**
+     * v7: elige el COLOR DEL CONTORNO (con el que se pinta el borde). Debe ser
+     * DISTINTO del color objetivo; si eligen el mismo, se avisa y no se cambia.
+     */
+    fun setContourColor(idx: Int) {
+        val cu = _uiState.value.contourUi ?: return
+        if (idx == cu.targetIdx) {
+            showToast("El contorno se pinta con OTRO color: elige uno distinto al color objetivo")
+            return
+        }
+        if (idx == cu.contourIdx) return
+        _uiState.update { it.copy(contourUi = cu.copy(contourIdx = idx)) }
+        val c = PhotonPalette.colorForIndex(idx)
+        showToast("Color del contorno: ${c.name} (idx $idx)")
+        recomputeContourPreview()
+    }
+
+    private fun recomputeContourPreview() {
+        val st = _uiState.value
+        val cu = st.contourUi ?: return
+        val base = contourBase ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val palSnap = palette.copyOf()
+        val transSnap = contourBaseTransparent
+        val gen = ++contourGeneration
+        _uiState.update { s ->
+            val c = s.contourUi ?: return@update s
+            s.copy(contourUi = c.copy(working = true))
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                val sim = ContourEngine.simulateContour(
+                    src = base,
+                    width = w,
+                    height = h,
+                    targetIdx = cu.targetIdx,
+                    contourIdx = cu.contourIdx,
+                    protectedColors = cu.protectedInModal,
+                    thickness = cu.thickness,
+                )
+                val bmp = BmpCodec.indicesToBitmap(sim.indices, w, h, palSnap, transSnap)
+                sim to bmp
+            }
+            if (gen != contourGeneration) {
+                result.second.recycle()
+                return@launch
+            }
+            _uiState.update { s ->
+                val c = s.contourUi ?: return@update s
+                if (c.targetIdx != cu.targetIdx) return@update s
+                s.copy(
+                    contourUi = c.copy(
+                        previewBitmap = result.second.asImageBitmap(),
+                        changedByColor = result.first.changedByColor,
+                        totalChanged = result.first.totalChanged,
+                        working = false,
+                    )
+                )
+            }
+        }
+    }
+
+    /** Aplica el contorno al lienzo (hornea el resultado como nueva base) y cierra el modal. */
+    fun applyContour() {
+        val st = _uiState.value
+        val cu = st.contourUi ?: return
+        val base = contourBase ?: return
+        if (cu.working) return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val sim = ContourEngine.simulateContour(
+                    src = base,
+                    width = w,
+                    height = h,
+                    targetIdx = cu.targetIdx,
+                    contourIdx = cu.contourIdx,
+                    protectedColors = cu.protectedInModal,
+                    thickness = cu.thickness,
+                )
+                // Los píxeles nuevos del contorno dejan de ser «transparentes» si lo eran
+                val nextTrans = contourBaseTransparent?.let { trans ->
+                    val copy = trans.copyOf()
+                    var any = false
+                    for (i in sim.indices.indices) {
+                        if (copy[i] && sim.indices[i] != base[i]) copy[i] = false
+                        if (copy[i]) any = true
+                    }
+                    if (any) copy else null
+                }
+                val bmp = BmpCodec.indicesToBitmap(sim.indices, w, h, palSnap, nextTrans)
+                Triple(sim, nextTrans, bmp)
+            }
+            baseIdx = result.first.indices
+            baseTransparent = result.second
+            val oldBmp = backingBitmap
+            backingBitmap = result.third
+            contourGeneration++
+            contourBase = null
+            contourBaseTransparent = null
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.third.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = result.second != null,
+                    contourUi = null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            pushHistory("Contorno idx ${cu.targetIdx} con idx ${cu.contourIdx}", includeBase = true)
+            showToast(
+                "Contorno aplicado: ${result.first.totalChanged} píxeles de ${PhotonPalette.colorForIndex(cu.contourIdx).name} (idx ${cu.contourIdx}) alrededor de ${PhotonPalette.colorForIndex(cu.targetIdx).name} (idx ${cu.targetIdx})",
+                3600,
+            )
+        }
+    }
+
+    fun toggleLockObjectsByColor(idx: Int) {
+        val matching = _uiState.value.objects.filter { it.colorIdx == idx }
+        if (matching.isEmpty()) {
+            showToast("No hay objetos dibujados con idx $idx")
+            return
+        }
+        val shouldLock = matching.any { !it.locked }
+        _uiState.update { st ->
+            val updated = st.objects.map { o ->
+                if (o.colorIdx == idx) o.withLocked(shouldLock) else o
+            }
+            val nextSel = if (shouldLock && st.selectedObject?.colorIdx == idx) null else st.selectedId
+            st.copy(objects = updated, selectedId = nextSel)
+        }
+        pushHistory(if (shouldLock) "Bloquear color $idx" else "Desbloquear color $idx")
+        showToast(
+            if (shouldLock) "${matching.size} objeto(s) bloqueados (idx $idx)"
+            else "${matching.size} objeto(s) desbloqueados (idx $idx)"
+        )
+    }
+
+    private fun applyProtectedColors(next: Set<Int>) {
+        _uiState.update { it.copy(protectedColors = next, colorOptionsTargetIdx = null) }
+        rebuildProtectedMaskAsync(next)
+    }
+
+    private fun rebuildProtectedMaskAsync(protectedSet: Set<Int>) {
+        if (protectedSet.isEmpty()) {
+            val old = backingProtectedBitmap
+            backingProtectedBitmap = null
+            _uiState.update { it.copy(protectedMaskBitmap = null) }
+            old?.recycle()
+            return
+        }
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val idxSnap = baseIdx.copyOf()
+        val palSnap = palette.copyOf()
+        viewModelScope.launch {
+            val maskBmp = withContext(Dispatchers.Default) {
+                val prot = BooleanArray(256)
+                for (c in protectedSet) if (c in 0..255) prot[c] = true
+                val lut = IntArray(256) { i ->
+                    if (!prot[i]) 0x00000000
+                    else {
+                        val r = palSnap[i * 3].toInt() and 0xFF
+                        val g = palSnap[i * 3 + 1].toInt() and 0xFF
+                        val b = palSnap[i * 3 + 2].toInt() and 0xFF
+                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+                val pixels = IntArray(w * h)
+                for (i in idxSnap.indices) {
+                    pixels[i] = lut[idxSnap[i].toInt() and 0xFF]
+                }
+                Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+            }
+            // Discard stale result if protection was cleared while computing
+            if (_uiState.value.protectedColors != protectedSet) {
+                maskBmp.recycle()
+                return@launch
+            }
+            val old = backingProtectedBitmap
+            backingProtectedBitmap = maskBmp
+            _uiState.update { it.copy(protectedMaskBitmap = maskBmp.asImageBitmap()) }
+            old?.recycle()
+        }
+    }
+
+    // =========================================================================
+    // PATTERN CONTAINERS & 2-COLOR PATTERN MODE
+    // =========================================================================
+    fun setShowPatternLibrary(show: Boolean) = _uiState.update { it.copy(showPatternLibrary = show) }
+
+    fun openPatternEditor(container: PatternContainer, existing: StitchPattern? = null) {
+        _uiState.update {
+            it.copy(
+                editingPatternTarget = container to existing,
+                showPatternLibrary = false,
+            )
+        }
+    }
+
+    fun closePatternEditor() {
+        _uiState.update { it.copy(editingPatternTarget = null, showPatternLibrary = true) }
+    }
+
+    fun createPatternContainer(width: Int, height: Int, customName: String? = null): PatternContainer {
+        val w = width.coerceIn(2, 128)
+        val h = height.coerceIn(2, 128)
+        val existing = _uiState.value.containers.firstOrNull { it.width == w && it.height == h && customName.isNullOrBlank() }
+        if (existing != null) {
+            showToast("El contenedor ${w}×${h} ya existe")
+            return existing
+        }
+        val cleanName = customName?.trim()?.takeIf { it.isNotEmpty() } ?: "${w}×${h}"
+        val container = PatternContainer(
+            id = "c_${w}x${h}_${UUID.randomUUID().toString().take(5)}",
+            name = cleanName,
+            width = w,
+            height = h,
+            isBuiltIn = false,
+        )
+        _uiState.update { it.copy(containers = it.containers + container) }
+        persistPatternLibrary()
+        showToast("Contenedor $cleanName creado")
+        return container
+    }
+
+    fun saveCustomPattern(pattern: StitchPattern) {
+        _uiState.update { st ->
+            val exists = st.patterns.any { it.id == pattern.id }
+            val nextList = if (exists) {
+                st.patterns.map { if (it.id == pattern.id) pattern else it }
+            } else {
+                st.patterns + pattern
+            }
+            val nextActive = if (st.activePattern?.id == pattern.id) pattern else st.activePattern
+            st.copy(
+                patterns = nextList,
+                activePattern = nextActive,
+                editingPatternTarget = null,
+                showPatternLibrary = true,
+            )
+        }
+        persistPatternLibrary()
+        showToast("Puntada \"${pattern.name}\" guardada")
+    }
+
+    fun deletePattern(patternId: String) {
+        _uiState.update { st ->
+            st.copy(
+                patterns = st.patterns.filterNot { it.id == patternId },
+                activePattern = if (st.activePattern?.id == patternId) null else st.activePattern,
+            )
+        }
+        persistPatternLibrary()
+        showToast("Puntada eliminada")
+    }
+
+    fun setPatternViewMode(mode: PatternViewMode) {
+        _uiState.update { it.copy(patternViewMode = mode) }
+        persistPatternLibrary()
+    }
+
+    fun selectPatternForUse(
+        pattern: StitchPattern,
+        color1Idx: Int? = null,
+        color2Idx: Int? = null,
+        transparentBg: Boolean? = null,
+    ) {
+        var updatedSelected = false
+        var finalC1 = pattern.defaultColor1Idx ?: _uiState.value.colorIdx
+        _uiState.update { st ->
+            val c1 = color1Idx ?: pattern.defaultColor1Idx ?: st.colorIdx
+            val c2 = color2Idx ?: pattern.defaultColor2Idx ?: st.patternColor2Idx
+            val trans = transparentBg ?: if (pattern.defaultColor1Idx != null) pattern.savedTransparentBg else st.patternTransparentBg
+            finalC1 = c1
+
+            // Persist the associated .dis color pair directly onto the stitch pattern
+            val updatedPat = if (!pattern.isMultiColor) {
+                pattern.copy(
+                    defaultColor1Idx = c1,
+                    defaultColor2Idx = c2,
+                    savedTransparentBg = trans,
+                )
+            } else {
+                pattern
+            }
+            val nextPatterns = st.patterns.map { if (it.id == updatedPat.id) updatedPat else it }
+            val spec = com.example.engine.PatternFillSpec(updatedPat, c1, c2, trans)
+            val selId = st.selectedId
+            val nextObjs = if (selId != null) {
+                st.objects.map { o ->
+                    if (o.id == selId && !o.locked && o !is ImageOverlayObj) {
+                        updatedSelected = true
+                        o.withPatternFill(spec)
+                    } else {
+                        o
+                    }
+                }
+            } else {
+                st.objects
+            }
+            st.copy(
+                patterns = nextPatterns,
+                activePattern = updatedPat,
+                colorIdx = if (updatedPat.isMultiColor) st.colorIdx else c1,
+                patternColor1Idx = c1,
+                patternColor2Idx = c2,
+                patternTransparentBg = trans,
+                objects = nextObjs,
+                showPatternLibrary = false,
+            )
+        }
+        persistPatternLibrary()
+        if (updatedSelected) pushHistory("Aplicar pattern")
+        val colName = PhotonPalette.colorForIndex(finalC1).name
+        showToast(
+            if (pattern.isMultiColor) {
+                "Pattern activo: ${pattern.name} (${pattern.width}×${pattern.height})"
+            } else {
+                "Puntada ${pattern.name} · Color .dis #$finalC1 ($colName) guardado"
+            },
+            3000,
+        )
+    }
+
+    fun clearActivePattern() {
+        _uiState.update { it.copy(activePattern = null) }
+        showToast("Modo color sólido activo")
+    }
+
+    fun setActivePatternColorSlot(slot: Int) {
+        _uiState.update { it.copy(activePatternColorSlot = slot.coerceIn(1, 2)) }
+    }
+
+    fun swapPatternColors() {
+        var didPersistPat = false
+        _uiState.update { st ->
+            val nextC1 = st.patternColor2Idx
+            val nextC2 = st.patternColor1Idx
+            val pat = st.activePattern
+            val updatedPat = if (pat != null && !pat.isMultiColor) {
+                didPersistPat = true
+                pat.copy(defaultColor1Idx = nextC1, defaultColor2Idx = nextC2)
+            } else {
+                pat
+            }
+            val nextPatterns = if (updatedPat != null) {
+                st.patterns.map { if (it.id == updatedPat.id) updatedPat else it }
+            } else {
+                st.patterns
+            }
+            val nextObjs = if (updatedPat != null && st.selectedId != null) {
+                val spec = com.example.engine.PatternFillSpec(updatedPat, nextC1, nextC2, st.patternTransparentBg)
+                st.objects.map { o -> if (o.id == st.selectedId && !o.locked && o !is ImageOverlayObj) o.withPatternFill(spec) else o }
+            } else {
+                st.objects
+            }
+            st.copy(
+                patterns = nextPatterns,
+                activePattern = updatedPat,
+                colorIdx = if (updatedPat != null && !updatedPat.isMultiColor) nextC1 else st.colorIdx,
+                patternColor1Idx = nextC1,
+                patternColor2Idx = nextC2,
+                objects = nextObjs,
+            )
+        }
+        if (didPersistPat) persistPatternLibrary()
+    }
+
+    fun togglePatternTransparentBg() {
+        var didPersistPat = false
+        _uiState.update { st ->
+            val nextTrans = !st.patternTransparentBg
+            val pat = st.activePattern
+            val updatedPat = if (pat != null && !pat.isMultiColor) {
+                didPersistPat = true
+                pat.copy(savedTransparentBg = nextTrans)
+            } else {
+                pat
+            }
+            val nextPatterns = if (updatedPat != null) {
+                st.patterns.map { if (it.id == updatedPat.id) updatedPat else it }
+            } else {
+                st.patterns
+            }
+            val nextObjs = if (updatedPat != null && st.selectedId != null) {
+                val spec = com.example.engine.PatternFillSpec(updatedPat, st.patternColor1Idx, st.patternColor2Idx, nextTrans)
+                st.objects.map { o -> if (o.id == st.selectedId && !o.locked && o !is ImageOverlayObj) o.withPatternFill(spec) else o }
+            } else {
+                st.objects
+            }
+            st.copy(
+                patterns = nextPatterns,
+                activePattern = updatedPat,
+                patternTransparentBg = nextTrans,
+                objects = nextObjs,
+            )
+        }
+        if (didPersistPat) persistPatternLibrary()
+    }
+
+    // =========================================================================
+    // IMPORT OVERLAY IMAGE WORKFLOW + 2-SECOND HOLD SAVE TO PATTERNS
+    // =========================================================================
+    fun startImportOverlayFromUri(contentResolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val name = resolveDisplayName(contentResolver, uri)
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "imagen_overlay"
+                    val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@withContext null
+                    val prepared = ImageImportProcessor.prepareFromBytes(raw, name, maxColors = 5, enhance = true)
+                        ?: return@withContext null
+                    val preview = prepared.buildPreviewBitmap(palette).asImageBitmap()
+                    ImportOverlayUiState(draft = prepared, previewBitmap = preview)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            _uiState.update { it.copy(isBusy = false, importOverlayUi = result) }
+            if (result == null) {
+                showToast("No se pudo importar la imagen")
+            }
+        }
+    }
+
+    fun openEditExistingOverlay(overlayId: Int) {
+        val overlay = _uiState.value.objects.firstOrNull { it.id == overlayId } as? ImageOverlayObj ?: return
+        val draft = PreparedOverlayImport(
+            sourceName = overlay.name,
+            isNative8BitBmp = true,
+            rawPixelsArgb = null,
+            rawWidth = overlay.srcWidth,
+            rawHeight = overlay.srcHeight,
+            enhanceEnabled = false,
+            maxColors = overlay.slots.size,
+            slotMap = overlay.slotMap,
+            slots = overlay.slots,
+            targetWidth = abs(overlay.w).roundToInt().coerceAtLeast(2),
+            targetHeight = abs(overlay.h).roundToInt().coerceAtLeast(2),
+        )
+        val preview = draft.buildPreviewBitmap(palette).asImageBitmap()
+        _uiState.update {
+            it.copy(
+                importOverlayUi = ImportOverlayUiState(
+                    draft = draft,
+                    previewBitmap = preview,
+                    editingExistingOverlayId = overlay.id,
+                )
+            )
+        }
+    }
+
+    fun dismissImportOverlayDialog() {
+        _uiState.update { it.copy(importOverlayUi = null) }
+    }
+
+    fun reprocessImportOverlay(maxColors: Int, enhance: Boolean) {
+        val currentUi = _uiState.value.importOverlayUi ?: return
+        if (currentUi.draft.isNative8BitBmp) return
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.Default) {
+                val nextDraft = ImageImportProcessor.reprocessNonBmp(currentUi.draft, maxColors, enhance)
+                val preview = nextDraft.buildPreviewBitmap(palette).asImageBitmap()
+                currentUi.copy(draft = nextDraft, previewBitmap = preview)
+            }
+            _uiState.update { it.copy(importOverlayUi = updated) }
+        }
+    }
+
+    fun updateImportSlotColor(slotId: Int, newPhotonIdx: Int) {
+        val currentUi = _uiState.value.importOverlayUi ?: return
+        val nextSlots = currentUi.draft.slots.map { s ->
+            if (s.slotId == slotId) s.copy(mappedPhotonIdx = newPhotonIdx, transparent = false) else s
+        }
+        val nextDraft = currentUi.draft.copy(slots = nextSlots)
+        val preview = nextDraft.buildPreviewBitmap(palette).asImageBitmap()
+        _uiState.update { it.copy(importOverlayUi = currentUi.copy(draft = nextDraft, previewBitmap = preview)) }
+    }
+
+    fun toggleImportSlotTransparency(slotId: Int) {
+        val currentUi = _uiState.value.importOverlayUi ?: return
+        val nextSlots = currentUi.draft.slots.map { s ->
+            if (s.slotId == slotId) s.copy(transparent = !s.transparent) else s
+        }
+        val nextDraft = currentUi.draft.copy(slots = nextSlots)
+        val preview = nextDraft.buildPreviewBitmap(palette).asImageBitmap()
+        _uiState.update { it.copy(importOverlayUi = currentUi.copy(draft = nextDraft, previewBitmap = preview)) }
+    }
+
+    fun updateImportTargetDimensions(w: Int, h: Int) {
+        val currentUi = _uiState.value.importOverlayUi ?: return
+        val nextDraft = currentUi.draft.copy(
+            targetWidth = w.coerceIn(2, 4096),
+            targetHeight = h.coerceIn(2, 8000),
+        )
+        _uiState.update { it.copy(importOverlayUi = currentUi.copy(draft = nextDraft)) }
+    }
+
+    fun commitImportOverlay() {
+        val ui = _uiState.value.importOverlayUi ?: return
+        val draft = ui.draft
+        val st = _uiState.value
+        val (idxBuf, maskBuf) = draft.buildIndexedAndMask()
+        val primaryColor = draft.slots.firstOrNull { !it.transparent }?.mappedPhotonIdx ?: st.colorIdx
+
+        val existingId = ui.editingExistingOverlayId
+        if (existingId != null) {
+            _uiState.update { s ->
+                val updated = s.objects.map { o ->
+                    if (o.id == existingId && o is ImageOverlayObj) {
+                        val cx = o.x + o.w / 2f
+                        val cy = o.y + o.h / 2f
+                        val nw = draft.targetWidth.toFloat()
+                        val nh = draft.targetHeight.toFloat()
+                        o.copy(
+                            colorIdx = primaryColor,
+                            slots = draft.slots,
+                            colorIndices = idxBuf,
+                            transparentMask = maskBuf,
+                            version = o.version + 1,
+                            x = round(cx - nw / 2f),
+                            y = round(cy - nh / 2f),
+                            w = nw,
+                            h = nh,
+                        )
+                    } else {
+                        o
+                    }
+                }
+                s.copy(objects = updated, importOverlayUi = null)
+            }
+            pushHistory("Editar imagen")
+            showToast("Colores y dimensiones actualizados")
+            return
+        }
+
+        // Place at (0,0) = Aguja 1 when overlay matches/approaches canvas width, else viewport center
+        val tw = draft.targetWidth.toFloat()
+        val th = draft.targetHeight.toFloat()
+        val initX: Float
+        val initY: Float
+        if (draft.targetWidth >= (st.canvasWidth * 0.85f).roundToInt()) {
+            initX = 0f
+            initY = 0f
+        } else {
+            val centerImgX = if (st.viewportWidth > 0f) {
+                ((st.viewportWidth / 2f) - st.panX) / max(0.05f, st.zoom)
+            } else {
+                st.canvasWidth / 2f
+            }
+            val centerImgY = if (st.viewportHeight > 0f) {
+                ((st.viewportHeight / 2f) - st.panY) / max(0.05f, st.zoom)
+            } else {
+                st.canvasHeight / 2f
+            }
+            initX = round(centerImgX - tw / 2f)
+            initY = round(centerImgY - th / 2f)
+        }
+        val overlay = ImageOverlayObj(
+            id = nextId++,
+            name = draft.sourceName,
+            colorIdx = primaryColor,
+            srcWidth = draft.rawWidth,
+            srcHeight = draft.rawHeight,
+            slotMap = draft.slotMap,
+            slots = draft.slots,
+            colorIndices = idxBuf,
+            transparentMask = maskBuf,
+            previewAlpha = 0.72f,
+            x = initX,
+            y = initY,
+            w = tw,
+            h = th,
+        )
+
+        _uiState.update {
+            it.copy(
+                objects = it.objects + overlay,
+                selectedId = overlay.id,
+                aligningOverlayId = overlay.id,
+                alignStepPx = 1,
+                tool = DrawTool.SELECT,
+                importOverlayUi = null,
+            )
+        }
+        pushHistory("Importar imagen")
+        showToast("Modo alineación activo · Ajusta X/Y píxel por píxel y confirma", 3800)
+    }
+
+    // =========================================================================
+    // GALERÍA (v5): carpeta base SAF + MediaStore, recientes primero
+    // =========================================================================
+    fun setShowGallery(show: Boolean) = _uiState.update { it.copy(showGallery = show) }
+
+    fun refreshGallery(context: Context) {
+        val appContext = context.applicationContext
+        _uiState.update { it.copy(galleryLoading = true) }
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                val all = ArrayList<GalleryItem>()
+                all += listSafGalleryItems(appContext)
+                all += listMediaStoreGalleryItems(appContext)
+                all.distinctBy { it.uriString }
+                    .sortedByDescending { it.lastModified }
+            }
+            _uiState.update { it.copy(galleryItems = items, galleryLoading = false) }
+        }
+    }
+
+    private fun isGalleryImageFile(name: String, mime: String?): Boolean {
+        if (mime != null && mime.startsWith("image/")) return true
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext in setOf("bmp", "png", "jpg", "jpeg", "webp", "gif")
+    }
+
+    private fun listSafGalleryItems(context: Context): List<GalleryItem> {
+        val treeUri = SdiDisFolders.getTreeUri(context) ?: return emptyList()
+        val cr = context.contentResolver
+        val out = ArrayList<GalleryItem>()
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        val queue = ArrayDeque<Pair<String, Int>>()
+        try {
+            queue.add(DocumentsContract.getTreeDocumentId(treeUri) to 0)
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        while (queue.isNotEmpty()) {
+            val (docId, depth) = queue.removeFirst()
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            try {
+                cr.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val childId = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: continue
+                        val mime = cursor.getString(2)
+                        val modified = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                        val size = if (cursor.isNull(4)) 0L else cursor.getLong(4)
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (depth < 3) queue.add(childId to depth + 1)
+                        } else if (isGalleryImageFile(name, mime)) {
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                            out.add(
+                                GalleryItem(
+                                    uriString = docUri.toString(),
+                                    name = name,
+                                    lastModified = modified,
+                                    sizeBytes = size,
+                                    fromMediaStore = false,
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Carpeta sin acceso o proveedor caído: se ignora esa rama
+            }
+        }
+        return out
+    }
+
+    private fun hasMediaImagesPermission(context: Context): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun listMediaStoreGalleryItems(context: Context): List<GalleryItem> {
+        if (!hasMediaImagesPermission(context)) return emptyList()
+        val cr = context.contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.SIZE,
+        )
+        val out = ArrayList<GalleryItem>()
+        try {
+            cr.query(
+                collection,
+                projection,
+                null,
+                null,
+                "${MediaStore.Images.Media.DATE_MODIFIED} DESC",
+            )?.use { cursor ->
+                while (cursor.moveToNext() && out.size < 300) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: continue
+                    if (!isGalleryImageFile(name, null)) continue
+                    val modifiedSec = if (cursor.isNull(2)) 0L else cursor.getLong(2)
+                    val size = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    out.add(
+                        GalleryItem(
+                            uriString = uri.toString(),
+                            name = name,
+                            lastModified = modifiedSec * 1000L,
+                            sizeBytes = size,
+                            fromMediaStore = true,
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            // Sin permiso o MediaStore no disponible
+        }
+        return out
+    }
+
+    // =========================================================================
+    // CONVERSIÓN A BMP (v5): galería → cuantizar con zoom, grupos, brillo/sombras
+    // =========================================================================
+    private fun conversionPreview(conv: ConversionUiState): ImageBitmap {
+        val pal = PhotonPalette.buildMasterPalette(null)
+        val cleaned = conv.cleanedIndices
+        return if (cleaned != null) {
+            ImageImportProcessor.buildOverlayBitmap(
+                conv.draft.rawWidth,
+                conv.draft.rawHeight,
+                cleaned,
+                ByteArray(cleaned.size),
+                pal,
+            ).asImageBitmap()
+        } else {
+            conv.draft.buildPreviewBitmap(pal).asImageBitmap()
+        }
+    }
+
+    fun startConversionFromUri(contentResolver: ContentResolver, uri: Uri) {
+        val paletteMode = _uiState.value.paletteMode
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, showGallery = false, topDrawerOpen = false) }
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val name = resolveDisplayName(contentResolver, uri)
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "imagen"
+                    val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@withContext null
+                    val prepared = ImageImportProcessor.prepareBaseConversion(
+                        bytes = raw,
+                        sourceName = name,
+                        maxColors = 5,
+                        enhance = true,
+                        brightness = 0,
+                        shadows = 0,
+                        paletteMode = paletteMode,
+                    ) ?: return@withContext null
+                    val conv = ConversionUiState(
+                        draft = prepared,
+                        previewBitmap = prepared.buildPreviewBitmap(
+                            PhotonPalette.buildMasterPalette(null)
+                        ).asImageBitmap(),
+                        sourceUriString = uri.toString(),
+                    )
+                    conv
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            _uiState.update { it.copy(isBusy = false, conversionUi = result) }
+            if (result == null) {
+                showToast("No se pudo leer la imagen para convertir")
+            }
+        }
+    }
+
+    fun dismissConversion() {
+        _uiState.update { it.copy(conversionUi = null) }
+    }
+
+    /** BMP nativo 8-bit: abrir el archivo original directo como lienzo (índices exactos). */
+    fun openDirectFromConversion(contentResolver: ContentResolver) {
+        val conv = _uiState.value.conversionUi ?: return
+        val uriString = conv.sourceUriString ?: return
+        _uiState.update { it.copy(conversionUi = null) }
+        loadImageFromUri(contentResolver, Uri.parse(uriString))
+    }
+
+    fun reprocessConversion(maxColors: Int, enhance: Boolean) {
+        val conv = _uiState.value.conversionUi ?: return
+        if (conv.draft.isNative8BitBmp || conv.working) return
+        val paletteMode = _uiState.value.paletteMode
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(conversionUi = s.conversionUi?.copy(working = true))
+            }
+            val next = withContext(Dispatchers.Default) {
+                val nextDraft = ImageImportProcessor.reprocessBaseConversion(
+                    current = conv.draft,
+                    maxColors = maxColors,
+                    enhance = enhance,
+                    brightness = conv.brightness,
+                    shadows = conv.shadows,
+                    paletteMode = paletteMode,
+                )
+                conv.copy(
+                    draft = nextDraft,
+                    cleanedIndices = null,
+                    selectedSlotIds = emptySet(),
+                    lastCleanupChanged = 0,
+                    lastCleanupLabel = null,
+                    working = false,
+                )
+            }
+            _uiState.update {
+                it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next)))
+            }
+        }
+    }
+
+    /** Sliders de brillo (luces) y sombras: se aplican al soltar el slider. */
+    fun setConversionTone(brightness: Int, shadows: Int) {
+        val conv = _uiState.value.conversionUi ?: return
+        if (conv.draft.isNative8BitBmp || conv.working) return
+        if (conv.brightness == brightness && conv.shadows == shadows) return
+        val paletteMode = _uiState.value.paletteMode
+        viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    conversionUi = s.conversionUi?.copy(
+                        brightness = brightness,
+                        shadows = shadows,
+                        working = true,
+                    )
+                )
+            }
+            val next = withContext(Dispatchers.Default) {
+                val nextDraft = ImageImportProcessor.reprocessBaseConversion(
+                    current = conv.draft,
+                    maxColors = conv.draft.maxColors,
+                    enhance = conv.draft.enhanceEnabled,
+                    brightness = brightness,
+                    shadows = shadows,
+                    paletteMode = paletteMode,
+                )
+                conv.copy(
+                    draft = nextDraft,
+                    brightness = brightness,
+                    shadows = shadows,
+                    cleanedIndices = null,
+                    selectedSlotIds = emptySet(),
+                    lastCleanupChanged = 0,
+                    lastCleanupLabel = null,
+                    working = false,
+                )
+            }
+            _uiState.update {
+                it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next)))
+            }
+        }
+    }
+
+    fun updateConversionSlotColor(slotId: Int, newPhotonIdx: Int) {
+        val conv = _uiState.value.conversionUi ?: return
+        val nextSlots = conv.draft.slots.map { s ->
+            if (s.slotId == slotId) s.copy(mappedPhotonIdx = newPhotonIdx, transparent = false) else s
+        }
+        val next = conv.copy(
+            draft = conv.draft.copy(slots = nextSlots),
+            cleanedIndices = null,
+            lastCleanupChanged = 0,
+            lastCleanupLabel = null,
+        )
+        _uiState.update { it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next))) }
+    }
+
+    fun toggleConversionSlotSelection(slotId: Int) {
+        val conv = _uiState.value.conversionUi ?: return
+        val nextSel = if (slotId in conv.selectedSlotIds) {
+            conv.selectedSlotIds - slotId
+        } else {
+            conv.selectedSlotIds + slotId
+        }
+        _uiState.update { it.copy(conversionUi = conv.copy(selectedSlotIds = nextSel)) }
+    }
+
+    fun mergeSelectedConversionSlots() {
+        val conv = _uiState.value.conversionUi ?: return
+        if (conv.selectedSlotIds.size < 2) return
+        val next = conv.copy(
+            draft = ImageImportProcessor.mergeSlots(conv.draft, conv.selectedSlotIds),
+            selectedSlotIds = emptySet(),
+            cleanedIndices = null,
+            lastCleanupChanged = 0,
+            lastCleanupLabel = null,
+        )
+        _uiState.update { it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next))) }
+        showToast("Grupos unidos en un solo color")
+    }
+
+    fun updateConversionTargetDimensions(w: Int, h: Int) {
+        val conv = _uiState.value.conversionUi ?: return
+        val nextDraft = conv.draft.copy(
+            targetWidth = w.coerceIn(2, 4096),
+            targetHeight = h.coerceIn(2, 9000),
+        )
+        _uiState.update { it.copy(conversionUi = conv.copy(draft = nextDraft)) }
+    }
+
+    fun applyConversionSpeckleClean() {
+        val conv = _uiState.value.conversionUi ?: return
+        if (conv.working) return
+        viewModelScope.launch {
+            _uiState.update { s -> s.copy(conversionUi = s.conversionUi?.copy(working = true)) }
+            val (cleaned, changed) = withContext(Dispatchers.Default) {
+                val idx = conv.cleanedIndices ?: conv.draft.buildIndexedAndMask().first
+                IndexCleanup.removeSpeckles(idx, conv.draft.rawWidth, conv.draft.rawHeight)
+            }
+            val next = conv.copy(
+                cleanedIndices = cleaned,
+                lastCleanupChanged = changed,
+                lastCleanupLabel = "Limpiar motas",
+                working = false,
+            )
+            _uiState.update {
+                it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next)))
+            }
+            showToast("Motas absorbidas: $changed px", 3000)
+        }
+    }
+
+    fun applyConversionEdgeSmooth() {
+        val conv = _uiState.value.conversionUi ?: return
+        if (conv.working) return
+        viewModelScope.launch {
+            _uiState.update { s -> s.copy(conversionUi = s.conversionUi?.copy(working = true)) }
+            val (smoothed, changed) = withContext(Dispatchers.Default) {
+                val idx = conv.cleanedIndices ?: conv.draft.buildIndexedAndMask().first
+                IndexCleanup.smoothEdges(idx, conv.draft.rawWidth, conv.draft.rawHeight)
+            }
+            val next = conv.copy(
+                cleanedIndices = smoothed,
+                lastCleanupChanged = changed,
+                lastCleanupLabel = "Suavizar bordes",
+                working = false,
+            )
+            _uiState.update {
+                it.copy(conversionUi = next.copy(previewBitmap = conversionPreview(next)))
+            }
+            showToast("Bordes suavizados: $changed px", 3000)
+        }
+    }
+
+    /** Confirmar: el resultado de la conversión queda como lienzo base del estudio. */
+    fun commitConversionToBase() {
+        val conv = _uiState.value.conversionUi ?: return
+        val draft = conv.draft
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, conversionUi = null) }
+            val result = withContext(Dispatchers.Default) {
+                var idx = conv.cleanedIndices ?: draft.buildIndexedAndMask().first
+                if (draft.targetWidth != draft.rawWidth || draft.targetHeight != draft.rawHeight) {
+                    idx = ImageImportProcessor.resampleIndicesNearest(
+                        idx,
+                        draft.rawWidth,
+                        draft.rawHeight,
+                        draft.targetWidth,
+                        draft.targetHeight,
+                    )
+                }
+                val pal = PhotonPalette.buildMasterPalette(null)
+                val bmp = BmpCodec.indicesToBitmap(idx, draft.targetWidth, draft.targetHeight, pal)
+                Triple(pal, idx, bmp)
+            }
+            palette = result.first
+            baseIdx = result.second
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = result.third
+            backingProtectedBitmap = null
+            nextId = 1
+            history.clear()
+            historyPos = -1
+            _uiState.update {
+                it.copy(
+                    fileName = draft.sourceName,
+                    canvasWidth = draft.targetWidth,
+                    canvasHeight = draft.targetHeight,
+                    baseBitmap = result.third.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            pushHistory("Convertir a BMP", includeBase = true)
+            fitToScreen()
+            showToast("Lienzo convertido ${draft.targetWidth}×${draft.targetHeight} · listo para guardar como BMP", 3600)
+        }
+    }
+
+    fun startAlignOverlay(overlayId: Int) {
+        val overlay = _uiState.value.objects.firstOrNull { it.id == overlayId } as? ImageOverlayObj ?: return
+        if (overlay.locked) {
+            showToast("Imagen bloqueada — desbloquéala primero")
+            return
+        }
+        val nextAlpha = if (overlay.previewAlpha >= 0.98f) 0.72f else overlay.previewAlpha
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { o ->
+                    if (o.id == overlayId && o is ImageOverlayObj) o.copy(previewAlpha = nextAlpha) else o
+                },
+                selectedId = overlayId,
+                aligningOverlayId = overlayId,
+                tool = DrawTool.SELECT,
+            )
+        }
+    }
+
+    fun setAlignStepPx(step: Int) {
+        _uiState.update { it.copy(alignStepPx = step.coerceIn(1, 200)) }
+    }
+
+    fun nudgeAligningOverlay(dx: Int, dy: Int) {
+        val targetId = _uiState.value.aligningOverlayId ?: return
+        _uiState.update { st ->
+            val updated = st.objects.map { o ->
+                if (o.id == targetId && o is ImageOverlayObj) {
+                    o.copy(x = round(o.x + dx), y = round(o.y + dy))
+                } else {
+                    o
+                }
+            }
+            st.copy(objects = updated)
+        }
+    }
+
+    fun setAligningOverlayPosition(x: Int, y: Int) {
+        val targetId = _uiState.value.aligningOverlayId ?: return
+        _uiState.update { st ->
+            val updated = st.objects.map { o ->
+                if (o.id == targetId && o is ImageOverlayObj) {
+                    o.copy(x = x.toFloat(), y = y.toFloat())
+                } else {
+                    o
+                }
+            }
+            st.copy(objects = updated)
+        }
+    }
+
+    fun setAligningOverlayOpacity(alpha: Float) {
+        val targetId = _uiState.value.aligningOverlayId ?: return
+        val clamped = alpha.coerceIn(0.10f, 1.0f)
+        _uiState.update { st ->
+            val updated = st.objects.map { o ->
+                if (o.id == targetId && o is ImageOverlayObj) o.copy(previewAlpha = clamped) else o
+            }
+            st.copy(objects = updated)
+        }
+    }
+
+    fun finishAlignOverlay(bakeToBase: Boolean) {
+        val st = _uiState.value
+        val targetId = st.aligningOverlayId ?: return
+        val overlay = st.objects.firstOrNull { it.id == targetId } as? ImageOverlayObj
+        if (overlay == null) {
+            _uiState.update { it.copy(aligningOverlayId = null) }
+            return
+        }
+
+        if (!bakeToBase) {
+            _uiState.update { s ->
+                s.copy(
+                    objects = s.objects.map { o ->
+                        if (o.id == targetId && o is ImageOverlayObj) o.copy(previewAlpha = 1f) else o
+                    },
+                    aligningOverlayId = null,
+                    selectedId = targetId,
+                )
+            }
+            pushHistory("Alinear capa")
+            val rx = overlay.x.roundToInt()
+            val ry = overlay.y.roundToInt()
+            showToast("Capa alineada en X:$rx Y:$ry (Aguja ${rx + 1}, Pasada ${ry + 1})")
+            return
+        }
+
+        // Bake aligned overlay directly onto the base BMP at its exact (x, y) position, respecting protectedColors!
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val baseSnap = baseIdx.copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+        val cleanOverlay = overlay.copy(previewAlpha = 1f)
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                    baseIdx = baseSnap,
+                    width = w,
+                    height = h,
+                    objects = listOf(cleanOverlay),
+                    protectedColors = protColors,
+                )
+                val nextTrans = if (transSnap != null) {
+                    var anyRemaining = false
+                    for (i in merged.indices) {
+                        if (transSnap[i] && merged[i] != baseSnap[i]) {
+                            transSnap[i] = false
+                        }
+                        if (transSnap[i]) anyRemaining = true
+                    }
+                    if (anyRemaining) transSnap else null
+                } else {
+                    null
+                }
+                val bmp = BmpCodec.indicesToBitmap(merged, w, h, palSnap, nextTrans)
+                Triple(merged, nextTrans, bmp)
+            }
+            baseIdx = result.first
+            baseTransparent = result.second
+            val oldBmp = backingBitmap
+            backingBitmap = result.third
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.third.asImageBitmap(),
+                    objects = s.objects.filterNot { it.id == targetId },
+                    selectedId = if (s.selectedId == targetId) null else s.selectedId,
+                    aligningOverlayId = null,
+                    hasTransparentCutouts = result.second != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) {
+                rebuildProtectedMaskAsync(protColors)
+            }
+            pushHistory("Aplicar importación alineada", includeBase = true)
+            val rx = cleanOverlay.x.roundToInt()
+            val ry = cleanOverlay.y.roundToInt()
+            showToast("Aplicado al BMP en X:$rx Y:$ry (Aguja ${rx + 1}, Pasada ${ry + 1})", 3600)
+        }
+    }
+
+    /**
+     * Permanently bakes any floating ImageOverlayObj (e.g. mirrored cut or copied area) into the base BMP.
+     * Delega en [bakeObjectToBase], que acepta cualquier tipo de objeto.
+     */
+    fun bakeOverlayToBase(overlayId: Int) = bakeObjectToBase(overlayId)
+
+    /**
+     * Permanently bakes ANY vector object (línea, curva, forma u overlay de imagen) into the base BMP,
+     * respecting protectedColors, and removes it from the object list.
+     */
+    fun bakeObjectToBase(objectId: Int) {
+        val st = _uiState.value
+        val obj = st.objects.firstOrNull { it.id == objectId } ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val baseSnap = baseIdx.copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+        val cleanObj = if (obj is ImageOverlayObj) obj.copy(previewAlpha = 1f) else obj
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                    baseIdx = baseSnap,
+                    width = w,
+                    height = h,
+                    objects = listOf(cleanObj),
+                    protectedColors = protColors,
+                )
+                val nextTrans = if (transSnap != null) {
+                    var anyRemaining = false
+                    for (i in merged.indices) {
+                        if (transSnap[i] && merged[i] != baseSnap[i]) {
+                            transSnap[i] = false
+                        }
+                        if (transSnap[i]) anyRemaining = true
+                    }
+                    if (anyRemaining) transSnap else null
+                } else {
+                    null
+                }
+                val bmp = BmpCodec.indicesToBitmap(merged, w, h, palSnap, nextTrans)
+                Triple(merged, nextTrans, bmp)
+            }
+            baseIdx = result.first
+            baseTransparent = result.second
+            val oldBmp = backingBitmap
+            backingBitmap = result.third
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.third.asImageBitmap(),
+                    objects = s.objects.filterNot { it.id == objectId },
+                    selectedId = if (s.selectedId == objectId) null else s.selectedId,
+                    aligningOverlayId = if (s.aligningOverlayId == objectId) null else s.aligningOverlayId,
+                    hasTransparentCutouts = result.second != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) {
+                rebuildProtectedMaskAsync(protColors)
+            }
+            pushHistory("Aplicar capa al BMP", includeBase = true)
+            showToast("Capa aplicada al BMP base")
+        }
+    }
+
+    /**
+     * Bakes ALL visible objects into the base BMP in a single rasterization pass and empties
+     * the object list. Hidden objects are not rasterized (and are discarded with the list).
+     */
+    fun bakeAllObjectsToBase() {
+        val st = _uiState.value
+        val visibleObjs = st.objects.filter { !it.hidden }
+        if (visibleObjs.isEmpty()) {
+            showToast("No hay capas para aplicar")
+            return
+        }
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val baseSnap = baseIdx.copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+        val cleanObjs = visibleObjs.map { o -> if (o is ImageOverlayObj) o.copy(previewAlpha = 1f) else o }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                    baseIdx = baseSnap,
+                    width = w,
+                    height = h,
+                    objects = cleanObjs,
+                    protectedColors = protColors,
+                )
+                val nextTrans = if (transSnap != null) {
+                    var anyRemaining = false
+                    for (i in merged.indices) {
+                        if (transSnap[i] && merged[i] != baseSnap[i]) {
+                            transSnap[i] = false
+                        }
+                        if (transSnap[i]) anyRemaining = true
+                    }
+                    if (anyRemaining) transSnap else null
+                } else {
+                    null
+                }
+                val bmp = BmpCodec.indicesToBitmap(merged, w, h, palSnap, nextTrans)
+                Triple(merged, nextTrans, bmp)
+            }
+            baseIdx = result.first
+            baseTransparent = result.second
+            val oldBmp = backingBitmap
+            backingBitmap = result.third
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.third.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    aligningOverlayId = null,
+                    hasTransparentCutouts = result.second != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) {
+                rebuildProtectedMaskAsync(protColors)
+            }
+            pushHistory("Aplicar todo al BMP", includeBase = true)
+            showToast("Todas las capas aplicadas al BMP")
+        }
+    }
+
+    // =========================================================================
+    // AREA SELECTION (COPY ON MOVE/MIRROR/ROTATE · 2-SECOND HOLD CUT TO TRANSPARENT)
+    // =========================================================================
+    enum class AreaTransformAction { FLIP_H, FLIP_V, ROTATE_90 }
+
+    fun updateDraftAreaSelection(x0: Float, y0: Float, x1: Float, y1: Float) {
+        val st = _uiState.value
+        val rect = AreaSelectionEngine.clampRect(
+            x0 = x0.roundToInt(),
+            y0 = y0.roundToInt(),
+            x1 = x1.roundToInt(),
+            y1 = y1.roundToInt(),
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+        )
+        _uiState.update {
+            it.copy(
+                draftAreaRect = rect,
+                pointerX = x1.roundToInt(),
+                pointerY = y1.roundToInt(),
+                measureText = if (rect != null) "Área ${rect.width}×${rect.height}px" else null,
+            )
+        }
+    }
+
+    fun commitDraftAreaSelection() {
+        val st = _uiState.value
+        val draft = st.draftAreaRect
+        if (draft == null) {
+            _uiState.update { it.copy(draftAreaRect = null, measureText = null) }
+            return
+        }
+        val composite = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = composite,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = draft,
+            transparentMask = baseTransparent,
+        )
+        val committed = draft.copy(detectedColors = detected)
+        _uiState.update {
+            it.copy(
+                areaSelection = committed,
+                draftAreaRect = null,
+                selectedId = null,
+                measureText = null,
+            )
+        }
+        showToast("Área ${committed.width}×${committed.height}px · Arrastra para COPIAR · Mantén 2s para CORTAR", 3200)
+    }
+
+    fun selectEntireCanvasArea() {
+        val st = _uiState.value
+        val fullRect = AreaSelectionRect(
+            x = 0,
+            y = 0,
+            width = st.canvasWidth,
+            height = st.canvasHeight,
+            cutOriginal = false,
+            keepOnlyColorIdx = st.areaSelection?.keepOnlyColorIdx,
+        )
+        val composite = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = composite,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = fullRect,
+            transparentMask = baseTransparent,
+        )
+        _uiState.update {
+            it.copy(
+                tool = DrawTool.AREA_SELECT,
+                areaSelection = fullRect.copy(detectedColors = detected),
+                draftAreaRect = null,
+                selectedId = null,
+            )
+        }
+        showToast("Área entera seleccionada (${st.canvasWidth}×${st.canvasHeight}) · Elige color visible y pulsa Espejo H", 3200)
+    }
+
+    fun activateAreaCutMode() {
+        val cur = _uiState.value.areaSelection ?: return
+        if (cur.cutOriginal) return
+        _uiState.update {
+            it.copy(
+                areaSelection = cur.copy(cutOriginal = true),
+                overlayHoldState = OverlayLongPressState(),
+            )
+        }
+        showToast("MODO CORTE activo: mover/voltear dejará el área original transparente", 3000)
+    }
+
+    fun toggleAreaCutMode() {
+        val cur = _uiState.value.areaSelection ?: return
+        val nextCut = !cur.cutOriginal
+        _uiState.update { it.copy(areaSelection = cur.copy(cutOriginal = nextCut)) }
+        showToast(
+            if (nextCut) "MODO CORTE: dejará el espacio original transparente"
+            else "MODO COPIA: conservará el original intacto"
+        )
+    }
+
+    fun setAreaKeepOnlyColor(colorIdx: Int?) {
+        val cur = _uiState.value.areaSelection ?: return
+        _uiState.update { it.copy(areaSelection = cur.copy(keepOnlyColorIdx = colorIdx)) }
+        if (colorIdx == null) {
+            showToast("Todos los colores visibles en el área")
+        } else {
+            val c = PhotonPalette.colorForIndex(colorIdx)
+            showToast("Todo transparente EXCEPTO ${c.name} (idx $colorIdx)")
+        }
+    }
+
+    fun clearAreaSelection() {
+        _uiState.update {
+            it.copy(
+                areaSelection = null,
+                draftAreaRect = null,
+                measureText = null,
+            )
+        }
+    }
+
+    /**
+     * Synchronously turns the active [AreaSelectionRect] into a floating [ImageOverlayObj]
+     * right when the user begins dragging inside the selection.
+     * - If `cutOriginal == false` (default): leaves base BMP untouched (Copy mode).
+     * - If `cutOriginal == true` (2-second hold): cuts the source region to transparent.
+     */
+    fun materializeAreaSelectionForDrag(): Pair<ImageOverlayObj, Boolean>? {
+        return materializeAreaInternal(action = null, pushHistoryNow = false)
+    }
+
+    fun commitMaterializedAreaDrag(didCutBase: Boolean) {
+        _uiState.update { it.copy(loupe = it.loupe.copy(active = false), measureText = null) }
+        pushHistory(if (didCutBase) "Cortar y mover área" else "Copiar y mover área", includeBase = didCutBase)
+    }
+
+    /**
+     * Mirrors or rotates the active area selection immediately:
+     * behaves identically to moving it — creates a floating copy (leaving original intact)
+     * or cuts the original to transparent if 2-second Cut Mode was activated.
+     */
+    fun transformAreaSelection(action: AreaTransformAction) {
+        val res = materializeAreaInternal(action = action, pushHistoryNow = true)
+        if (res == null) {
+            showToast("El área seleccionada no tiene píxeles visibles con ese filtro")
+        }
+    }
+
+    private fun buildCompositeIndexBuffer(st: StudioUiState): ByteArray {
+        val visibleObjects = st.objects.filterNot { it.hidden }
+        if (visibleObjects.isEmpty()) return baseIdx
+        return HardRasterizer.rasterizeAllToIndexBuffer(
+            baseIdx = baseIdx,
+            width = st.canvasWidth,
+            height = st.canvasHeight,
+            objects = visibleObjects,
+            protectedColors = st.protectedColors,
+        )
+    }
+
+    private fun materializeAreaInternal(
+        action: AreaTransformAction?,
+        pushHistoryNow: Boolean,
+    ): Pair<ImageOverlayObj, Boolean>? {
+        val st = _uiState.value
+        val rect = st.areaSelection ?: return null
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val composite = buildCompositeIndexBuffer(st)
+        val extracted = AreaSelectionEngine.extractAreaCopy(
+            compositeBuf = composite,
+            canvasW = w,
+            canvasH = h,
+            rect = rect,
+            palette = palette,
+            baseTransparentMask = baseTransparent,
+        )
+        if (extracted.opaquePixelCount == 0) return null
+
+        var didCutBase = false
+        var newBaseBitmap = st.baseBitmap
+        var nextHasCutouts = st.hasTransparentCutouts
+        if (rect.cutOriginal) {
+            val mask = baseTransparent ?: BooleanArray(w * h)
+            val cutCount = AreaSelectionEngine.cutAreaToTransparent(
+                baseIdx = baseIdx,
+                baseTransparent = mask,
+                canvasW = w,
+                canvasH = h,
+                rect = rect,
+                protectedColors = st.protectedColors,
+            )
+            if (cutCount > 0) {
+                baseTransparent = mask
+                didCutBase = true
+                nextHasCutouts = true
+                val bmp = BmpCodec.indicesToBitmap(baseIdx, w, h, palette, baseTransparent)
+                val oldBmp = backingBitmap
+                backingBitmap = bmp
+                newBaseBitmap = bmp.asImageBitmap()
+                oldBmp?.recycle()
+                if (st.protectedColors.isNotEmpty()) {
+                    rebuildProtectedMaskAsync(st.protectedColors)
+                }
+            }
+        }
+
+        val labelPrefix = when {
+            action == AreaTransformAction.FLIP_H -> "Espejo H"
+            action == AreaTransformAction.FLIP_V -> "Espejo V"
+            action == AreaTransformAction.ROTATE_90 -> "Giro 90°"
+            rect.cutOriginal -> "Corte"
+            else -> "Copia"
+        }
+        val colorSuffix = rect.keepOnlyColorIdx?.let { " idx $it" } ?: ""
+        val overlay = ImageOverlayObj(
+            id = nextId++,
+            name = "$labelPrefix$colorSuffix",
+            colorIdx = rect.keepOnlyColorIdx ?: st.colorIdx,
+            strokeWidth = 1,
+            srcWidth = extracted.width,
+            srcHeight = extracted.height,
+            slotMap = extracted.slotMap,
+            slots = extracted.slots,
+            colorIndices = extracted.colorIndices,
+            transparentMask = extracted.transparentMask,
+            flippedX = action == AreaTransformAction.FLIP_H,
+            flippedY = action == AreaTransformAction.FLIP_V,
+            x = rect.x.toFloat(),
+            y = rect.y.toFloat(),
+            w = extracted.width.toFloat(),
+            h = extracted.height.toFloat(),
+            rot = if (action == AreaTransformAction.ROTATE_90) (PI / 2.0).toFloat() else 0f,
+        )
+
+        _uiState.update { s ->
+            s.copy(
+                baseBitmap = newBaseBitmap,
+                hasTransparentCutouts = nextHasCutouts,
+                objects = s.objects + overlay,
+                selectedId = overlay.id,
+                tool = DrawTool.SELECT,
+                areaSelection = null,
+                draftAreaRect = null,
+            )
+        }
+
+        if (pushHistoryNow) {
+            val historyLabel = when (action) {
+                AreaTransformAction.FLIP_H -> if (didCutBase) "Cortar y espejo H" else "Copiar y espejo H"
+                AreaTransformAction.FLIP_V -> if (didCutBase) "Cortar y espejo V" else "Copiar y espejo V"
+                AreaTransformAction.ROTATE_90 -> if (didCutBase) "Cortar y rotar 90°" else "Copiar y rotar 90°"
+                null -> if (didCutBase) "Cortar área" else "Copiar área"
+            }
+            pushHistory(historyLabel, includeBase = didCutBase)
+            val feedback = when (action) {
+                AreaTransformAction.FLIP_H -> if (didCutBase) "Corte volteado (espejo H)" else "Copia creada en espejo H (original intacto)"
+                AreaTransformAction.FLIP_V -> if (didCutBase) "Corte volteado (espejo V)" else "Copia creada en espejo V (original intacto)"
+                AreaTransformAction.ROTATE_90 -> if (didCutBase) "Corte girado 90°" else "Copia girada 90° (original intacto)"
+                null -> if (didCutBase) "Área cortada" else "Copia de área creada"
+            }
+            showToast(feedback, 2800)
+        }
+        return Pair(overlay, didCutBase)
+    }
+
+    // =========================================================================
+    // GEMINI AI ASSISTANT WORKSPACE HELPERS (VISION SNAPSHOT & AI PATTERNS)
+    // =========================================================================
+    suspend fun captureCanvasPreviewBitmap(maxDim: Int = 896): Bitmap? {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w <= 0 || h <= 0) return null
+        val baseSnap = baseIdx.copyOf()
+        val palSnap = palette.copyOf()
+        val objsSnap = st.objects.filterNot { it.hidden }
+        val protSnap = st.protectedColors
+
+        return withContext(Dispatchers.Default) {
+            val composite = if (objsSnap.isEmpty()) {
+                baseSnap
+            } else {
+                HardRasterizer.rasterizeAllToIndexBuffer(
+                    baseIdx = baseSnap,
+                    width = w,
+                    height = h,
+                    objects = objsSnap,
+                    protectedColors = protSnap,
+                )
+            }
+            val scale = maxDim.toFloat() / max(w, h).toFloat()
+            val outW = if (scale < 1f) max(1, (w * scale).roundToInt()) else w
+            val outH = if (scale < 1f) max(1, (h * scale).roundToInt()) else h
+            val pixels = IntArray(outW * outH)
+            for (oy in 0 until outH) {
+                val sy = ((oy.toLong() * h) / outH).toInt().coerceIn(0, h - 1)
+                val srcRow = sy * w
+                val dstRow = oy * outW
+                for (ox in 0 until outW) {
+                    val sx = ((ox.toLong() * w) / outW).toInt().coerceIn(0, w - 1)
+                    val ci = composite[srcRow + sx].toInt() and 0xFF
+                    val pOff = ci * 3
+                    val r = palSnap[pOff].toInt() and 0xFF
+                    val g = palSnap[pOff + 1].toInt() and 0xFF
+                    val b = palSnap[pOff + 2].toInt() and 0xFF
+                    pixels[dstRow + ox] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+            Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    fun buildAiWorkspaceContext(): String {
+        val st = _uiState.value
+        val activeColor = PhotonPalette.colorForIndex(st.colorIdx)
+        val protSummary = if (st.protectedColors.isEmpty()) {
+            "ninguno"
+        } else {
+            st.protectedColors.sorted().take(12).joinToString(", ") { "#$it" }
+        }
+        val patSummary = st.activePattern?.let { "${it.name} (${it.width}×${it.height})" } ?: "ninguno (color sólido)"
+        val areaSummary = st.areaSelection?.let {
+            "${it.width}×${it.height}px en (${it.x},${it.y}), modo=${if (it.cutOriginal) "CORTE" else "COPIA"}, filtro=${it.keepOnlyColorIdx?.let { c -> "solo #$c" } ?: "todos"}"
+        } ?: "ninguna"
+        return buildString {
+            appendLine("- Archivo: ${st.fileName} (${st.canvasWidth} agujas × ${st.canvasHeight} pasadas)")
+            appendLine("- Paleta Santoni: ${st.paletteMode.name}")
+            appendLine("- Color activo: ${activeColor.name} (idx ${st.colorIdx})")
+            appendLine("- Herramienta activa: ${st.tool.name}")
+            appendLine("- Modo espejo dibujo: ${st.mirrorMode.name}")
+            appendLine("- Colores protegidos (${st.protectedColors.size}): $protSummary")
+            appendLine("- Capas/objetos flotantes: ${st.objects.size}")
+            appendLine("- Pattern activo: $patSummary")
+            appendLine("- Selección de área activa: $areaSummary")
+        }
+    }
+
+    fun saveAndActivateAiPattern(
+        name: String,
+        width: Int,
+        height: Int,
+        cells: ByteArray,
+    ) {
+        val st = _uiState.value
+        val container = st.containers.firstOrNull { it.width == width && it.height == height }
+            ?: createPatternContainer(width, height)
+        val pattern = StitchPattern(
+            id = "ai_${width}x${height}_${UUID.randomUUID().toString().take(6)}",
+            containerId = container.id,
+            name = name,
+            width = width,
+            height = height,
+            cells = cells,
+            isMultiColor = false,
+        )
+        _uiState.update { s ->
+            s.copy(
+                patterns = s.patterns + pattern,
+                activePattern = pattern,
+            )
+        }
+        persistPatternLibrary()
+        showToast("Puntada IA \"$name\" (${width}×${height}) guardada y activada", 3200)
+    }
+
+    fun updateOverlayHoldProgress(active: Boolean, scrX: Float = 0f, scrY: Float = 0f, progress: Float = 0f) {
+        _uiState.update {
+            it.copy(
+                overlayHoldState = OverlayLongPressState(
+                    active = active,
+                    scrX = scrX,
+                    scrY = scrY,
+                    progress = progress.coerceIn(0f, 1f),
+                )
+            )
+        }
+    }
+
+    fun requestSaveOverlayToPattern(overlayId: Int) {
+        _uiState.update {
+            it.copy(
+                saveOverlayToPatternId = overlayId,
+                overlayHoldState = OverlayLongPressState(),
+            )
+        }
+    }
+
+    fun dismissSaveOverlayToPattern() {
+        _uiState.update { it.copy(saveOverlayToPatternId = null) }
+    }
+
+    fun confirmSaveOverlayToPattern(overlayId: Int, patternName: String, targetW: Int, targetH: Int) {
+        val overlay = _uiState.value.objects.firstOrNull { it.id == overlayId } as? ImageOverlayObj ?: return
+        val w = targetW.coerceIn(2, 128)
+        val h = targetH.coerceIn(2, 128)
+        val st = _uiState.value
+        val existingContainer = st.containers.firstOrNull { it.width == w && it.height == h }
+        val container = existingContainer ?: PatternContainer(
+            id = "c_${w}x${h}_${UUID.randomUUID().toString().take(5)}",
+            name = "${w}×${h}",
+            width = w,
+            height = h,
+            isBuiltIn = false,
+        )
+        val createdNewContainer = existingContainer == null
+        val cleanName = patternName.trim().ifEmpty { overlay.name }
+        val pattern = ImageImportProcessor.overlayToStitchPattern(
+            overlay = overlay,
+            patternId = "pat_${UUID.randomUUID().toString().take(8)}",
+            containerId = container.id,
+            name = cleanName,
+            targetW = w,
+            targetH = h,
+        )
+
+        _uiState.update { s ->
+            s.copy(
+                containers = if (createdNewContainer) s.containers + container else s.containers,
+                patterns = s.patterns + pattern,
+                saveOverlayToPatternId = null,
+            )
+        }
+        persistPatternLibrary()
+        showToast(
+            if (createdNewContainer) "Guardado en nuevo contenedor ${w}×${h}: \"$cleanName\""
+            else "Guardado en contenedor ${container.name}: \"$cleanName\"",
+            3600,
+        )
+    }
+
+    fun setShowResizeSelectedDialog(show: Boolean) {
+        _uiState.update { it.copy(showResizeSelectedDialog = show) }
+    }
+
+    fun resizeSelectedObject(newW: Int, newH: Int) {
+        val sel = _uiState.value.selectedObject as? BoxVectorObject ?: return
+        val w = newW.coerceIn(2, 4096).toFloat()
+        val h = newH.coerceIn(2, 8000).toFloat()
+        val cx = sel.x + sel.w / 2f
+        val cy = sel.y + sel.h / 2f
+        val updated = sel.withBox(
+            x = round(cx - w / 2f),
+            y = round(cy - h / 2f),
+            w = w,
+            h = h,
+            rot = sel.rot,
+        )
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { if (it.id == updated.id) updated else it },
+                showResizeSelectedDialog = false,
+            )
+        }
+        pushHistory("Redimensionar")
+        showToast("Tamaño ajustado a ${newW}×${newH} px")
+    }
+
+    // =========================================================================
+    // VIEWPORT & ZOOM CONTROLS
+    // =========================================================================
+    fun fitToScreen() {
+        val st = _uiState.value
+        val cw = st.viewportWidth
+        val ch = st.viewportHeight
+        if (cw <= 0f || ch <= 0f) return
+        val leftPad = 36f
+        val rightPad = 140f
+        val topPad = 150f
+        val bottomPad = 210f
+        val availW = max(80f, cw - leftPad - rightPad)
+        val availH = max(80f, ch - topPad - bottomPad)
+        val z = min(availW / st.canvasWidth, availH / st.canvasHeight).coerceIn(0.05f, 8f)
+        val panX = leftPad + (availW - st.canvasWidth * z) / 2f
+        val panY = topPad + (availH - st.canvasHeight * z) / 2f
+        _uiState.update { it.copy(zoom = z, panX = panX, panY = panY) }
+    }
+
+    fun zoomBy(factor: Float) {
+        val st = _uiState.value
+        zoomAt(factor, st.viewportWidth / 2f, st.viewportHeight / 2f)
+    }
+
+    fun zoomAt(factor: Float, focusScrX: Float, focusScrY: Float) {
+        _uiState.update { st ->
+            val newZoom = (st.zoom * factor).coerceIn(0.05f, 24f)
+            val ix = (focusScrX - st.panX) / st.zoom
+            val iy = (focusScrY - st.panY) / st.zoom
+            st.copy(
+                zoom = newZoom,
+                panX = focusScrX - ix * newZoom,
+                panY = focusScrY - iy * newZoom,
+            )
+        }
+    }
+
+    fun setTransform(zoom: Float, panX: Float, panY: Float) {
+        _uiState.update {
+            it.copy(
+                zoom = zoom.coerceIn(0.05f, 24f),
+                panX = panX,
+                panY = panY,
+            )
+        }
+    }
+
+    // =========================================================================
+    // DRAWER & TOOL TOGGLES
+    // =========================================================================
+    fun toggleTopDrawer(open: Boolean? = null) = _uiState.update { it.copy(topDrawerOpen = open ?: !it.topDrawerOpen) }
+    fun toggleLeftDrawer(open: Boolean? = null) = _uiState.update { it.copy(leftDrawerOpen = open ?: !it.leftDrawerOpen) }
+    fun toggleRightDrawer(open: Boolean? = null) = _uiState.update { it.copy(rightDrawerOpen = open ?: !it.rightDrawerOpen) }
+    fun setShowNewDialog(show: Boolean) = _uiState.update { it.copy(showNewDialog = show) }
+    fun setTool(tool: DrawTool) {
+        val cancelsPendingFill = _uiState.value.tool != tool && _uiState.value.pendingFill != null
+        _uiState.update { st ->
+            if (st.tool == tool) st
+            else st.copy(
+                tool = tool,
+                pendingConfirmObjectId = null,
+                pendingCurveJoin = null,
+                pinnedCurveHandleIds = emptySet(),
+                pendingFill = null,
+            )
+        }
+        if (cancelsPendingFill) hideLoupeAndMeasure()
+    }
+    fun setPaletteMode(mode: PaletteMode) = _uiState.update { it.copy(paletteMode = mode) }
+
+    fun setMirrorMode(mode: MirrorMode) {
+        _uiState.update { it.copy(mirrorMode = mode) }
+        showToast(
+            when (mode) {
+                MirrorMode.NONE -> "Modo espejo desactivado"
+                MirrorMode.FACE -> "Espejo activo: Cara 360|360"
+                MirrorMode.CYLINDER -> "Espejo activo: Cilindro 720|720"
+            }
+        )
+    }
+
+    fun toggleGuides() = _uiState.update { it.copy(showGuides = !it.showGuides) }
+
+    fun toggleLoupe() = _uiState.update {
+        val next = !it.loupeEnabled
+        it.copy(loupeEnabled = next, loupe = if (!next) it.loupe.copy(active = false) else it.loupe)
+    }
+
+    fun setLoupeMag(mag: Int) = _uiState.update { it.copy(loupeMag = mag) }
+
+    fun setStrokeWidth(width: Int) {
+        val clamped = width.coerceIn(1, 120)
+        _uiState.update { st ->
+            val selId = st.selectedId
+            val updated = if (selId != null) {
+                st.objects.map { o -> if (o.id == selId && !o.locked) o.withStrokeWidth(clamped) else o }
+            } else {
+                st.objects
+            }
+            st.copy(strokeWidth = clamped, objects = updated)
+        }
+    }
+
+    fun setFilled(filled: Boolean) {
+        var changedObj = false
+        _uiState.update { st ->
+            val selId = st.selectedId
+            val updated = if (selId != null) {
+                st.objects.map { o ->
+                    if (o.id == selId && !o.locked && (o is RectObj || o is EllipseObj || o is TriangleObj)) {
+                        changedObj = true
+                        o.withFilled(filled)
+                    } else {
+                        o
+                    }
+                }
+            } else {
+                st.objects
+            }
+            st.copy(filled = filled, objects = updated)
+        }
+        if (changedObj) pushHistory("Relleno objeto")
+    }
+
+    fun setSnapAngle(snap: Boolean) = _uiState.update { it.copy(snapAngle = snap) }
+
+    fun setSecondaryColor(idx: Int) {
+        val color = PhotonPalette.colorForIndex(idx)
+        _uiState.update {
+            it.copy(
+                patternColor2Idx = color.idx,
+                colorOptionsTargetIdx = null,
+            )
+        }
+        showToast("Color secundario (Color 2): ${color.name} (idx ${color.idx})")
+    }
+
+    fun setActiveColor(idx: Int, applyToSelected: Boolean = true) {
+        val color = PhotonPalette.colorForIndex(idx)
+        val st0 = _uiState.value
+
+        // If Pattern Mode is active (and it's a 2-color stitch pattern), tapping a color sets Pattern Color 1 or 2 and saves it!
+        if (st0.activePattern != null && !st0.activePattern.isMultiColor) {
+            var modified = false
+            _uiState.update { st ->
+                val nextC1 = if (st.activePatternColorSlot == 1) color.idx else st.patternColor1Idx
+                val nextC2 = if (st.activePatternColorSlot == 2) color.idx else st.patternColor2Idx
+                val updatedPat = st.activePattern!!.copy(
+                    defaultColor1Idx = nextC1,
+                    defaultColor2Idx = nextC2,
+                    savedTransparentBg = st.patternTransparentBg,
+                )
+                val nextPatterns = st.patterns.map { if (it.id == updatedPat.id) updatedPat else it }
+                val spec = com.example.engine.PatternFillSpec(updatedPat, nextC1, nextC2, st.patternTransparentBg)
+                val nextObjs = if (applyToSelected && st.selectedId != null) {
+                    st.objects.map { o ->
+                        if (o.id == st.selectedId && !o.locked && o !is ImageOverlayObj) {
+                            modified = true
+                            o.withPatternFill(spec)
+                        } else {
+                            o
+                        }
+                    }
+                } else {
+                    st.objects
+                }
+                st.copy(
+                    patterns = nextPatterns,
+                    activePattern = updatedPat,
+                    colorIdx = color.idx,
+                    patternColor1Idx = nextC1,
+                    patternColor2Idx = nextC2,
+                    objects = nextObjs,
+                )
+            }
+            persistPatternLibrary()
+            if (modified) pushHistory("Color pattern")
+            return
+        }
+
+        var modified = false
+        _uiState.update { st ->
+            val selId = st.selectedId
+            val updated = if (applyToSelected && selId != null) {
+                st.objects.map { o ->
+                    if (o.id == selId && !o.locked) {
+                        modified = true
+                        o.withColorIdx(color.idx).withPatternFill(null)
+                    } else {
+                        o
+                    }
+                }
+            } else {
+                st.objects
+            }
+            st.copy(colorIdx = color.idx, objects = updated)
+        }
+        if (modified) pushHistory("Color")
+    }
+
+    // =========================================================================
+    // CANVAS INTERACTION ENGINE HELPERS
+    // =========================================================================
+    fun updatePointerHud(imgX: Float, imgY: Float, scrX: Float, scrY: Float, showLoupe: Boolean, measure: String? = null) {
+        val st = _uiState.value
+        val loupeState = if (showLoupe && st.loupeEnabled) {
+            LoupeState(
+                active = true,
+                imgX = imgX,
+                imgY = imgY,
+                scrX = scrX,
+                scrY = scrY,
+                pixelIdx = getPixelIndexAt(imgX, imgY),
+            )
+        } else {
+            st.loupe.copy(active = false)
+        }
+        _uiState.update {
+            it.copy(
+                pointerX = imgX.roundToInt(),
+                pointerY = imgY.roundToInt(),
+                measureText = measure,
+                loupe = loupeState,
+            )
+        }
+    }
+
+    fun hideLoupeAndMeasure() {
+        _uiState.update { it.copy(loupe = it.loupe.copy(active = false), measureText = null) }
+    }
+
+    fun pickColorAt(ix: Float, iy: Float) {
+        val st = _uiState.value
+        val x = ix.roundToInt()
+        val y = iy.roundToInt()
+        if (x !in 0 until st.canvasWidth || y !in 0 until st.canvasHeight) return
+        val tol = 4f / max(0.05f, st.zoom)
+        var foundIdx: Int? = null
+        for (i in st.objects.lastIndex downTo 0) {
+            val o = st.objects[i]
+            if (!o.hidden && VectorGeometry.hitTestObject(o, x.toFloat(), y.toFloat(), tol, ignoreLocked = true)) {
+                foundIdx = o.colorIdx
+                break
+            }
+        }
+        if (foundIdx == null) {
+            foundIdx = getPixelIndexAt(x.toFloat(), y.toFloat())
+        }
+        if (foundIdx != null) {
+            setActiveColor(foundIdx, applyToSelected = false)
+        }
+    }
+
+    /**
+     * Relleno en dos toques — paso 1: marca el punto y muestra la lupa de precisión
+     * (igual que al arrastrar la punta de una línea) SIN aplicar el relleno todavía.
+     * La aplicación ocurre en [confirmPendingFill] (botón flotante ✓ o tecla Space).
+     */
+    fun requestFloodFill(imgX: Float, imgY: Float, scrX: Float, scrY: Float, globalColor: Boolean) {
+        val st = _uiState.value
+        val x = imgX.roundToInt()
+        val y = imgY.roundToInt()
+        if (x !in 0 until st.canvasWidth || y !in 0 until st.canvasHeight) return
+        _uiState.update {
+            it.copy(pendingFill = PendingFillState(imgX, imgY, scrX, scrY, globalColor))
+        }
+        updatePointerHud(imgX, imgY, scrX, scrY, showLoupe = true)
+    }
+
+    /** Relleno en dos toques — paso 2: aplica el relleno marcado con [requestFloodFill]. */
+    fun confirmPendingFill() {
+        val p = _uiState.value.pendingFill ?: return
+        _uiState.update { it.copy(pendingFill = null) }
+        hideLoupeAndMeasure()
+        applyFloodFillAt(p.imgX, p.imgY, p.globalColor)
+    }
+
+    /** Descarta el relleno marcado sin aplicarlo y oculta la lupa. */
+    fun cancelPendingFill() {
+        if (_uiState.value.pendingFill == null) return
+        _uiState.update { it.copy(pendingFill = null) }
+        hideLoupeAndMeasure()
+    }
+
+    fun applyFloodFillAt(ix: Float, iy: Float, globalColor: Boolean) {
+        val st = _uiState.value
+        val x = ix.roundToInt()
+        val y = iy.roundToInt()
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (x !in 0 until w || y !in 0 until h) return
+        val tappedIdx = getPixelIndexAt(ix, iy) ?: return
+        if (tappedIdx in st.protectedColors) {
+            val c = PhotonPalette.colorForIndex(tappedIdx)
+            showToast("Color protegido: ${c.name} (idx $tappedIdx)")
+            return
+        }
+
+        val solidIdx = st.colorIdx
+        val patternSpec = st.activePatternFillSpec
+        val protColors = st.protectedColors
+        val visibleObjs = st.objects.filter { !it.hidden }
+        val baseSnap = baseIdx.copyOf()
+        val palSnap = palette.copyOf()
+
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.Default) {
+                val boundaryBuf = if (visibleObjs.isNotEmpty()) {
+                    HardRasterizer.rasterizeAllToIndexBuffer(
+                        baseIdx = baseSnap,
+                        width = w,
+                        height = h,
+                        objects = visibleObjs,
+                        protectedColors = protColors,
+                    )
+                } else {
+                    baseSnap
+                }
+
+                val startPos = y * w + x
+                if (boundaryBuf !== baseSnap && boundaryBuf[startPos] != baseSnap[startPos]) {
+                    return@withContext Pair<ByteArray?, Bitmap?>(null, null) to true
+                }
+
+                val ok = if (globalColor) {
+                    HardRasterizer.floodFillGlobalColor(
+                        buf = baseSnap,
+                        width = w,
+                        height = h,
+                        startX = x,
+                        startY = y,
+                        solidColorIdx = solidIdx,
+                        patternFill = patternSpec,
+                        protectedColors = protColors,
+                        boundaryBuf = boundaryBuf,
+                    )
+                } else {
+                    HardRasterizer.floodFillArea(
+                        buf = baseSnap,
+                        width = w,
+                        height = h,
+                        startX = x,
+                        startY = y,
+                        solidColorIdx = solidIdx,
+                        patternFill = patternSpec,
+                        protectedColors = protColors,
+                        boundaryBuf = boundaryBuf,
+                    )
+                }
+                if (ok) {
+                    val bmp = BmpCodec.indicesToBitmap(baseSnap, w, h, palSnap)
+                    Pair<ByteArray?, Bitmap?>(baseSnap, bmp) to false
+                } else {
+                    Pair<ByteArray?, Bitmap?>(null, null) to false
+                }
+            }
+            val (resultPair, hitVector) = outcome
+            if (hitVector) {
+                showToast("Tocaste un trazo — toca dentro del área a rellenar")
+                return@launch
+            }
+            val nextBase = resultPair.first
+            val changed = resultPair.second
+            if (nextBase != null && changed != null) {
+                baseIdx = nextBase
+                val oldBmp = backingBitmap
+                backingBitmap = changed
+                _uiState.update { it.copy(baseBitmap = changed.asImageBitmap()) }
+                oldBmp?.recycle()
+                if (protColors.isNotEmpty()) {
+                    rebuildProtectedMaskAsync(protColors)
+                }
+                pushHistory(if (globalColor) "Relleno color" else "Relleno área", includeBase = true)
+                showToast(
+                    when {
+                        globalColor && patternSpec != null -> "Todo el color rellenado con pattern"
+                        globalColor -> "Todo el color reemplazado"
+                        patternSpec != null -> "Área rellenada con pattern"
+                        else -> "Área rellenada en capa base"
+                    }
+                )
+            }
+        }
+    }
+
+    fun selectObjectById(id: Int?) {
+        if (id != null) {
+            val obj = _uiState.value.objects.firstOrNull { it.id == id }
+            if (obj?.locked == true) {
+                showToast("Objeto bloqueado — desbloquéalo en TOOLS o manteniendo 2s el color")
+                return
+            }
+        }
+        _uiState.update { it.copy(selectedId = id) }
+    }
+
+    fun selectObjectFromLayer(id: Int) {
+        val obj = _uiState.value.objects.firstOrNull { it.id == id } ?: return
+        if (obj.locked) {
+            showToast("Objeto bloqueado — toca el candado para desbloquearlo")
+            return
+        }
+        if (_uiState.value.pendingFill != null) cancelPendingFill()
+        _uiState.update { it.copy(selectedId = id, tool = DrawTool.SELECT) }
+    }
+
+    fun startDraftObject(tool: DrawTool, startImg: Vec2, snapRadiusImg: Float = 0f): VectorObject? {
+        val st = _uiState.value
+        val id = nextId++
+        val rx = round(startImg.x)
+        val ry = round(startImg.y)
+        val patSpec = st.activePatternFillSpec
+        draftStartJoinCandidate = null
+        val draft: VectorObject = when (tool) {
+            DrawTool.LINE -> LineObj(
+                id = id,
+                colorIdx = st.colorIdx,
+                strokeWidth = st.strokeWidth,
+                patternFill = patSpec,
+                x1 = rx,
+                y1 = ry,
+                x2 = rx,
+                y2 = ry,
+            )
+            DrawTool.CURVE -> {
+                val match = if (snapRadiusImg > 0f) {
+                    VectorGeometry.findNearestCurveEndpoint(rx, ry, st.objects, excludeObjId = id, maxDistImg = snapRadiusImg)
+                } else {
+                    null
+                }
+                val sx = match?.x ?: rx
+                val sy = match?.y ?: ry
+                if (match != null) {
+                    draftStartJoinCandidate = CurveJoinState(
+                        curveId = id,
+                        handleId = "p1",
+                        targetObjId = match.targetObjId,
+                        targetHandleId = match.targetHandleId,
+                        joinX = match.x,
+                        joinY = match.y,
+                        origX = rx,
+                        origY = ry,
+                        confirmed = false,
+                    )
+                }
+                CurveObj(
+                    id = id,
+                    colorIdx = st.colorIdx,
+                    strokeWidth = st.strokeWidth,
+                    patternFill = patSpec,
+                    x1 = sx,
+                    y1 = sy,
+                    cx = sx,
+                    cy = sy,
+                    x2 = sx,
+                    y2 = sy,
+                )
+            }
+            DrawTool.FREEHAND -> FreehandObj(
+                id = id,
+                colorIdx = st.colorIdx,
+                strokeWidth = st.strokeWidth,
+                patternFill = patSpec,
+                pts = listOf(startImg),
+                x = startImg.x,
+                y = startImg.y,
+                w = 1f,
+                h = 1f,
+                rot = 0f,
+                origCx = startImg.x,
+                origCy = startImg.y,
+                origW = 1f,
+                origH = 1f,
+            )
+            DrawTool.RECT -> RectObj(
+                id = id,
+                colorIdx = st.colorIdx,
+                strokeWidth = st.strokeWidth,
+                filled = st.filled || patSpec != null,
+                patternFill = patSpec,
+                x = rx,
+                y = ry,
+                w = 1f,
+                h = 1f,
+            )
+            DrawTool.ELLIPSE -> EllipseObj(
+                id = id,
+                colorIdx = st.colorIdx,
+                strokeWidth = st.strokeWidth,
+                filled = st.filled || patSpec != null,
+                patternFill = patSpec,
+                x = rx,
+                y = ry,
+                w = 1f,
+                h = 1f,
+            )
+            DrawTool.TRIANGLE -> TriangleObj(
+                id = id,
+                colorIdx = st.colorIdx,
+                strokeWidth = st.strokeWidth,
+                filled = st.filled || patSpec != null,
+                patternFill = patSpec,
+                x = rx,
+                y = ry,
+                w = 1f,
+                h = 1f,
+            )
+            else -> return null
+        }
+        _uiState.update { it.copy(draftObject = draft) }
+        return draft
+    }
+
+    fun updateDraftObject(startImg: Vec2, currentImg: Vec2, scrX: Float, scrY: Float) {
+        val st = _uiState.value
+        val draft = st.draftObject ?: return
+        var measure: String? = null
+        var loupePt = currentImg
+
+        val updated: VectorObject = when (draft) {
+            is LineObj -> {
+                val snapped = VectorGeometry.applySnapAngle(draft.x1, draft.y1, currentImg.x, currentImg.y, st.snapAngle)
+                val x2 = round(snapped.x)
+                val y2 = round(snapped.y)
+                val len = hypot((x2 - draft.x1).toDouble(), (y2 - draft.y1).toDouble()).roundToInt()
+                val ang = (atan2((y2 - draft.y1).toDouble(), (x2 - draft.x1).toDouble()) * 180.0 / PI).roundToInt()
+                measure = "L:${len}px · ΔX:${abs(x2 - draft.x1).roundToInt()} ΔY:${abs(y2 - draft.y1).roundToInt()} · $ang°"
+                loupePt = Vec2(x2, y2)
+                draft.copy(x2 = x2, y2 = y2)
+            }
+            is CurveObj -> {
+                val x2 = round(currentImg.x)
+                val y2 = round(currentImg.y)
+                val mx = (draft.x1 + x2) / 2f
+                val my = (draft.y1 + y2) / 2f
+                val dx = x2 - draft.x1
+                val dy = y2 - draft.y1
+                loupePt = Vec2(x2, y2)
+                draft.copy(
+                    x2 = x2,
+                    y2 = y2,
+                    cx = round(mx - dy * 0.22f),
+                    cy = round(my + dx * 0.22f),
+                )
+            }
+            is FreehandObj -> {
+                val last = draft.pts.last()
+                val minDist = max(1.5f, 2f / max(0.05f, st.zoom))
+                if (hypot((currentImg.x - last.x).toDouble(), (currentImg.y - last.y).toDouble()) >= minDist) {
+                    val nextPts = draft.pts + currentImg
+                    var minX = Float.POSITIVE_INFINITY
+                    var maxX = Float.NEGATIVE_INFINITY
+                    var minY = Float.POSITIVE_INFINITY
+                    var maxY = Float.NEGATIVE_INFINITY
+                    for (p in nextPts) {
+                        if (p.x < minX) minX = p.x
+                        if (p.x > maxX) maxX = p.x
+                        if (p.y < minY) minY = p.y
+                        if (p.y > maxY) maxY = p.y
+                    }
+                    val bw = max(2f, maxX - minX)
+                    val bh = max(2f, maxY - minY)
+                    draft.copy(
+                        pts = nextPts,
+                        x = minX,
+                        y = minY,
+                        w = bw,
+                        h = bh,
+                        origW = bw,
+                        origH = bh,
+                        origCx = minX + bw / 2f,
+                        origCy = minY + bh / 2f,
+                    )
+                } else {
+                    draft
+                }
+            }
+            is BoxVectorObject -> {
+                val sx = round(startImg.x)
+                val sy = round(startImg.y)
+                val ex = round(currentImg.x)
+                val ey = round(currentImg.y)
+                val nx = min(sx, ex)
+                val ny = min(sy, ey)
+                val nw = max(2f, abs(ex - sx))
+                val nh = max(2f, abs(ey - sy))
+                measure = "${nw.roundToInt()}×${nh.roundToInt()}px"
+                loupePt = Vec2(ex, ey)
+                draft.withBox(nx, ny, nw, nh)
+            }
+        }
+
+        val loupeState = if (st.loupeEnabled) {
+            LoupeState(
+                active = true,
+                imgX = loupePt.x,
+                imgY = loupePt.y,
+                scrX = scrX,
+                scrY = scrY,
+                pixelIdx = getPixelIndexAt(loupePt.x, loupePt.y),
+            )
+        } else {
+            st.loupe.copy(active = false)
+        }
+
+        _uiState.update {
+            it.copy(
+                draftObject = updated,
+                pointerX = currentImg.x.roundToInt(),
+                pointerY = currentImg.y.roundToInt(),
+                measureText = measure,
+                loupe = loupeState,
+            )
+        }
+    }
+
+    fun cancelDraft() {
+        draftStartJoinCandidate = null
+        _uiState.update { it.copy(draftObject = null, loupe = it.loupe.copy(active = false), measureText = null) }
+    }
+
+    fun commitDraft(snapRadiusImg: Float = 0f) {
+        val st = _uiState.value
+        var draft = st.draftObject ?: return
+        val startJoin = draftStartJoinCandidate
+        draftStartJoinCandidate = null
+
+        val valid = when (draft) {
+            is LineObj -> hypot((draft.x2 - draft.x1).toDouble(), (draft.y2 - draft.y1).toDouble()) >= 2.0
+            is CurveObj -> hypot((draft.x2 - draft.x1).toDouble(), (draft.y2 - draft.y1).toDouble()) >= 2.0
+            is FreehandObj -> true
+            is BoxVectorObject -> draft.w >= 2f && draft.h >= 2f
+        }
+        if (!valid) {
+            cancelDraft()
+            return
+        }
+
+        // Check if curve endpoint snapped at start (p1) or end (p2) to another curve/line
+        var detectedJoin: CurveJoinState? = null
+        if (draft is CurveObj) {
+            if (startJoin != null && startJoin.curveId == draft.id) {
+                detectedJoin = startJoin
+            } else if (snapRadiusImg > 0f) {
+                val endMatch = VectorGeometry.findNearestCurveEndpoint(
+                    x = draft.x2,
+                    y = draft.y2,
+                    objects = st.objects,
+                    excludeObjId = draft.id,
+                    maxDistImg = snapRadiusImg,
+                )
+                if (endMatch != null) {
+                    val origX2 = draft.x2
+                    val origY2 = draft.y2
+                    val mx = (draft.x1 + endMatch.x) / 2f
+                    val my = (draft.y1 + endMatch.y) / 2f
+                    val dx = endMatch.x - draft.x1
+                    val dy = endMatch.y - draft.y1
+                    draft = draft.copy(
+                        x2 = endMatch.x,
+                        y2 = endMatch.y,
+                        cx = round(mx - dy * 0.22f),
+                        cy = round(my + dx * 0.22f),
+                    )
+                    detectedJoin = CurveJoinState(
+                        curveId = draft.id,
+                        handleId = "p2",
+                        targetObjId = endMatch.targetObjId,
+                        targetHandleId = endMatch.targetHandleId,
+                        joinX = endMatch.x,
+                        joinY = endMatch.y,
+                        origX = origX2,
+                        origY = origY2,
+                        confirmed = false,
+                    )
+                }
+            }
+        }
+
+        val added = ArrayList<VectorObject>(2)
+        added.add(draft)
+        if (st.mirrorMode != MirrorMode.NONE) {
+            added.add(VectorGeometry.createMirroredCopy(draft, nextId++, st.canvasWidth, st.mirrorMode))
+        }
+
+        val entersLiveConfirm = draft is CurveObj ||
+            draft is LineObj ||
+            draft is RectObj ||
+            draft is EllipseObj ||
+            draft is TriangleObj
+
+        _uiState.update {
+            it.copy(
+                objects = it.objects + added,
+                draftObject = null,
+                selectedId = draft.id,
+                pendingConfirmObjectId = if (entersLiveConfirm) draft.id else null,
+                pendingCurveJoin = detectedJoin,
+                pinnedCurveHandleIds = emptySet(),
+                loupe = it.loupe.copy(active = false),
+                measureText = null,
+            )
+        }
+        pushHistory("Dibujar ${draft.displayName}")
+        if (detectedJoin != null) {
+            showToast("Unión detectada · Confirma o anula la unión", 3200)
+        }
+    }
+
+    fun confirmPendingObject() {
+        val st = _uiState.value
+        if (st.pendingConfirmObjectId == null) return
+        _uiState.update {
+            it.copy(
+                pendingConfirmObjectId = null,
+                pendingCurveJoin = null,
+                pinnedCurveHandleIds = emptySet(),
+                selectedId = null,
+                loupe = it.loupe.copy(active = false),
+                measureText = null,
+            )
+        }
+        showToast("Trazo confirmado · Dibuja el siguiente", 2000)
+    }
+
+    fun checkCurveHandleJoinOnRelease(
+        curveId: Int,
+        handleId: String,
+        snapRadiusImg: Float,
+    ) {
+        if (handleId != "p1" && handleId != "p2") return
+        val st = _uiState.value
+        if (handleId in st.pinnedCurveHandleIds) return
+        val curve = st.objects.firstOrNull { it.id == curveId } as? CurveObj ?: return
+        val curX = if (handleId == "p1") curve.x1 else curve.x2
+        val curY = if (handleId == "p1") curve.y1 else curve.y2
+        val match = VectorGeometry.findNearestCurveEndpoint(
+            x = curX,
+            y = curY,
+            objects = st.objects,
+            excludeObjId = curveId,
+            maxDistImg = snapRadiusImg,
+        )
+        if (match != null) {
+            val snappedCurve = if (handleId == "p1") {
+                curve.copy(x1 = match.x, y1 = match.y)
+            } else {
+                curve.copy(x2 = match.x, y2 = match.y)
+            }
+            val join = CurveJoinState(
+                curveId = curveId,
+                handleId = handleId,
+                targetObjId = match.targetObjId,
+                targetHandleId = match.targetHandleId,
+                joinX = match.x,
+                joinY = match.y,
+                origX = curX,
+                origY = curY,
+                confirmed = false,
+            )
+            _uiState.update { s ->
+                s.copy(
+                    objects = s.objects.map { if (it.id == curveId) snappedCurve else it },
+                    pendingCurveJoin = join,
+                )
+            }
+            pushHistory("Aproximar unión curva")
+            showToast("Unión detectada · Confirma o anula la unión", 3200)
+        } else if (st.pendingCurveJoin?.curveId == curveId && st.pendingCurveJoin.handleId == handleId && !st.pendingCurveJoin.confirmed) {
+            _uiState.update { it.copy(pendingCurveJoin = null) }
+        }
+    }
+
+    fun confirmCurveJoin() {
+        val st = _uiState.value
+        val join = st.pendingCurveJoin ?: return
+        _uiState.update {
+            it.copy(
+                pendingCurveJoin = join.copy(confirmed = true),
+                pinnedCurveHandleIds = it.pinnedCurveHandleIds + join.handleId,
+            )
+        }
+        pushHistory("Confirmar unión curva")
+        showToast("Unión confirmada · Punto fijo, ajusta el resto de la curva", 3200)
+    }
+
+    fun cancelCurveJoin() {
+        val st = _uiState.value
+        val join = st.pendingCurveJoin ?: return
+        val curve = st.objects.firstOrNull { it.id == join.curveId } as? CurveObj
+        val updatedCurve = if (curve != null) {
+            var freeX = join.origX
+            var freeY = join.origY
+            // If the user started/dropped right on top of the target point, nudge slightly along curve so detachment is clear
+            val distFromJoin = hypot((freeX - join.joinX).toDouble(), (freeY - join.joinY).toDouble()).toFloat()
+            if (distFromJoin < 10f) {
+                val otherX = if (join.handleId == "p1") curve.x2 else curve.x1
+                val otherY = if (join.handleId == "p1") curve.y2 else curve.y1
+                val vx = otherX - join.joinX
+                val vy = otherY - join.joinY
+                val vLen = max(1f, hypot(vx.toDouble(), vy.toDouble()).toFloat())
+                val nudge = (20f / max(0.05f, st.zoom)).coerceIn(8f, 44f)
+                freeX = round(join.joinX + (vx / vLen) * nudge)
+                freeY = round(join.joinY + (vy / vLen) * nudge)
+            }
+            if (join.handleId == "p1") {
+                curve.copy(x1 = freeX, y1 = freeY)
+            } else {
+                curve.copy(x2 = freeX, y2 = freeY)
+            }
+        } else {
+            null
+        }
+        _uiState.update { s ->
+            s.copy(
+                objects = if (updatedCurve != null) {
+                    s.objects.map { if (it.id == updatedCurve.id) updatedCurve else it }
+                } else {
+                    s.objects
+                },
+                pendingCurveJoin = null,
+                pinnedCurveHandleIds = s.pinnedCurveHandleIds - join.handleId,
+            )
+        }
+        pushHistory("Anular unión curva")
+        showToast("Unión anulada · Punto libre", 2200)
+    }
+
+    fun replaceObjectLive(
+        updated: VectorObject,
+        loupeImg: Vec2? = null,
+        scrX: Float = 0f,
+        scrY: Float = 0f,
+        measure: String? = null,
+    ) {
+        _uiState.update { st ->
+            val nextObjs = st.objects.map { if (it.id == updated.id) updated else it }
+            val nextLoupe = if (loupeImg != null && st.loupeEnabled) {
+                LoupeState(
+                    active = true,
+                    imgX = loupeImg.x,
+                    imgY = loupeImg.y,
+                    scrX = scrX,
+                    scrY = scrY,
+                    pixelIdx = getPixelIndexAt(loupeImg.x, loupeImg.y),
+                )
+            } else {
+                st.loupe.copy(active = false)
+            }
+            st.copy(objects = nextObjs, loupe = nextLoupe, measureText = measure)
+        }
+    }
+
+    fun commitTransform() {
+        hideLoupeAndMeasure()
+        pushHistory("Transformar")
+    }
+
+    // =========================================================================
+    // LAYER / OBJECT ACTIONS
+    // =========================================================================
+    fun toggleObjectLock(id: Int) {
+        var nowLocked = false
+        _uiState.update { st ->
+            val nextObjs = st.objects.map { o ->
+                if (o.id == id) {
+                    nowLocked = !o.locked
+                    o.withLocked(nowLocked)
+                } else {
+                    o
+                }
+            }
+            val nextSel = if (nowLocked && st.selectedId == id) null else st.selectedId
+            st.copy(objects = nextObjs, selectedId = nextSel)
+        }
+        pushHistory(if (nowLocked) "Bloquear" else "Desbloquear")
+    }
+
+    fun lockSelectedObject() {
+        val selId = _uiState.value.selectedId ?: return
+        toggleObjectLock(selId)
+        showToast("Objeto bloqueado (desbloquéalo en panel TOOLS)")
+    }
+
+    fun toggleObjectHidden(id: Int) {
+        _uiState.update { st ->
+            var nowHidden = false
+            val nextObjs = st.objects.map { o ->
+                if (o.id == id) {
+                    nowHidden = !o.hidden
+                    o.withHidden(nowHidden)
+                } else {
+                    o
+                }
+            }
+            val nextSel = if (nowHidden && st.selectedId == id) null else st.selectedId
+            st.copy(objects = nextObjs, selectedId = nextSel)
+        }
+    }
+
+    fun deleteObject(id: Int) {
+        _uiState.update { st ->
+            val clearPending = st.pendingConfirmObjectId == id
+            st.copy(
+                objects = st.objects.filterNot { it.id == id },
+                selectedId = if (st.selectedId == id) null else st.selectedId,
+                pendingConfirmObjectId = if (clearPending) null else st.pendingConfirmObjectId,
+                pendingCurveJoin = if (clearPending || st.pendingCurveJoin?.targetObjId == id) null else st.pendingCurveJoin,
+                pinnedCurveHandleIds = if (clearPending) emptySet() else st.pinnedCurveHandleIds,
+            )
+        }
+        pushHistory("Eliminar")
+    }
+
+    fun deleteSelectedObject() {
+        val selId = _uiState.value.selectedId ?: return
+        deleteObject(selId)
+    }
+
+    fun duplicateSelectedObject() {
+        val sel = _uiState.value.selectedObject ?: return
+        val copy = sel.duplicated(nextId++, 24f)
+        _uiState.update {
+            it.copy(
+                objects = it.objects + copy,
+                selectedId = copy.id,
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Duplicar")
+        showToast("Objeto copiado — arrastra para moverlo libremente")
+    }
+
+    fun rotateSelectedObject(degrees: Float = 90f) {
+        val sel = _uiState.value.selectedObject ?: return
+        if (sel.locked) {
+            showToast("Objeto bloqueado — desbloquéalo para rotar")
+            return
+        }
+        val rad = (degrees * PI / 180.0).toFloat()
+        val rotated = VectorGeometry.rotateObject(sel, rad)
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { if (it.id == rotated.id) rotated else it },
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Rotar ${degrees.roundToInt()}°")
+        showToast("Rotado ${degrees.roundToInt()}°")
+    }
+
+    fun flipSelectedHorizontal() {
+        val sel = _uiState.value.selectedObject ?: return
+        if (sel.locked) {
+            showToast("Objeto bloqueado — desbloquéalo para voltear")
+            return
+        }
+        val flipped = VectorGeometry.flipObjectHorizontal(sel)
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { if (it.id == flipped.id) flipped else it },
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Espejo horizontal")
+        showToast("Volteado en espejo horizontal")
+    }
+
+    fun flipSelectedVertical() {
+        val sel = _uiState.value.selectedObject ?: return
+        if (sel.locked) {
+            showToast("Objeto bloqueado — desbloquéalo para voltear")
+            return
+        }
+        val flipped = VectorGeometry.flipObjectVertical(sel)
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { if (it.id == flipped.id) flipped else it },
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Espejo vertical")
+        showToast("Volteado en espejo vertical")
+    }
+
+    fun extendSelectedOrNewRect(mode: com.example.engine.RectExtendMode) {
+        val st = _uiState.value
+        val sel = st.selectedObject
+        val modeLabel = when (mode) {
+            com.example.engine.RectExtendMode.FULL_HEIGHT -> "a todo lo alto (${st.canvasHeight} px)"
+            com.example.engine.RectExtendMode.FULL_WIDTH -> "a todo lo ancho (${st.canvasWidth} px)"
+            com.example.engine.RectExtendMode.BOTH -> "a todo el lienzo (${st.canvasWidth}×${st.canvasHeight})"
+        }
+        if (sel is RectObj) {
+            if (sel.locked) {
+                showToast("Rectángulo bloqueado — desbloquéalo primero")
+                return
+            }
+            val extended = VectorGeometry.extendRect(sel, st.canvasWidth, st.canvasHeight, mode)
+            _uiState.update { s ->
+                s.copy(
+                    objects = s.objects.map { if (it.id == extended.id) extended else it },
+                    showResizeSelectedDialog = false,
+                )
+            }
+            pushHistory("Extender rectángulo")
+            showToast("Rectángulo extendido $modeLabel")
+            return
+        }
+
+        // No RectObj selected: create a new RectObj already extended across the canvas!
+        val centerImgX = if (st.viewportWidth > 0f) {
+            ((st.viewportWidth / 2f) - st.panX) / max(0.05f, st.zoom)
+        } else {
+            st.canvasWidth / 2f
+        }
+        val centerImgY = if (st.viewportHeight > 0f) {
+            ((st.viewportHeight / 2f) - st.panY) / max(0.05f, st.zoom)
+        } else {
+            st.canvasHeight / 2f
+        }
+        val defaultW = min(240f, max(32f, st.canvasWidth * 0.25f))
+        val defaultH = min(240f, max(32f, st.canvasHeight * 0.15f))
+        val initX = round(centerImgX - defaultW / 2f).coerceIn(0f, max(0f, st.canvasWidth - defaultW))
+        val initY = round(centerImgY - defaultH / 2f).coerceIn(0f, max(0f, st.canvasHeight - defaultH))
+        val patSpec = st.activePatternFillSpec
+        val baseRect = RectObj(
+            id = nextId++,
+            colorIdx = st.colorIdx,
+            strokeWidth = st.strokeWidth,
+            filled = st.filled || patSpec != null,
+            patternFill = patSpec,
+            x = initX,
+            y = initY,
+            w = defaultW,
+            h = defaultH,
+        )
+        val created = VectorGeometry.extendRect(baseRect, st.canvasWidth, st.canvasHeight, mode)
+        _uiState.update { s ->
+            s.copy(
+                objects = s.objects + created,
+                selectedId = created.id,
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Rectángulo $modeLabel")
+        showToast("Rectángulo creado $modeLabel")
+    }
+
+    fun mirrorSelectedObject() {
+        val st = _uiState.value
+        val sel = st.selectedObject ?: return
+        val mode = if (st.mirrorMode == MirrorMode.CYLINDER) MirrorMode.CYLINDER else MirrorMode.FACE
+        val mirrored = VectorGeometry.createMirroredCopy(sel, nextId++, st.canvasWidth, mode)
+        _uiState.update { it.copy(objects = it.objects + mirrored, selectedId = mirrored.id, tool = DrawTool.SELECT) }
+        pushHistory("Espejar objeto")
+        showToast("Copia en espejo creada")
+    }
+
+    fun bringSelectedToFront() {
+        val st = _uiState.value
+        val selId = st.selectedId ?: return
+        val idx = st.objects.indexOfFirst { it.id == selId }
+        if (idx < 0 || idx == st.objects.lastIndex) return
+        val list = st.objects.toMutableList()
+        list.add(list.removeAt(idx))
+        _uiState.update { it.copy(objects = list) }
+        pushHistory("Al frente")
+    }
+
+    fun sendSelectedToBack() {
+        val st = _uiState.value
+        val selId = st.selectedId ?: return
+        val idx = st.objects.indexOfFirst { it.id == selId }
+        if (idx <= 0) return
+        val list = st.objects.toMutableList()
+        list.add(0, list.removeAt(idx))
+        _uiState.update { it.copy(objects = list) }
+        pushHistory("Atrás")
+    }
+
+    fun unlockAllObjects() {
+        val lockedCount = _uiState.value.objects.count { it.locked }
+        if (lockedCount == 0) return
+        _uiState.update { st ->
+            st.copy(objects = st.objects.map { if (it.locked) it.withLocked(false) else it })
+        }
+        pushHistory("Desbloquear todos")
+        showToast("$lockedCount objeto(s) desbloqueado(s)")
+    }
+
+    fun clearAllObjects() {
+        if (_uiState.value.objects.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                objects = emptyList(),
+                selectedId = null,
+                pendingConfirmObjectId = null,
+                pendingCurveJoin = null,
+                pinnedCurveHandleIds = emptySet(),
+            )
+        }
+        pushHistory("Limpiar objetos")
+    }
+
+    // =========================================================================
+    // UNDO / REDO
+    // =========================================================================
+    private fun pushHistory(label: String, includeBase: Boolean = false) {
+        while (history.size > historyPos + 1) history.removeAt(history.lastIndex)
+        val st = _uiState.value
+        history.add(
+            HistoryEntry(
+                label = label,
+                objects = st.objects,
+                selectedId = st.selectedId,
+                baseIdxSnapshot = if (includeBase) baseIdx.copyOf() else null,
+                baseTransparentSnapshot = if (includeBase) baseTransparent?.copyOf() else null,
+            )
+        )
+        if (history.size > 35) history.removeAt(0)
+        historyPos = history.lastIndex
+        syncHistoryFlags()
+    }
+
+    fun undo() = applyHistoryAt(historyPos - 1)
+    fun redo() = applyHistoryAt(historyPos + 1)
+
+    private fun applyHistoryAt(pos: Int) {
+        if (pos !in history.indices) return
+        historyPos = pos
+        val snap = history[pos]
+        var latestBase: ByteArray? = null
+        var latestTrans: BooleanArray? = null
+        for (i in pos downTo 0) {
+            val b = history[i].baseIdxSnapshot
+            if (b != null) {
+                latestBase = b
+                latestTrans = history[i].baseTransparentSnapshot
+                break
+            }
+        }
+        val transChanged = (latestTrans == null) != (baseTransparent == null) ||
+            (latestTrans != null && baseTransparent != null && !latestTrans.contentEquals(baseTransparent))
+        if (latestBase != null && (!latestBase.contentEquals(baseIdx) || transChanged)) {
+            baseIdx = latestBase.copyOf()
+            baseTransparent = latestTrans?.copyOf()
+            val st = _uiState.value
+            val bmp = BmpCodec.indicesToBitmap(baseIdx, st.canvasWidth, st.canvasHeight, palette, baseTransparent)
+            val oldBmp = backingBitmap
+            backingBitmap = bmp
+            _uiState.update {
+                it.copy(
+                    baseBitmap = bmp.asImageBitmap(),
+                    objects = snap.objects,
+                    selectedId = snap.selectedId,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = baseTransparent != null,
+                )
+            }
+            oldBmp?.recycle()
+            if (st.protectedColors.isNotEmpty()) rebuildProtectedMaskAsync(st.protectedColors)
+        } else {
+            _uiState.update {
+                it.copy(
+                    objects = snap.objects,
+                    selectedId = snap.selectedId,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                )
+            }
+        }
+        syncHistoryFlags()
+    }
+
+    private fun syncHistoryFlags() {
+        _uiState.update { it.copy(canUndo = historyPos > 0, canRedo = historyPos < history.lastIndex) }
+    }
+
+    fun showToast(msg: String, durationMs: Long = 2600L) {
+        toastJob?.cancel()
+        _uiState.update { it.copy(toastMessage = msg) }
+        toastJob = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.update { it.copy(toastMessage = null) }
+        }
+    }
+
+    private fun resolveDisplayName(cr: ContentResolver, uri: Uri): String? {
+        return try {
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        backingBitmap?.recycle()
+        backingBitmap = null
+        backingProtectedBitmap?.recycle()
+        backingProtectedBitmap = null
+    }
+}

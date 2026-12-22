@@ -1,0 +1,316 @@
+package com.example.ui.panels
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.engine.DrawTool
+import com.example.engine.PhotonPalette
+import com.example.studio.StudioUiState
+import com.example.studio.StudioViewModel
+import com.example.ui.theme.CadPanelBrush
+import com.example.ui.theme.PhotonActionIcon
+import com.example.ui.theme.PhotonActionIconKind
+import com.example.ui.theme.PhotonAmber
+import com.example.ui.theme.PhotonAmberContainer
+import com.example.ui.theme.PhotonCyan
+import com.example.ui.theme.PhotonCyanContainer
+import com.example.ui.theme.PhotonEmerald
+import com.example.ui.theme.PhotonEmeraldContainer
+import com.example.ui.theme.PhotonRose
+import com.example.ui.theme.StudioBackground
+import com.example.ui.theme.StudioBorder
+import com.example.ui.theme.StudioBorderAccent
+import com.example.ui.theme.StudioOnSurface
+import com.example.ui.theme.StudioOnSurfaceMuted
+
+/**
+ * Contextual Area Selection bar shown directly above the bottom dock when
+ * [DrawTool.AREA_SELECT] is active or an [AreaSelectionRect] is present.
+ *
+ * Supports:
+ * - 1-tap "Área entera" (select full canvas)
+ * - Copy mode (default) vs Cut-to-Transparent mode (2s hold or tap toggle)
+ * - Single-color transparency filter ("todo transparente menos [color]")
+ * - Instant Mirror H / Mirror V / Rotate 90° acting just like moving (copy or cut)
+ */
+@Composable
+fun InlineAreaSelectionBar(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+) {
+    if (state.aligningOverlay != null) return
+    val area = state.areaSelection
+    if (area == null && state.tool != DrawTool.AREA_SELECT) return
+
+    val barShape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        shape = barShape,
+        color = Color.Transparent,
+        shadowElevation = 12.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(barShape)
+                .background(CadPanelBrush)
+                .border(
+                    width = 1.dp,
+                    color = if (area?.cutOriginal == true) PhotonAmber else StudioBorderAccent,
+                    shape = barShape,
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Row 1: Full-Area button, Copy/Cut indicator, and instant Mirror/Rotate transforms
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AreaActionChip(
+                    label = "Área entera",
+                    photonKind = PhotonActionIconKind.FULL_AREA,
+                    accent = PhotonEmerald,
+                    selected = area != null && area.width == state.canvasWidth && area.height == state.canvasHeight,
+                    testTag = "btn_area_select_all",
+                    onClick = { viewModel.selectEntireCanvasArea() },
+                )
+
+                if (area != null) {
+                    AreaActionChip(
+                        label = if (area.cutOriginal) "CORTE (transp.)" else "COPIA (mantiene)",
+                        icon = if (area.cutOriginal) Icons.Filled.ContentCut else Icons.Filled.ContentCopy,
+                        accent = if (area.cutOriginal) PhotonAmber else PhotonCyan,
+                        selected = true,
+                        testTag = "btn_area_toggle_cut",
+                        onClick = { viewModel.toggleAreaCutMode() },
+                    )
+                    AreaActionChip(
+                        label = "Espejo H",
+                        photonKind = PhotonActionIconKind.MIRROR_H,
+                        accent = PhotonEmerald,
+                        selected = false,
+                        testTag = "btn_area_flip_h",
+                        onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.FLIP_H) },
+                    )
+                    AreaActionChip(
+                        label = "Espejo V",
+                        photonKind = PhotonActionIconKind.MIRROR_V,
+                        accent = PhotonEmerald,
+                        selected = false,
+                        testTag = "btn_area_flip_v",
+                        onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.FLIP_V) },
+                    )
+                    AreaActionChip(
+                        label = "Rotar 90°",
+                        photonKind = PhotonActionIconKind.ROTATE_90,
+                        accent = PhotonCyan,
+                        selected = false,
+                        testTag = "btn_area_rotate_90",
+                        onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.ROTATE_90) },
+                    )
+                    AreaActionChip(
+                        label = "Quitar",
+                        icon = Icons.Filled.Close,
+                        accent = PhotonRose,
+                        selected = false,
+                        testTag = "btn_area_clear",
+                        onClick = { viewModel.clearAreaSelection() },
+                    )
+                } else {
+                    Text(
+                        text = "Arrastra en el lienzo o pulsa Área entera",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioOnSurfaceMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+
+            // Row 2: Single-Color Transparency Filter ("todo transparente menos el corte")
+            if (area != null) {
+                val filterColors = rememberColorChipList(
+                    detected = area.detectedColors,
+                    activeColorIdx = state.colorIdx,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "VISIBLE:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PhotonCyan,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                    FilterColorPill(
+                        label = "Todos",
+                        swatch = null,
+                        selected = area.keepOnlyColorIdx == null,
+                        testTag = "btn_area_filter_all",
+                        onClick = { viewModel.setAreaKeepOnlyColor(null) },
+                    )
+                    for (ci in filterColors) {
+                        val swatchColor = PhotonPalette.rgbColorFromPalette(viewModel.palette, ci)
+                        val isActive = ci == state.colorIdx
+                        FilterColorPill(
+                            label = if (isActive) "Solo #$ci ★" else "Solo #$ci",
+                            swatch = swatchColor,
+                            selected = area.keepOnlyColorIdx == ci,
+                            testTag = "btn_area_filter_$ci",
+                            onClick = {
+                                val next = if (area.keepOnlyColorIdx == ci) null else ci
+                                viewModel.setAreaKeepOnlyColor(next)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun rememberColorChipList(detected: List<Int>, activeColorIdx: Int): List<Int> {
+    val out = LinkedHashSet<Int>()
+    out.add(activeColorIdx)
+    for (ci in detected) out.add(ci)
+    return out.toList().take(10)
+}
+
+@Composable
+private fun AreaActionChip(
+    label: String,
+    icon: ImageVector? = null,
+    photonKind: PhotonActionIconKind? = null,
+    accent: Color,
+    selected: Boolean,
+    testTag: String,
+    iconRotation: Float = 0f,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(5.dp)
+    val bg = when {
+        selected && accent == PhotonAmber -> PhotonAmberContainer
+        selected && accent == PhotonEmerald -> PhotonEmeraldContainer
+        selected -> PhotonCyanContainer
+        else -> StudioBackground
+    }
+    Surface(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = bg,
+        border = BorderStroke(1.dp, if (selected) accent else StudioBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (photonKind != null) {
+                PhotonActionIcon(kind = photonKind, size = 16.dp)
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .rotate(iconRotation),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = StudioOnSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterColorPill(
+    label: String,
+    swatch: Color?,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+            .clip(shape)
+            .background(if (selected) PhotonEmeraldContainer else StudioBackground)
+            .border(
+                width = if (selected) 1.3.dp else 1.dp,
+                color = if (selected) PhotonEmerald else StudioBorder,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (swatch != null) {
+            Box(
+                modifier = Modifier
+                    .size(13.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(swatch)
+                    .border(1.dp, StudioOnSurface.copy(alpha = 0.65f), RoundedCornerShape(3.dp)),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) StudioOnSurface else StudioOnSurfaceMuted,
+            maxLines = 1,
+        )
+    }
+}

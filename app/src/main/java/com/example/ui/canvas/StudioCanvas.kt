@@ -1,0 +1,699 @@
+package com.example.ui.canvas
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import com.example.engine.AreaSelectionRect
+import com.example.engine.BoxVectorObject
+import com.example.engine.CurveObj
+import com.example.engine.DrawTool
+import com.example.engine.HandleKind
+import com.example.engine.ImageOverlayObj
+import com.example.engine.LineObj
+import com.example.engine.Vec2
+import com.example.engine.VectorGeometry
+import com.example.engine.VectorObject
+import com.example.studio.StudioUiState
+import com.example.studio.StudioViewModel
+import com.example.ui.theme.CanvasDotColor
+import com.example.ui.theme.PhotonAmber
+import com.example.ui.theme.PhotonEmerald
+import com.example.ui.theme.StudioBackground
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.round
+import kotlin.math.roundToInt
+
+private sealed interface ActiveDrag {
+    data class Pan(val startScrX: Float, val startScrY: Float, val origPanX: Float, val origPanY: Float) : ActiveDrag
+    data object Eyedropper : ActiveDrag
+    data object ContourPick : ActiveDrag
+    data class Create(val startImg: Vec2) : ActiveDrag
+    data class AreaDraw(val startImg: Vec2) : ActiveDrag
+    data class AreaPendingMove(val rect: AreaSelectionRect, val startImg: Vec2, val startScr: Offset) : ActiveDrag
+    data class Move(
+        val origObj: VectorObject,
+        val startImg: Vec2,
+        val startScr: Offset,
+        val isMaterializedArea: Boolean = false,
+        val didCutBase: Boolean = false,
+    ) : ActiveDrag
+    data class PointHandle(val origObj: VectorObject, val handleId: String) : ActiveDrag
+    data class RotateHandle(
+        val origObj: BoxVectorObject,
+        val cx: Float,
+        val cy: Float,
+        val startAngle: Float,
+        val origRot: Float,
+    ) : ActiveDrag
+    data class ScaleHandle(val origObj: BoxVectorObject, val handleId: String) : ActiveDrag
+}
+
+private data class PinchState(
+    val startDist: Float,
+    val startMidX: Float,
+    val startMidY: Float,
+    val startZoom: Float,
+    val startPanX: Float,
+    val startPanY: Float,
+)
+
+@Composable
+fun StudioCanvas(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val latestState by rememberUpdatedState(state)
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("studio_canvas")
+            .onSizeChanged { size ->
+                viewModel.onViewportSized(size.width.toFloat(), size.height.toFloat())
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    val pointers = LinkedHashMap<PointerId, Offset>()
+                    pointers[firstDown.id] = firstDown.position
+
+                    var activeDrag: ActiveDrag? = null
+                    var pinchState: PinchState? = null
+                    var liveObj: VectorObject? = null
+                    var holdJob: Job? = null
+                    var holdTriggered = false
+
+                    fun cancelHoldTimer() {
+                        holdJob?.cancel()
+                        holdJob = null
+                        viewModel.updateOverlayHoldProgress(active = false)
+                    }
+
+                    val st0 = latestState
+                    fun scrToImg(pos: Offset, s: StudioUiState): Vec2 = Vec2(
+                        x = (pos.x - s.panX) / max(0.05f, s.zoom),
+                        y = (pos.y - s.panY) / max(0.05f, s.zoom),
+                    )
+                    fun imgToScr(ix: Float, iy: Float, s: StudioUiState): Offset = Offset(
+                        x = ix * s.zoom + s.panX,
+                        y = iy * s.zoom + s.panY,
+                    )
+
+                    val startScr = firstDown.position
+                    val startImg = scrToImg(startScr, st0)
+
+                    when (st0.tool) {
+                        DrawTool.PAN -> {
+                            activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                        }
+                        DrawTool.EYEDROPPER -> {
+                            viewModel.pickColorAt(startImg.x, startImg.y)
+                            viewModel.updatePointerHud(startImg.x, startImg.y, startScr.x, startScr.y, showLoupe = true)
+                            activeDrag = ActiveDrag.Eyedropper
+                        }
+                        DrawTool.CONTOUR -> {
+                            // Herramienta Contorno (v7): el toque elige el color objetivo y abre su modal
+                            viewModel.pickContourTargetAt(startImg.x, startImg.y)
+                            viewModel.updatePointerHud(startImg.x, startImg.y, startScr.x, startScr.y, showLoupe = true)
+                            activeDrag = ActiveDrag.ContourPick
+                        }
+                        DrawTool.FILL -> {
+                            viewModel.requestFloodFill(startImg.x, startImg.y, startScr.x, startScr.y, globalColor = false)
+                            firstDown.consume()
+                        }
+                        DrawTool.FILL_COLOR -> {
+                            viewModel.requestFloodFill(startImg.x, startImg.y, startScr.x, startScr.y, globalColor = true)
+                            firstDown.consume()
+                        }
+                        DrawTool.AREA_SELECT -> {
+                            val existingArea = st0.areaSelection
+                            if (existingArea != null && existingArea.contains(startImg.x, startImg.y)) {
+                                activeDrag = ActiveDrag.AreaPendingMove(existingArea, startImg, startScr)
+                                if (!existingArea.cutOriginal) {
+                                    holdJob = scope.launch {
+                                        val startTime = System.currentTimeMillis()
+                                        val totalMs = 2000L
+                                        while (true) {
+                                            delay(30L)
+                                            val elapsed = System.currentTimeMillis() - startTime
+                                            if (elapsed >= 300L) {
+                                                val prog = ((elapsed - 300f) / (totalMs - 300f)).coerceIn(0f, 1f)
+                                                viewModel.updateOverlayHoldProgress(
+                                                    active = true,
+                                                    scrX = startScr.x,
+                                                    scrY = startScr.y,
+                                                    progress = prog,
+                                                )
+                                            }
+                                            if (elapsed >= totalMs) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                viewModel.activateAreaCutMode()
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                viewModel.clearAreaSelection()
+                                activeDrag = ActiveDrag.AreaDraw(startImg)
+                                viewModel.updateDraftAreaSelection(startImg.x, startImg.y, startImg.x, startImg.y)
+                            }
+                        }
+                        DrawTool.SELECT -> {
+                            val activeArea = st0.areaSelection
+                            if (activeArea != null && activeArea.contains(startImg.x, startImg.y)) {
+                                activeDrag = ActiveDrag.AreaPendingMove(activeArea, startImg, startScr)
+                                if (!activeArea.cutOriginal) {
+                                    holdJob = scope.launch {
+                                        val startTime = System.currentTimeMillis()
+                                        val totalMs = 2000L
+                                        while (true) {
+                                            delay(30L)
+                                            val elapsed = System.currentTimeMillis() - startTime
+                                            if (elapsed >= 300L) {
+                                                val prog = ((elapsed - 300f) / (totalMs - 300f)).coerceIn(0f, 1f)
+                                                viewModel.updateOverlayHoldProgress(
+                                                    active = true,
+                                                    scrX = startScr.x,
+                                                    scrY = startScr.y,
+                                                    progress = prog,
+                                                )
+                                            }
+                                            if (elapsed >= totalMs) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                viewModel.activateAreaCutMode()
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                            val sel = st0.selectedObject
+                            val handleHitRadius = 24f * density
+                            val hitHandle = if (sel != null) {
+                                VectorGeometry.getSelectionHandles(sel, st0.zoom).lastOrNull { h ->
+                                    val sp = imgToScr(h.x, h.y, st0)
+                                    hypot((startScr.x - sp.x).toDouble(), (startScr.y - sp.y).toDouble()) <= handleHitRadius
+                                }
+                            } else {
+                                null
+                            }
+
+                            if (sel != null && hitHandle != null) {
+                                liveObj = sel
+                                when (hitHandle.kind) {
+                                    HandleKind.POINT, HandleKind.CONTROL -> {
+                                        activeDrag = ActiveDrag.PointHandle(sel, hitHandle.id)
+                                        viewModel.updatePointerHud(hitHandle.x, hitHandle.y, startScr.x, startScr.y, showLoupe = true)
+                                    }
+                                    HandleKind.ROTATE -> {
+                                        val box = sel as BoxVectorObject
+                                        val cx = box.x + box.w / 2f
+                                        val cy = box.y + box.h / 2f
+                                        val ang = atan2((startImg.y - cy).toDouble(), (startImg.x - cx).toDouble()).toFloat()
+                                        activeDrag = ActiveDrag.RotateHandle(box, cx, cy, ang, box.rot)
+                                    }
+                                    HandleKind.SCALE -> {
+                                        val box = sel as BoxVectorObject
+                                        activeDrag = ActiveDrag.ScaleHandle(box, hitHandle.id)
+                                        viewModel.updatePointerHud(hitHandle.x, hitHandle.y, startScr.x, startScr.y, showLoupe = true)
+                                    }
+                                }
+                            } else {
+                                val tolImg = (20f * density) / max(0.05f, st0.zoom)
+                                val hitObj = st0.objects.lastOrNull { o ->
+                                    VectorGeometry.hitTestObject(o, startImg.x, startImg.y, tolImg)
+                                }
+                                if (hitObj != null || st0.aligningOverlayId == null) {
+                                    viewModel.selectObjectById(hitObj?.id)
+                                }
+                                if (hitObj != null) {
+                                    liveObj = hitObj
+                                    activeDrag = ActiveDrag.Move(hitObj, startImg, startScr)
+
+                                    // 2-second long-press on an ImageOverlayObj saves it to Pattern Containers!
+                                    if (hitObj is ImageOverlayObj) {
+                                        val overlayId = hitObj.id
+                                        holdJob = scope.launch {
+                                            val startTime = System.currentTimeMillis()
+                                            val totalMs = 2000L
+                                            while (true) {
+                                                delay(30L)
+                                                val elapsed = System.currentTimeMillis() - startTime
+                                                if (elapsed >= 350L) {
+                                                    val prog = ((elapsed - 350f) / (totalMs - 350f)).coerceIn(0f, 1f)
+                                                    viewModel.updateOverlayHoldProgress(
+                                                        active = true,
+                                                        scrX = startScr.x,
+                                                        scrY = startScr.y,
+                                                        progress = prog,
+                                                    )
+                                                }
+                                                if (elapsed >= totalMs) {
+                                                    holdTriggered = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    viewModel.requestSaveOverlayToPattern(overlayId)
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                                }
+                            }
+                            }
+                        }
+                        else -> {
+                            val pendingObj = if (st0.tool != DrawTool.FREEHAND) st0.pendingConfirmObject else null
+                            if (pendingObj != null) {
+                                // Stay in current drawing tool, but manipulate the unconfirmed curve/line/shape directly like SELECT!
+                                val handleHitRadius = 26f * density
+                                val hitHandle = VectorGeometry.getSelectionHandles(pendingObj, st0.zoom).lastOrNull { h ->
+                                    val sp = imgToScr(h.x, h.y, st0)
+                                    hypot((startScr.x - sp.x).toDouble(), (startScr.y - sp.y).toDouble()) <= handleHitRadius
+                                }
+                                if (hitHandle != null) {
+                                    if (hitHandle.id in st0.pinnedCurveHandleIds) {
+                                        viewModel.showToast("Punto unido fijo · Ajusta el centro o el otro extremo (o anula unión)", 2600)
+                                    } else {
+                                        liveObj = pendingObj
+                                        when (hitHandle.kind) {
+                                            HandleKind.POINT, HandleKind.CONTROL -> {
+                                                activeDrag = ActiveDrag.PointHandle(pendingObj, hitHandle.id)
+                                                viewModel.updatePointerHud(hitHandle.x, hitHandle.y, startScr.x, startScr.y, showLoupe = true)
+                                            }
+                                            HandleKind.ROTATE -> {
+                                                val box = pendingObj as BoxVectorObject
+                                                val cx = box.x + box.w / 2f
+                                                val cy = box.y + box.h / 2f
+                                                val ang = atan2((startImg.y - cy).toDouble(), (startImg.x - cx).toDouble()).toFloat()
+                                                activeDrag = ActiveDrag.RotateHandle(box, cx, cy, ang, box.rot)
+                                            }
+                                            HandleKind.SCALE -> {
+                                                val box = pendingObj as BoxVectorObject
+                                                activeDrag = ActiveDrag.ScaleHandle(box, hitHandle.id)
+                                                viewModel.updatePointerHud(hitHandle.x, hitHandle.y, startScr.x, startScr.y, showLoupe = true)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val tolImg = (20f * density) / max(0.05f, st0.zoom)
+                                    if (VectorGeometry.hitTestObject(pendingObj, startImg.x, startImg.y, tolImg)) {
+                                        if (st0.pinnedCurveHandleIds.isNotEmpty()) {
+                                            viewModel.showToast("Punto unido fijo · Arrastra los nodos libres o anula la unión", 2400)
+                                        } else {
+                                            liveObj = pendingObj
+                                            activeDrag = ActiveDrag.Move(pendingObj, startImg, startScr)
+                                        }
+                                    } else {
+                                        // Do NOT start a new curve/shape until the user taps the corner Confirm button!
+                                        activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                                    }
+                                }
+                            } else {
+                                val snapRadiusImg = if (st0.tool == DrawTool.CURVE) {
+                                    (28f * density) / max(0.05f, st0.zoom)
+                                } else {
+                                    0f
+                                }
+                                val draft = viewModel.startDraftObject(st0.tool, startImg, snapRadiusImg = snapRadiusImg)
+                                if (draft != null) {
+                                    activeDrag = ActiveDrag.Create(Vec2(round(startImg.x), round(startImg.y)))
+                                    viewModel.updatePointerHud(startImg.x, startImg.y, startScr.x, startScr.y, showLoupe = true)
+                                }
+                            }
+                        }
+                    }
+
+                    firstDown.consume()
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        for (change in event.changes) {
+                            if (change.pressed) {
+                                pointers[change.id] = change.position
+                            } else {
+                                pointers.remove(change.id)
+                            }
+                            change.consume()
+                        }
+
+                        if (pointers.isEmpty()) break
+
+                        if (holdTriggered) continue
+
+                        if (pointers.size >= 2) {
+                            cancelHoldTimer()
+                            val list = pointers.values.toList()
+                            val p0 = list[0]
+                            val p1 = list[1]
+                            val dist = max(1f, hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat())
+                            val midX = (p0.x + p1.x) / 2f
+                            val midY = (p0.y + p1.y) / 2f
+
+                            if (pinchState == null) {
+                                if (activeDrag is ActiveDrag.Create) {
+                                    viewModel.cancelDraft()
+                                }
+                                activeDrag = null
+                                viewModel.hideLoupeAndMeasure()
+                                val cur = latestState
+                                pinchState = PinchState(
+                                    startDist = dist,
+                                    startMidX = midX,
+                                    startMidY = midY,
+                                    startZoom = cur.zoom,
+                                    startPanX = cur.panX,
+                                    startPanY = cur.panY,
+                                )
+                            } else {
+                                val ps = pinchState!!
+                                val scale = dist / ps.startDist
+                                val newZoom = (ps.startZoom * scale).coerceIn(0.05f, 24f)
+                                val imgMidX = (ps.startMidX - ps.startPanX) / ps.startZoom
+                                val imgMidY = (ps.startMidY - ps.startPanY) / ps.startZoom
+                                viewModel.setTransform(
+                                    zoom = newZoom,
+                                    panX = midX - imgMidX * newZoom,
+                                    panY = midY - imgMidY * newZoom,
+                                )
+                            }
+                            continue
+                        } else if (pinchState != null) {
+                            pinchState = null
+                            continue
+                        }
+
+                        val scrPos = pointers.values.first()
+                        val curState = latestState
+                        val imgPt = scrToImg(scrPos, curState)
+                        val drag = activeDrag ?: continue
+
+                        when (drag) {
+                            is ActiveDrag.Pan -> {
+                                viewModel.setTransform(
+                                    zoom = curState.zoom,
+                                    panX = drag.origPanX + (scrPos.x - drag.startScrX),
+                                    panY = drag.origPanY + (scrPos.y - drag.startScrY),
+                                )
+                            }
+                            is ActiveDrag.Eyedropper -> {
+                                viewModel.pickColorAt(imgPt.x, imgPt.y)
+                                viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = true)
+                            }
+                            is ActiveDrag.ContourPick -> {
+                                // El modal ya se abrió con el toque inicial; solo sigue la lupa
+                                viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = true)
+                            }
+                            is ActiveDrag.Create -> {
+                                viewModel.updateDraftObject(drag.startImg, imgPt, scrPos.x, scrPos.y)
+                            }
+                            is ActiveDrag.AreaDraw -> {
+                                viewModel.updateDraftAreaSelection(drag.startImg.x, drag.startImg.y, imgPt.x, imgPt.y)
+                            }
+                            is ActiveDrag.AreaPendingMove -> {
+                                val moveScrDist = hypot(
+                                    (scrPos.x - drag.startScr.x).toDouble(),
+                                    (scrPos.y - drag.startScr.y).toDouble(),
+                                )
+                                if (moveScrDist > 10.0 * density) {
+                                    cancelHoldTimer()
+                                    val mat = viewModel.materializeAreaSelectionForDrag()
+                                    if (mat != null) {
+                                        val (createdOverlay, didCutBase) = mat
+                                        val newMove = ActiveDrag.Move(
+                                            origObj = createdOverlay,
+                                            startImg = drag.startImg,
+                                            startScr = drag.startScr,
+                                            isMaterializedArea = true,
+                                            didCutBase = didCutBase,
+                                        )
+                                        activeDrag = newMove
+                                        val dx = round(imgPt.x - drag.startImg.x)
+                                        val dy = round(imgPt.y - drag.startImg.y)
+                                        val moved = createdOverlay.translated(dx, dy)
+                                        liveObj = moved
+                                        viewModel.replaceObjectLive(moved)
+                                        viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = false)
+                                    } else {
+                                        activeDrag = null
+                                    }
+                                }
+                            }
+                            is ActiveDrag.Move -> {
+                                val moveScrDist = hypot(
+                                    (scrPos.x - drag.startScr.x).toDouble(),
+                                    (scrPos.y - drag.startScr.y).toDouble(),
+                                )
+                                if (moveScrDist > 12.0 * density) {
+                                    cancelHoldTimer()
+                                }
+                                if (holdJob == null || moveScrDist > 12.0 * density) {
+                                    val dx = round(imgPt.x - drag.startImg.x)
+                                    val dy = round(imgPt.y - drag.startImg.y)
+                                    val moved = drag.origObj.translated(dx, dy)
+                                    liveObj = moved
+                                    viewModel.replaceObjectLive(moved)
+                                    viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = false)
+                                }
+                            }
+                            is ActiveDrag.PointHandle -> {
+                                val current = liveObj ?: drag.origObj
+                                var tx = round(imgPt.x)
+                                var ty = round(imgPt.y)
+                                var measure: String? = null
+                                val updated: VectorObject = when (current) {
+                                    is LineObj -> {
+                                        if (curState.snapAngle) {
+                                            val ax = if (drag.handleId == "p1") current.x2 else current.x1
+                                            val ay = if (drag.handleId == "p1") current.y2 else current.y1
+                                            val sn = VectorGeometry.applySnapAngle(ax, ay, tx, ty, true)
+                                            tx = round(sn.x)
+                                            ty = round(sn.y)
+                                        }
+                                        val nextLine = if (drag.handleId == "p1") {
+                                            current.copy(x1 = tx, y1 = ty)
+                                        } else {
+                                            current.copy(x2 = tx, y2 = ty)
+                                        }
+                                        val len = hypot((nextLine.x2 - nextLine.x1).toDouble(), (nextLine.y2 - nextLine.y1).toDouble()).roundToInt()
+                                        val ang = (atan2((nextLine.y2 - nextLine.y1).toDouble(), (nextLine.x2 - nextLine.x1).toDouble()) * 180.0 / PI).roundToInt()
+                                        measure = "L:${len}px · $ang°"
+                                        nextLine
+                                    }
+                                    is CurveObj -> when (drag.handleId) {
+                                        "p1" -> current.copy(x1 = tx, y1 = ty)
+                                        "pc" -> current.copy(cx = tx, cy = ty)
+                                        else -> current.copy(x2 = tx, y2 = ty)
+                                    }
+                                    else -> current
+                                }
+                                liveObj = updated
+                                viewModel.replaceObjectLive(
+                                    updated = updated,
+                                    loupeImg = Vec2(tx, ty),
+                                    scrX = scrPos.x,
+                                    scrY = scrPos.y,
+                                    measure = measure,
+                                )
+                            }
+                            is ActiveDrag.RotateHandle -> {
+                                val ang = atan2((imgPt.y - drag.cy).toDouble(), (imgPt.x - drag.cx).toDouble()).toFloat()
+                                var newRot = drag.origRot + (ang - drag.startAngle)
+                                if (curState.snapAngle) {
+                                    val step = (PI / 12.0).toFloat()
+                                    newRot = round(newRot / step) * step
+                                }
+                                val updated = drag.origObj.withBox(
+                                    x = drag.origObj.x,
+                                    y = drag.origObj.y,
+                                    w = drag.origObj.w,
+                                    h = drag.origObj.h,
+                                    rot = newRot,
+                                )
+                                liveObj = updated
+                                val deg = (newRot * 180.0 / PI).roundToInt()
+                                viewModel.replaceObjectLive(updated = updated, measure = "Rot: $deg°")
+                            }
+                            is ActiveDrag.ScaleHandle -> {
+                                val updated = VectorGeometry.scaleBoxObject(drag.origObj, drag.handleId, imgPt)
+                                liveObj = updated
+                                val measure = "${abs(updated.w).roundToInt()}×${abs(updated.h).roundToInt()}px"
+                                viewModel.replaceObjectLive(
+                                    updated = updated,
+                                    loupeImg = imgPt,
+                                    scrX = scrPos.x,
+                                    scrY = scrPos.y,
+                                    measure = measure,
+                                )
+                            }
+                        }
+                    }
+
+                    cancelHoldTimer()
+
+                    if (!holdTriggered) {
+                        val snapRadiusImg = (28f * density) / max(0.05f, latestState.zoom)
+                        when (val finished = activeDrag) {
+                            is ActiveDrag.Create -> viewModel.commitDraft(snapRadiusImg = snapRadiusImg)
+                            is ActiveDrag.AreaDraw -> viewModel.commitDraftAreaSelection()
+                            is ActiveDrag.AreaPendingMove -> viewModel.hideLoupeAndMeasure()
+                            is ActiveDrag.Move -> {
+                                if (finished.isMaterializedArea) {
+                                    viewModel.commitMaterializedAreaDrag(finished.didCutBase)
+                                } else if (liveObj != null && liveObj != finished.origObj) {
+                                    viewModel.commitTransform()
+                                } else {
+                                    viewModel.hideLoupeAndMeasure()
+                                }
+                            }
+                            is ActiveDrag.PointHandle -> {
+                                viewModel.commitTransform()
+                                val movedObj = liveObj
+                                if (movedObj is CurveObj && (finished.handleId == "p1" || finished.handleId == "p2")) {
+                                    viewModel.checkCurveHandleJoinOnRelease(
+                                        curveId = movedObj.id,
+                                        handleId = finished.handleId,
+                                        snapRadiusImg = snapRadiusImg,
+                                    )
+                                }
+                            }
+                            is ActiveDrag.RotateHandle,
+                            is ActiveDrag.ScaleHandle -> viewModel.commitTransform()
+                            else -> {
+                                // Con un relleno en dos toques pendiente, la lupa se queda visible
+                                // hasta confirmar (botón ✓ o Space) o cancelar el relleno.
+                                if (latestState.pendingFill == null) viewModel.hideLoupeAndMeasure()
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        // 1. Precision CAD drafting table grid backdrop
+        drawRect(color = StudioBackground)
+        val minorStep = 24f * density
+        val minorSw = 0.75f * density
+        val majorSw = 1.0f * density
+        var colIdx = 0
+        var gx = 0f
+        while (gx <= size.width) {
+            val isMajor = colIdx % 4 == 0
+            drawLine(
+                color = if (isMajor) com.example.ui.theme.CanvasGridMajorColor else com.example.ui.theme.CanvasGridMinorColor,
+                start = Offset(gx, 0f),
+                end = Offset(gx, size.height),
+                strokeWidth = if (isMajor) majorSw else minorSw,
+            )
+            gx += minorStep
+            colIdx++
+        }
+        var rowIdx = 0
+        var gy = 0f
+        while (gy <= size.height) {
+            val isMajor = rowIdx % 4 == 0
+            drawLine(
+                color = if (isMajor) com.example.ui.theme.CanvasGridMajorColor else com.example.ui.theme.CanvasGridMinorColor,
+                start = Offset(0f, gy),
+                end = Offset(size.width, gy),
+                strokeWidth = if (isMajor) majorSw else minorSw,
+            )
+            gy += minorStep
+            rowIdx++
+        }
+
+        // 2. Transformed BMP + Vectors + Overlays + Protected Colors Shield + Guides
+        withTransform({
+            translate(left = state.panX, top = state.panY)
+            scale(scaleX = state.zoom, scaleY = state.zoom, pivot = Offset.Zero)
+        }) {
+            drawPhotonImageAndVectors(
+                baseBitmap = state.baseBitmap,
+                protectedMaskBitmap = state.protectedMaskBitmap,
+                canvasWidth = state.canvasWidth,
+                canvasHeight = state.canvasHeight,
+                objects = state.objects,
+                draftObject = state.draftObject,
+                palette = viewModel.palette,
+                zoom = state.zoom,
+                showGuides = state.showGuides,
+                showFrame = true,
+                hasTransparentCutouts = state.hasTransparentCutouts,
+            )
+        }
+
+        // 2B. Connectable curve/line endpoint markers when using CURVE tool
+        if (state.tool == DrawTool.CURVE && state.objects.isNotEmpty()) {
+            drawCurveSnapTargets(
+                objects = state.objects,
+                excludeObjId = state.pendingConfirmObjectId ?: state.draftObject?.id,
+                zoom = state.zoom,
+                panX = state.panX,
+                panY = state.panY,
+                densityPx = density,
+            )
+        }
+
+        // 3. Selection Gizmo (with pinned join markers & unconfirmed join snap halos)
+        val sel = state.selectedObject
+        if (sel != null) {
+            val isPending = sel.id == state.pendingConfirmObjectId
+            drawSelectionGizmo(
+                obj = sel,
+                zoom = state.zoom,
+                panX = state.panX,
+                panY = state.panY,
+                densityPx = density,
+                pinnedHandleIds = if (isPending) state.pinnedCurveHandleIds else emptySet(),
+                pendingCurveJoin = if (isPending) state.pendingCurveJoin else null,
+            )
+        }
+
+        // 4. Area Selection Marquee (Copy = Emerald/Cyan, 2-Second Cut = Amber)
+        val marquee = state.draftAreaRect ?: state.areaSelection
+        if (marquee != null) {
+            drawAreaSelectionMarquee(
+                rect = marquee,
+                zoom = state.zoom,
+                panX = state.panX,
+                panY = state.panY,
+                densityPx = density,
+                isDraft = state.draftAreaRect != null,
+            )
+        }
+
+        // 5. 2-Second Hold Progress Ring (Amber = Area Cut Mode, Emerald = Save Overlay to Pattern)
+        drawOverlayHoldRing(
+            hold = state.overlayHoldState,
+            densityPx = density,
+            accentColor = if (state.areaSelection != null) PhotonAmber else PhotonEmerald,
+        )
+    }
+}

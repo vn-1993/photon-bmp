@@ -1,0 +1,230 @@
+package com.example.studio
+
+import androidx.compose.ui.graphics.ImageBitmap
+import com.example.engine.AreaSelectionRect
+import com.example.engine.DrawTool
+import com.example.engine.ImageOverlayObj
+import com.example.engine.MirrorMode
+import com.example.engine.PaletteMode
+import com.example.engine.PatternContainer
+import com.example.engine.PatternFillSpec
+import com.example.engine.PatternViewMode
+import com.example.engine.PreparedOverlayImport
+import com.example.engine.StitchPattern
+import com.example.engine.VectorObject
+
+data class LoupeState(
+    val active: Boolean = false,
+    val imgX: Float = 0f,
+    val imgY: Float = 0f,
+    val scrX: Float = 0f,
+    val scrY: Float = 0f,
+    val pixelIdx: Int? = null,
+)
+
+/**
+ * Relleno en dos toques: el primer toque solo marca el punto (con lupa de precisión)
+ * y el relleno se aplica al confirmar con el botón flotante ✓ o la tecla Space.
+ */
+data class PendingFillState(
+    val imgX: Float,
+    val imgY: Float,
+    val scrX: Float,
+    val scrY: Float,
+    val globalColor: Boolean,
+)
+
+data class ImportOverlayUiState(
+    val draft: PreparedOverlayImport,
+    val previewBitmap: ImageBitmap,
+    val editingExistingOverlayId: Int? = null,
+)
+
+/** Un archivo de imagen en la galería (carpeta SAF base o MediaStore). */
+data class GalleryItem(
+    val uriString: String,
+    val name: String,
+    val lastModified: Long,
+    val sizeBytes: Long,
+    val fromMediaStore: Boolean = false,
+)
+
+/**
+ * Flujo v5 «Convertir a BMP»: imagen elegida en la galería (o en el selector)
+ * que se cuantiza a la paleta Photon con zoom, agrupación de colores,
+ * brillo/sombras y limpieza profesional antes de quedar como lienzo base.
+ */
+data class ConversionUiState(
+    val draft: PreparedOverlayImport,
+    val previewBitmap: ImageBitmap,
+    val sourceUriString: String? = null,
+    val brightness: Int = 0,
+    val shadows: Int = 0,
+    val selectedSlotIds: Set<Int> = emptySet(),
+    /** Índices ya limpiados (motas/bordes); si existe, manda sobre el draft. */
+    val cleanedIndices: ByteArray? = null,
+    val lastCleanupChanged: Int = 0,
+    val lastCleanupLabel: String? = null,
+    val working: Boolean = false,
+)
+
+/**
+ * Flujo «Contorno» (v6; corregido en v7): modal que se abre desde el menú de
+ * un color o desde la herramienta Contorno del botón flotante. El usuario
+ * elige el color OBJETIVO y el COLOR DEL CONTORNO (otro color, con el que se
+ * pinta el borde); la app lista los colores vecinos que el contorno tocaría
+ * y permite protegerlos (los protegidos no se sobrescriben). El preview
+ * (mitad de la pantalla, con zoom) se recalcula en vivo.
+ */
+data class ContourUiState(
+    val targetIdx: Int,
+    /** Color con el que se pinta el borde (v7: SIEMPRE distinto del objetivo). */
+    val contourIdx: Int,
+    /** Índices afectados (vecinos) ordenados por píxeles tocados, mayor primero. */
+    val affectedColors: List<Int> = emptyList(),
+    /** Píxeles que cambiarían por cada índice afectado, con la protección actual. */
+    val changedByColor: Map<Int, Int> = emptyMap(),
+    /** Copia de trabajo de la protección dentro del modal (se sincroniza con la global). */
+    val protectedInModal: Set<Int> = emptySet(),
+    val thickness: Int = 1,
+    val previewBitmap: ImageBitmap? = null,
+    val totalChanged: Int = 0,
+    val working: Boolean = false,
+)
+
+data class OverlayLongPressState(
+    val active: Boolean = false,
+    val scrX: Float = 0f,
+    val scrY: Float = 0f,
+    val progress: Float = 0f, // 0f..1f over 2 seconds
+)
+
+data class CurveJoinState(
+    val curveId: Int,
+    val handleId: String,       // "p1" or "p2" on curveId
+    val targetObjId: Int,
+    val targetHandleId: String, // "p1" or "p2" on targetObjId
+    val joinX: Float,
+    val joinY: Float,
+    val origX: Float,
+    val origY: Float,
+    val confirmed: Boolean = false,
+)
+
+data class StudioUiState(
+    val fileName: String = "lienzo_santoni",
+    val canvasWidth: Int = 1440,
+    val canvasHeight: Int = 4360,
+    val baseBitmap: ImageBitmap? = null,
+    val protectedMaskBitmap: ImageBitmap? = null,
+    val objects: List<VectorObject> = emptyList(),
+    val draftObject: VectorObject? = null,
+    val selectedId: Int? = null,
+
+    // Post-Draw Live Manipulation & Curve Endpoint Join Workflow
+    val pendingConfirmObjectId: Int? = null,
+    val pendingCurveJoin: CurveJoinState? = null,
+    val pinnedCurveHandleIds: Set<String> = emptySet(),
+
+    // Viewport transform
+    val zoom: Float = 0.2f,
+    val panX: Float = 0f,
+    val panY: Float = 0f,
+    val viewportWidth: Float = 0f,
+    val viewportHeight: Float = 0f,
+
+    // Tool & drawing settings
+    val tool: DrawTool = DrawTool.SELECT,
+    val colorIdx: Int = 3, // Rojo (#FF0000)
+    val paletteMode: PaletteMode = PaletteMode.TOP2,
+    val strokeWidth: Int = 6,
+    val filled: Boolean = true,
+    val snapAngle: Boolean = false,
+    val mirrorMode: MirrorMode = MirrorMode.NONE,
+    val showGuides: Boolean = true,
+    val loupeEnabled: Boolean = true,
+    val loupeMag: Int = 6,
+
+    // Color Protection (base BMP pixels with these indices cannot be overwritten)
+    val protectedColors: Set<Int> = emptySet(),
+    val colorOptionsTargetIdx: Int? = null, // Opened by 2-second hold on a color swatch
+
+    // Pattern Containers & Active 2-Color Pattern Mode
+    val containers: List<PatternContainer> = emptyList(),
+    val patterns: List<StitchPattern> = emptyList(),
+    val patternViewMode: PatternViewMode = PatternViewMode.GALLERY,
+    val activePattern: StitchPattern? = null,
+    val patternColor1Idx: Int = 1, // Negro (puntadas)
+    val patternColor2Idx: Int = 4, // Amarillo limón (fondo)
+    val patternTransparentBg: Boolean = false,
+    val activePatternColorSlot: Int = 1, // 1 = Stitch color, 2 = Background color
+    val showPatternLibrary: Boolean = false,
+    val editingPatternTarget: Pair<PatternContainer, StitchPattern?>? = null,
+
+    // Area Selection (Copy on Move/Mirror/Rotate; 2-second hold = Cut to Transparent)
+    val areaSelection: AreaSelectionRect? = null,
+    val draftAreaRect: AreaSelectionRect? = null,
+    val hasTransparentCutouts: Boolean = false,
+
+    // Import Overlay, Pixel Alignment & Save-to-Pattern Dialogs
+    val importOverlayUi: ImportOverlayUiState? = null,
+
+    // Galería + Conversión a BMP (v5)
+    val showGallery: Boolean = false,
+    val galleryItems: List<GalleryItem> = emptyList(),
+    val galleryLoading: Boolean = false,
+    val conversionUi: ConversionUiState? = null,
+
+    // Contorno de un color (v6)
+    val contourUi: ContourUiState? = null,
+    val aligningOverlayId: Int? = null,
+    val alignStepPx: Int = 1,
+    val saveOverlayToPatternId: Int? = null,
+    val showResizeSelectedDialog: Boolean = false,
+    val overlayHoldState: OverlayLongPressState = OverlayLongPressState(),
+
+    // Drawers & Modals
+    val topDrawerOpen: Boolean = false,
+    val leftDrawerOpen: Boolean = false,
+    val rightDrawerOpen: Boolean = false,
+    val showNewDialog: Boolean = false,
+
+    // Live HUD & Feedback
+    val pointerX: Int = 0,
+    val pointerY: Int = 0,
+    val measureText: String? = null,
+    val loupe: LoupeState = LoupeState(),
+    val pendingFill: PendingFillState? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val isBusy: Boolean = false,
+    val toastMessage: String? = null,
+) {
+    val selectedObject: VectorObject?
+        get() = objects.firstOrNull { it.id == selectedId && !it.locked && !it.hidden }
+
+    val pendingConfirmObject: VectorObject?
+        get() = pendingConfirmObjectId?.let { id ->
+            objects.firstOrNull { it.id == id && !it.locked && !it.hidden }
+        }
+
+    val activePatternFillSpec: PatternFillSpec?
+        get() = activePattern?.let {
+            PatternFillSpec(
+                pattern = it,
+                color1Idx = patternColor1Idx,
+                color2Idx = patternColor2Idx,
+                transparentBg = patternTransparentBg,
+            )
+        }
+
+    val saveOverlayCandidate: ImageOverlayObj?
+        get() = saveOverlayToPatternId?.let { id ->
+            objects.firstOrNull { it.id == id } as? ImageOverlayObj
+        }
+
+    val aligningOverlay: ImageOverlayObj?
+        get() = aligningOverlayId?.let { id ->
+            objects.firstOrNull { it.id == id && !it.hidden } as? ImageOverlayObj
+        }
+}
