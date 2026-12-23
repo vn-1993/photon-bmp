@@ -11,7 +11,11 @@ import com.example.engine.PatternFillSpec
 import com.example.engine.PatternViewMode
 import com.example.engine.PreparedOverlayImport
 import com.example.engine.StitchPattern
+import com.example.engine.TraceParams
+import com.example.engine.TracePreviewMode
 import com.example.engine.VectorObject
+import com.example.engine.VectorTraceResult
+import com.example.update.GitHubReleaseInfo
 
 data class LoupeState(
     val active: Boolean = false,
@@ -90,6 +94,44 @@ data class ContourUiState(
     val previewBitmap: ImageBitmap? = null,
     val totalChanged: Int = 0,
     val working: Boolean = false,
+)
+
+enum class VectorizeSourceKind {
+    EXTERNAL_IMAGE,
+    CURRENT_CANVAS,
+    EXISTING_OVERLAY,
+}
+
+/**
+ * Estado del estudio de Vectorización estilo CorelDRAW PowerTRACE («Vectorización por contorno»):
+ * presets (Logotipo, Logo detallado, Clipart, Dibujo lineal, Alta calidad), sliders de Detalle,
+ * Suavizado y Suavizado de esquinas, eliminación de color de fondo, fusión/remapeo de colores
+ * Photon, vista previa interactiva (Resultado, Antes/Después, Líneas/Nodos, Original) y salida
+ * como objetos vectoriales editables, BMP base limpio o exportación SVG real.
+ */
+data class VectorizeUiState(
+    val sourceKind: VectorizeSourceKind,
+    val draft: PreparedOverlayImport,
+    val params: TraceParams = TraceParams(),
+    val previewMode: TracePreviewMode = TracePreviewMode.SPLIT,
+    val previewBitmap: ImageBitmap? = null,
+    val traceResult: VectorTraceResult? = null,
+    val detectedBackgroundSlotId: Int? = null,
+    val selectedSlotIds: Set<Int> = emptySet(),
+    val sourceOverlayId: Int? = null,
+    val targetOriginX: Float = 0f,
+    val targetOriginY: Float = 0f,
+    val working: Boolean = false,
+)
+
+data class UpdateUiState(
+    val release: GitHubReleaseInfo,
+    val downloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val needsInstallPermission: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 data class OverlayLongPressState(
@@ -177,6 +219,13 @@ data class StudioUiState(
 
     // Contorno de un color (v6)
     val contourUi: ContourUiState? = null,
+    // Vectorización estilo CorelDRAW PowerTRACE
+    val vectorizeUi: VectorizeUiState? = null,
+    val showVectorizeSourcePicker: Boolean = false,
+
+    // Actualizaciones OTA desde GitHub Releases (vn-1993/photon-bmp)
+    val updateUi: UpdateUiState? = null,
+    val checkingUpdates: Boolean = false,
     val aligningOverlayId: Int? = null,
     val alignStepPx: Int = 1,
     val saveOverlayToPatternId: Int? = null,

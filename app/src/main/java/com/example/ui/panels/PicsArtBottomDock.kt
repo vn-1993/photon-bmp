@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Square
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -770,6 +771,13 @@ private fun ImportSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolActionPill(
+            label = "Vectorizar (Corel)",
+            photonActionIcon = PhotonActionIconKind.VECTORIZE,
+            accent = PhotonCyan,
+            testTag = "btn_dock_vectorize",
+            onClick = { viewModel.setShowVectorizeSourcePicker(true) },
+        )
+        SubToolActionPill(
             label = "Importar encima (PNG/JPG/BMP)",
             icon = Icons.Filled.AddPhotoAlternate,
             accent = PhotonMagenta,
@@ -927,6 +935,13 @@ private fun ViewSubTools(
             accent = StudioOnSurfaceMuted,
             testTag = "btn_zoom_in",
             onClick = { viewModel.zoomBy(1.35f) },
+        )
+        SubToolActionPill(
+            label = if (state.checkingUpdates) "Buscando…" else "Actualizar",
+            icon = Icons.Filled.SystemUpdate,
+            accent = PhotonEmerald,
+            testTag = "btn_check_github_updates",
+            onClick = { viewModel.checkForGitHubUpdates(manual = true) },
         )
     }
 }

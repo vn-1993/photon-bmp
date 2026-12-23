@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.engine.AreaSelectionEngine
 import com.example.engine.AreaSelectionRect
 import com.example.engine.BmpCodec
@@ -44,10 +45,18 @@ import com.example.engine.PhotonPalette
 import com.example.engine.PreparedOverlayImport
 import com.example.engine.RectObj
 import com.example.engine.StitchPattern
+import com.example.engine.TraceParams
+import com.example.engine.TracePreset
+import com.example.engine.TracePreviewMode
 import com.example.engine.TriangleObj
 import com.example.engine.Vec2
 import com.example.engine.VectorGeometry
 import com.example.engine.VectorObject
+import com.example.engine.VectorPathObj
+import com.example.engine.VectorTracerEngine
+import com.example.update.GitHubUpdateManager
+import com.example.update.UpdateCheckResult
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -102,6 +111,12 @@ class StudioViewModel : ViewModel() {
     private var contourBase: ByteArray? = null
     private var contourBaseTransparent: BooleanArray? = null
     private var contourGeneration: Int = 0
+    // Vectorización estilo CorelDRAW PowerTRACE
+    private var vectorizeOriginalBitmap: Bitmap? = null
+    private var vectorizeGeneration: Int = 0
+    // Actualizaciones vía GitHub Releases
+    private var hasCheckedStartupUpdate: Boolean = false
+    private var updateDownloadJob: Job? = null
     private val history = ArrayList<HistoryEntry>(40)
     private var historyPos: Int = -1
     private var hasAutoFitted: Boolean = false
@@ -1745,6 +1760,909 @@ class StudioViewModel : ViewModel() {
             fitToScreen()
             showToast("Lienzo convertido ${draft.targetWidth}×${draft.targetHeight} · listo para guardar como BMP", 3600)
         }
+    }
+
+    // =========================================================================
+    // VECTORIZACIÓN ESTILO CORELDRAW POWERTRACE (CURVAS BÉZIER CÚBICAS + SVG)
+    // =========================================================================
+
+    fun setShowVectorizeSourcePicker(show: Boolean) {
+        _uiState.update { it.copy(showVectorizeSourcePicker = show) }
+    }
+
+    fun dismissVectorizeDialog() {
+        vectorizeGeneration++
+        vectorizeOriginalBitmap?.recycle()
+        vectorizeOriginalBitmap = null
+        _uiState.update { it.copy(vectorizeUi = null) }
+    }
+
+    fun suggestedVectorizeSvgFileName(): String {
+        val name = _uiState.value.vectorizeUi?.draft?.sourceName ?: _uiState.value.fileName
+        return "${name}_vectorizado.svg"
+    }
+
+    private fun applyBackgroundRemovalToDraft(
+        draft: PreparedOverlayImport,
+        bgSlotId: Int?,
+        removeBg: Boolean,
+    ): PreparedOverlayImport {
+        if (bgSlotId == null) return draft
+        val updatedSlots = draft.slots.map { s ->
+            if (s.slotId == bgSlotId) s.copy(transparent = removeBg) else s
+        }
+        return draft.copy(slots = updatedSlots)
+    }
+
+    private fun buildOriginalBitmapForDraft(draft: PreparedOverlayImport, pal: ByteArray): Bitmap {
+        val raw = draft.rawPixelsArgb
+        return if (raw != null && raw.size == draft.rawWidth * draft.rawHeight) {
+            Bitmap.createBitmap(raw, draft.rawWidth, draft.rawHeight, Bitmap.Config.ARGB_8888)
+        } else {
+            draft.buildPreviewBitmap(pal)
+        }
+    }
+
+    /**
+     * Abre el estudio de Vectorización estilo CorelDRAW desde un archivo externo (PNG/JPG/BMP).
+     */
+    fun startVectorizeFromUri(contentResolver: ContentResolver, uri: Uri) {
+        val paletteMode = _uiState.value.paletteMode
+        val canvasW = _uiState.value.canvasWidth
+        val canvasH = _uiState.value.canvasHeight
+        val initialParams = TraceParams(preset = TracePreset.LOGO)
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBusy = true,
+                    showVectorizeSourcePicker = false,
+                    showGallery = false,
+                    topDrawerOpen = false,
+                )
+            }
+            val preparedTuple = withContext(Dispatchers.IO) {
+                try {
+                    val name = resolveDisplayName(contentResolver, uri)
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "vector"
+                    val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@withContext null
+                    val prepared0 = ImageImportProcessor.prepareFromBytes(
+                        bytes = rawBytes,
+                        sourceName = name,
+                        maxColors = initialParams.maxColors,
+                        enhance = initialParams.enhance,
+                    ) ?: return@withContext null
+                    // Si la paleta activa es TOP2 y no es BMP nativo, asegurar colores TOP2
+                    val prepared = if (!prepared0.isNative8BitBmp && paletteMode == PaletteMode.TOP2) {
+                        val remappedSlots = prepared0.slots.map { s ->
+                            if (s.transparent) s else {
+                                val r = (s.sourceArgb shr 16) and 0xFF
+                                val g = (s.sourceArgb shr 8) and 0xFF
+                                val b = s.sourceArgb and 0xFF
+                                s.copy(mappedPhotonIdx = PhotonPalette.nearestPaletteIdx(r, g, b, allowEvo = false))
+                            }
+                        }
+                        prepared0.copy(slots = remappedSlots)
+                    } else {
+                        prepared0
+                    }
+                    val bgSlot = VectorTracerEngine.detectBackgroundSlotId(
+                        prepared.slotMap,
+                        prepared.rawWidth,
+                        prepared.rawHeight,
+                        prepared.slots.size,
+                    )
+                    val draftWithBg = applyBackgroundRemovalToDraft(prepared, bgSlot, initialParams.removeBackground)
+                    val pal = PhotonPalette.buildMasterPalette(null)
+                    val origBmp = buildOriginalBitmapForDraft(prepared, pal)
+                    // Posición centrada razonable dentro del lienzo
+                    val fitScale = min(
+                        (canvasW * 0.7f) / max(1, draftWithBg.rawWidth),
+                        (canvasH * 0.7f) / max(1, draftWithBg.rawHeight),
+                    ).coerceAtMost(1f)
+                    val placedW = max(16, (draftWithBg.rawWidth * fitScale).roundToInt())
+                    val placedH = max(16, (draftWithBg.rawHeight * fitScale).roundToInt())
+                    val finalDraft = draftWithBg.copy(targetWidth = placedW, targetHeight = placedH)
+                    Triple(finalDraft, bgSlot, origBmp)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (preparedTuple == null) {
+                _uiState.update { it.copy(isBusy = false) }
+                showToast("No se pudo abrir la imagen para vectorizar")
+                return@launch
+            }
+            val (draft, bgSlot, origBmp) = preparedTuple
+            vectorizeOriginalBitmap?.recycle()
+            vectorizeOriginalBitmap = origBmp
+            val originX = ((canvasW - draft.targetWidth) / 2f).coerceAtLeast(0f)
+            val originY = ((canvasH - draft.targetHeight) / 2f).coerceAtLeast(0f)
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    vectorizeUi = VectorizeUiState(
+                        sourceKind = VectorizeSourceKind.EXTERNAL_IMAGE,
+                        draft = draft,
+                        params = initialParams,
+                        previewMode = TracePreviewMode.SPLIT,
+                        detectedBackgroundSlotId = bgSlot,
+                        targetOriginX = originX,
+                        targetOriginY = originY,
+                        working = true,
+                    ),
+                )
+            }
+            recomputeVectorizeTraceAsync()
+        }
+    }
+
+    /**
+     * Abre el estudio de Vectorización estilo CorelDRAW sobre el lienzo actual (base + capas visibles).
+     */
+    fun startVectorizeCurrentCanvas() {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w <= 0 || h <= 0 || baseIdx.isEmpty()) {
+            showToast("No hay lienzo activo para vectorizar")
+            return
+        }
+        val initialParams = TraceParams(
+            preset = TracePreset.DETAILED_LOGO,
+            removeBackground = false,
+        )
+        val palSnap = palette.copyOf()
+        val compSnap = buildCompositeIndexBuffer(st).copyOf()
+        val transSnap = baseTransparent?.let { mask ->
+            ByteArray(mask.size) { i -> if (mask[i]) 1 else 0 }
+        }
+        val nameSnap = st.fileName
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, showVectorizeSourcePicker = false) }
+            val (draft, bgSlot, origBmp) = withContext(Dispatchers.Default) {
+                val prepared = VectorTracerEngine.prepareFromIndexedBuffer(
+                    indices = compSnap,
+                    width = w,
+                    height = h,
+                    palette = palSnap,
+                    sourceName = nameSnap,
+                    transparentMask = transSnap,
+                )
+                val bg = VectorTracerEngine.detectBackgroundSlotId(
+                    prepared.slotMap,
+                    prepared.rawWidth,
+                    prepared.rawHeight,
+                    prepared.slots.size,
+                )
+                val bmp = ImageImportProcessor.buildOverlayBitmap(
+                    width = w,
+                    height = h,
+                    colorIndices = compSnap,
+                    transparentMask = transSnap ?: ByteArray(w * h),
+                    palette = palSnap,
+                )
+                Triple(prepared, bg, bmp)
+            }
+            vectorizeOriginalBitmap?.recycle()
+            vectorizeOriginalBitmap = origBmp
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    vectorizeUi = VectorizeUiState(
+                        sourceKind = VectorizeSourceKind.CURRENT_CANVAS,
+                        draft = draft,
+                        params = initialParams.copy(maxColors = draft.slots.size.coerceIn(2, 12)),
+                        previewMode = TracePreviewMode.SPLIT,
+                        detectedBackgroundSlotId = bgSlot,
+                        targetOriginX = 0f,
+                        targetOriginY = 0f,
+                        working = true,
+                    ),
+                )
+            }
+            recomputeVectorizeTraceAsync()
+        }
+    }
+
+    /**
+     * Vectoriza un [ImageOverlayObj] seleccionado directamente en su posición y tamaño actuales.
+     */
+    fun startVectorizeOverlay(overlayId: Int) {
+        val st = _uiState.value
+        val overlay = st.objects.firstOrNull { it.id == overlayId } as? ImageOverlayObj ?: return
+        val palSnap = palette.copyOf()
+        val initialParams = TraceParams(
+            preset = TracePreset.LOGO,
+            maxColors = overlay.slots.size.coerceIn(2, 12),
+            removeBackground = false,
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, showVectorizeSourcePicker = false) }
+            val (draft, bgSlot, origBmp) = withContext(Dispatchers.Default) {
+                val prepared = PreparedOverlayImport(
+                    sourceName = overlay.name,
+                    isNative8BitBmp = true,
+                    rawPixelsArgb = null,
+                    rawWidth = overlay.srcWidth,
+                    rawHeight = overlay.srcHeight,
+                    enhanceEnabled = false,
+                    maxColors = overlay.slots.size.coerceIn(2, 12),
+                    slotMap = overlay.slotMap.copyOf(),
+                    slots = overlay.slots,
+                    targetWidth = max(2, overlay.w.roundToInt()),
+                    targetHeight = max(2, overlay.h.roundToInt()),
+                )
+                val bg = VectorTracerEngine.detectBackgroundSlotId(
+                    prepared.slotMap,
+                    prepared.rawWidth,
+                    prepared.rawHeight,
+                    prepared.slots.size,
+                )
+                val bmp = ImageImportProcessor.buildOverlayBitmap(
+                    width = overlay.srcWidth,
+                    height = overlay.srcHeight,
+                    colorIndices = overlay.colorIndices,
+                    transparentMask = overlay.transparentMask,
+                    palette = palSnap,
+                )
+                Triple(prepared, bg, bmp)
+            }
+            vectorizeOriginalBitmap?.recycle()
+            vectorizeOriginalBitmap = origBmp
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    vectorizeUi = VectorizeUiState(
+                        sourceKind = VectorizeSourceKind.EXISTING_OVERLAY,
+                        draft = draft,
+                        params = initialParams,
+                        previewMode = TracePreviewMode.SPLIT,
+                        detectedBackgroundSlotId = bgSlot,
+                        sourceOverlayId = overlay.id,
+                        targetOriginX = overlay.x,
+                        targetOriginY = overlay.y,
+                        working = true,
+                    ),
+                )
+            }
+            recomputeVectorizeTraceAsync()
+        }
+    }
+
+    /**
+     * Pasa la imagen abierta en el diálogo «Convertir a BMP» directamente al trazador PowerTRACE.
+     */
+    fun startVectorizeFromConversion() {
+        val conv = _uiState.value.conversionUi ?: return
+        val draft0 = conv.draft
+        val pal = PhotonPalette.buildMasterPalette(null)
+        val initialParams = TraceParams(
+            preset = TracePreset.DETAILED_LOGO,
+            maxColors = draft0.maxColors.coerceIn(2, 12),
+            removeBackground = false,
+            enhance = draft0.enhanceEnabled,
+        )
+        viewModelScope.launch {
+            _uiState.update { it.copy(conversionUi = null, isBusy = true) }
+            val (draft, bgSlot, origBmp) = withContext(Dispatchers.Default) {
+                val effectiveDraft = if (conv.cleanedIndices != null) {
+                    VectorTracerEngine.prepareFromIndexedBuffer(
+                        indices = conv.cleanedIndices,
+                        width = draft0.rawWidth,
+                        height = draft0.rawHeight,
+                        palette = pal,
+                        sourceName = draft0.sourceName,
+                    ).copy(
+                        targetWidth = draft0.targetWidth,
+                        targetHeight = draft0.targetHeight,
+                    )
+                } else {
+                    draft0
+                }
+                val bg = VectorTracerEngine.detectBackgroundSlotId(
+                    effectiveDraft.slotMap,
+                    effectiveDraft.rawWidth,
+                    effectiveDraft.rawHeight,
+                    effectiveDraft.slots.size,
+                )
+                val bmp = buildOriginalBitmapForDraft(draft0, pal)
+                Triple(effectiveDraft, bg, bmp)
+            }
+            vectorizeOriginalBitmap?.recycle()
+            vectorizeOriginalBitmap = origBmp
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    vectorizeUi = VectorizeUiState(
+                        sourceKind = VectorizeSourceKind.CURRENT_CANVAS,
+                        draft = draft,
+                        params = initialParams,
+                        previewMode = TracePreviewMode.SPLIT,
+                        detectedBackgroundSlotId = bgSlot,
+                        targetOriginX = 0f,
+                        targetOriginY = 0f,
+                        working = true,
+                    ),
+                )
+            }
+            recomputeVectorizeTraceAsync()
+        }
+    }
+
+    fun applyVectorizePreset(preset: TracePreset) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val nextParams = ui.params.copy(
+            preset = preset,
+            maxColors = preset.maxColors,
+            detail = preset.detail,
+            smoothing = preset.smoothing,
+            cornerSmoothness = preset.cornerSmoothness,
+            removeBackground = preset.removeBackground,
+            enhance = preset.enhance,
+        )
+        val canRequantize = !ui.draft.isNative8BitBmp && ui.draft.rawPixelsArgb != null
+        if (canRequantize && (ui.draft.maxColors != preset.maxColors || ui.draft.enhanceEnabled != preset.enhance)) {
+            reprocessVectorizeWithParams(nextParams)
+        } else {
+            val updatedDraft = applyBackgroundRemovalToDraft(
+                ui.draft,
+                ui.detectedBackgroundSlotId,
+                nextParams.removeBackground,
+            )
+            _uiState.update {
+                it.copy(vectorizeUi = ui.copy(draft = updatedDraft, params = nextParams, working = true))
+            }
+            recomputeVectorizeTraceAsync()
+        }
+    }
+
+    fun updateVectorizeSliders(detail: Int, smoothing: Int, cornerSmoothness: Int) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val nextParams = ui.params.copy(
+            detail = detail.coerceIn(0, 100),
+            smoothing = smoothing.coerceIn(0, 100),
+            cornerSmoothness = cornerSmoothness.coerceIn(0, 100),
+        )
+        if (nextParams == ui.params) return
+        _uiState.update {
+            it.copy(vectorizeUi = ui.copy(params = nextParams, working = true))
+        }
+        recomputeVectorizeTraceAsync()
+    }
+
+    fun toggleVectorizeRemoveBackground(remove: Boolean) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val bgSlot = ui.detectedBackgroundSlotId
+        val nextDraft = if (bgSlot != null) {
+            applyBackgroundRemovalToDraft(ui.draft, bgSlot, remove)
+        } else {
+            ui.draft
+        }
+        _uiState.update {
+            it.copy(
+                vectorizeUi = ui.copy(
+                    draft = nextDraft,
+                    params = ui.params.copy(removeBackground = remove),
+                    working = true,
+                )
+            )
+        }
+        recomputeVectorizeTraceAsync()
+    }
+
+    fun reprocessVectorizeColors(maxColors: Int, enhance: Boolean) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        if (ui.draft.isNative8BitBmp || ui.draft.rawPixelsArgb == null) return
+        val nextParams = ui.params.copy(maxColors = maxColors.coerceIn(2, 12), enhance = enhance)
+        reprocessVectorizeWithParams(nextParams)
+    }
+
+    private fun reprocessVectorizeWithParams(nextParams: TraceParams) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val paletteMode = _uiState.value.paletteMode
+        val gen = ++vectorizeGeneration
+        _uiState.update { it.copy(vectorizeUi = ui.copy(params = nextParams, working = true)) }
+        viewModelScope.launch {
+            val reprocessed = withContext(Dispatchers.Default) {
+                val base = ImageImportProcessor.reprocessNonBmp(
+                    current = ui.draft,
+                    maxColors = nextParams.maxColors,
+                    enhance = nextParams.enhance,
+                )
+                val paletteFixed = if (paletteMode == PaletteMode.TOP2) {
+                    base.copy(
+                        slots = base.slots.map { s ->
+                            if (s.transparent) s else {
+                                val r = (s.sourceArgb shr 16) and 0xFF
+                                val g = (s.sourceArgb shr 8) and 0xFF
+                                val b = s.sourceArgb and 0xFF
+                                s.copy(mappedPhotonIdx = PhotonPalette.nearestPaletteIdx(r, g, b, allowEvo = false))
+                            }
+                        }
+                    )
+                } else {
+                    base
+                }
+                val bgSlot = VectorTracerEngine.detectBackgroundSlotId(
+                    paletteFixed.slotMap,
+                    paletteFixed.rawWidth,
+                    paletteFixed.rawHeight,
+                    paletteFixed.slots.size,
+                )
+                val withBg = applyBackgroundRemovalToDraft(paletteFixed, bgSlot, nextParams.removeBackground)
+                val pal = PhotonPalette.buildMasterPalette(null)
+                val traceRes = VectorTracerEngine.trace(withBg, nextParams, useTargetSize = false)
+                val orig = vectorizeOriginalBitmap ?: buildOriginalBitmapForDraft(withBg, pal)
+                val preview = VectorTracerEngine.renderPreviewBitmap(traceRes, orig, pal, ui.previewMode)
+                Triple(withBg to bgSlot, traceRes, preview)
+            }
+            if (gen != vectorizeGeneration) {
+                reprocessed.third.recycle()
+                return@launch
+            }
+            _uiState.update { s ->
+                val cur = s.vectorizeUi ?: return@update s
+                s.copy(
+                    vectorizeUi = cur.copy(
+                        draft = reprocessed.first.first,
+                        detectedBackgroundSlotId = reprocessed.first.second,
+                        selectedSlotIds = emptySet(),
+                        traceResult = reprocessed.second,
+                        previewBitmap = reprocessed.third.asImageBitmap(),
+                        working = false,
+                    )
+                )
+            }
+        }
+    }
+
+    fun setVectorizePreviewMode(mode: TracePreviewMode) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        if (ui.previewMode == mode) return
+        val traceRes = ui.traceResult
+        if (traceRes == null) {
+            _uiState.update { it.copy(vectorizeUi = ui.copy(previewMode = mode)) }
+            return
+        }
+        val gen = ++vectorizeGeneration
+        _uiState.update { it.copy(vectorizeUi = ui.copy(previewMode = mode, working = true)) }
+        viewModelScope.launch {
+            val pal = PhotonPalette.buildMasterPalette(null)
+            val preview = withContext(Dispatchers.Default) {
+                val orig = vectorizeOriginalBitmap ?: buildOriginalBitmapForDraft(ui.draft, pal)
+                VectorTracerEngine.renderPreviewBitmap(traceRes, orig, pal, mode)
+            }
+            if (gen != vectorizeGeneration) {
+                preview.recycle()
+                return@launch
+            }
+            _uiState.update { s ->
+                val cur = s.vectorizeUi ?: return@update s
+                s.copy(
+                    vectorizeUi = cur.copy(
+                        previewMode = mode,
+                        previewBitmap = preview.asImageBitmap(),
+                        working = false,
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleVectorizeSlotSelection(slotId: Int) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val next = if (slotId in ui.selectedSlotIds) ui.selectedSlotIds - slotId else ui.selectedSlotIds + slotId
+        _uiState.update { it.copy(vectorizeUi = ui.copy(selectedSlotIds = next)) }
+    }
+
+    fun mergeSelectedVectorizeSlots() {
+        val ui = _uiState.value.vectorizeUi ?: return
+        if (ui.selectedSlotIds.size < 2) return
+        val mergedDraft = ImageImportProcessor.mergeSlots(ui.draft, ui.selectedSlotIds)
+        val bgSlot = VectorTracerEngine.detectBackgroundSlotId(
+            mergedDraft.slotMap,
+            mergedDraft.rawWidth,
+            mergedDraft.rawHeight,
+            mergedDraft.slots.size,
+        )
+        _uiState.update {
+            it.copy(
+                vectorizeUi = ui.copy(
+                    draft = mergedDraft,
+                    detectedBackgroundSlotId = bgSlot,
+                    selectedSlotIds = emptySet(),
+                    working = true,
+                )
+            )
+        }
+        recomputeVectorizeTraceAsync()
+        showToast("Colores fusionados en uno solo")
+    }
+
+    fun updateVectorizeSlotColor(slotId: Int, photonIdx: Int) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val nextSlots = ui.draft.slots.map { s ->
+            if (s.slotId == slotId) s.copy(mappedPhotonIdx = photonIdx, transparent = false) else s
+        }
+        _uiState.update {
+            it.copy(
+                vectorizeUi = ui.copy(
+                    draft = ui.draft.copy(slots = nextSlots),
+                    working = true,
+                )
+            )
+        }
+        recomputeVectorizeTraceAsync()
+    }
+
+    fun toggleVectorizeSlotTransparent(slotId: Int) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val nextSlots = ui.draft.slots.map { s ->
+            if (s.slotId == slotId) s.copy(transparent = !s.transparent) else s
+        }
+        _uiState.update {
+            it.copy(
+                vectorizeUi = ui.copy(
+                    draft = ui.draft.copy(slots = nextSlots),
+                    working = true,
+                )
+            )
+        }
+        recomputeVectorizeTraceAsync()
+    }
+
+    fun updateVectorizeTargetDimensions(w: Int, h: Int) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val nextDraft = ui.draft.copy(
+            targetWidth = w.coerceIn(4, 4096),
+            targetHeight = h.coerceIn(4, 9000),
+        )
+        _uiState.update { it.copy(vectorizeUi = ui.copy(draft = nextDraft)) }
+    }
+
+    private fun recomputeVectorizeTraceAsync() {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val gen = ++vectorizeGeneration
+        val draftSnap = ui.draft
+        val paramsSnap = ui.params
+        val modeSnap = ui.previewMode
+        val palSnap = PhotonPalette.buildMasterPalette(null)
+
+        viewModelScope.launch {
+            val (traceRes, preview) = withContext(Dispatchers.Default) {
+                val res = VectorTracerEngine.trace(draftSnap, paramsSnap, useTargetSize = false)
+                val orig = vectorizeOriginalBitmap ?: buildOriginalBitmapForDraft(draftSnap, palSnap)
+                val bmp = VectorTracerEngine.renderPreviewBitmap(res, orig, palSnap, modeSnap)
+                res to bmp
+            }
+            if (gen != vectorizeGeneration) {
+                preview.recycle()
+                return@launch
+            }
+            _uiState.update { s ->
+                val cur = s.vectorizeUi ?: return@update s
+                s.copy(
+                    vectorizeUi = cur.copy(
+                        traceResult = traceRes,
+                        previewBitmap = preview.asImageBitmap(),
+                        working = false,
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Inserta las capas vectorizadas como objetos [VectorPathObj] editables y escalables en el lienzo.
+     * Si se abrió desde un [ImageOverlayObj], reemplaza el overlay en su misma posición y tamaño.
+     */
+    fun commitVectorizeAsObjects() {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val traceRes = ui.traceResult
+        if (traceRes == null || traceRes.layers.isEmpty()) {
+            showToast("No se detectaron contornos vectoriales para insertar")
+            return
+        }
+        val boxW = max(4f, ui.draft.targetWidth.toFloat())
+        val boxH = max(4f, ui.draft.targetHeight.toFloat())
+        val created = VectorTracerEngine.toVectorPathObjects(
+            result = traceRes,
+            startId = nextId,
+            originX = ui.targetOriginX,
+            originY = ui.targetOriginY,
+            boxW = boxW,
+            boxH = boxH,
+            baseName = ui.draft.sourceName.take(18),
+        )
+        nextId += created.size
+
+        val replaceId = ui.sourceOverlayId
+        vectorizeGeneration++
+        vectorizeOriginalBitmap?.recycle()
+        vectorizeOriginalBitmap = null
+
+        _uiState.update { st ->
+            val keptObjects = if (replaceId != null) {
+                st.objects.filterNot { it.id == replaceId }
+            } else {
+                st.objects
+            }
+            st.copy(
+                vectorizeUi = null,
+                objects = keptObjects + created,
+                selectedId = created.lastOrNull()?.id,
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Vectorizar (${created.size} capas)")
+        showToast(
+            "Vectorizado: ${created.size} capas · ${traceRes.totalCurves} curvas Bézier listas en el lienzo",
+            3400,
+        )
+    }
+
+    /**
+     * Rasteriza las curvas Bézier vectorizadas directamente al lienzo base 8-bit Photon
+     * al tamaño destino (agujas × pasadas) con ZERO anti-aliasing.
+     */
+    fun commitVectorizeToBase() {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val traceRes = ui.traceResult
+        if (traceRes == null || traceRes.layers.isEmpty()) {
+            showToast("No se detectaron contornos para aplicar al BMP")
+            return
+        }
+        val targetW = ui.draft.targetWidth.coerceIn(16, 4096)
+        val targetH = ui.draft.targetHeight.coerceIn(16, 9000)
+        val bgIdx = ui.detectedBackgroundSlotId
+            ?.let { id -> ui.draft.slots.firstOrNull { it.slotId == id }?.mappedPhotonIdx }
+            ?: 5
+        val sourceName = ui.draft.sourceName
+
+        vectorizeGeneration++
+        vectorizeOriginalBitmap?.recycle()
+        vectorizeOriginalBitmap = null
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, vectorizeUi = null) }
+            val result = withContext(Dispatchers.Default) {
+                val pal = PhotonPalette.buildMasterPalette(null)
+                val idxBuf = VectorTracerEngine.rasterizeTraceToIndexBuffer(
+                    result = traceRes,
+                    targetW = targetW,
+                    targetH = targetH,
+                    backgroundIdx = bgIdx,
+                )
+                val bmp = BmpCodec.indicesToBitmap(idxBuf, targetW, targetH, pal)
+                Triple(pal, idxBuf, bmp)
+            }
+            palette = result.first
+            baseIdx = result.second
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = result.third
+            backingProtectedBitmap = null
+            nextId = 1
+            history.clear()
+            historyPos = -1
+
+            _uiState.update {
+                it.copy(
+                    fileName = "${sourceName}_vec",
+                    canvasWidth = targetW,
+                    canvasHeight = targetH,
+                    baseBitmap = result.third.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            pushHistory("Vectorizar a BMP", includeBase = true)
+            fitToScreen()
+            showToast("BMP vectorizado limpio ${targetW}×${targetH} · ${traceRes.totalCurves} curvas", 3600)
+        }
+    }
+
+    /**
+     * Exporta el resultado vectorizado a un archivo `.svg` estándar compatible con CorelDRAW.
+     */
+    fun exportVectorizeSvgToUri(contentResolver: ContentResolver, uri: Uri) {
+        val ui = _uiState.value.vectorizeUi ?: return
+        val traceRes = ui.traceResult
+        if (traceRes == null || traceRes.layers.isEmpty()) {
+            showToast("No hay curvas vectoriales para exportar a SVG")
+            return
+        }
+        val palSnap = PhotonPalette.buildMasterPalette(null)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val svgText = VectorTracerEngine.exportToSvg(traceRes, palSnap)
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(svgText.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            _uiState.update { it.copy(isBusy = false) }
+            showToast(
+                if (ok) "SVG exportado (${traceRes.layers.size} capas · ${traceRes.totalCurves} curvas) listo para CorelDRAW"
+                else "Error al guardar el archivo SVG",
+                3600,
+            )
+        }
+    }
+
+    // =========================================================================
+    // ACTUALIZACIONES OTA VÍA GITHUB RELEASES (vn-1993/photon-bmp)
+    // =========================================================================
+
+    fun checkUpdatesOnStartupIfNeeded() {
+        if (hasCheckedStartupUpdate) return
+        hasCheckedStartupUpdate = true
+        checkForGitHubUpdates(manual = false)
+    }
+
+    fun checkForGitHubUpdates(manual: Boolean = true) {
+        if (_uiState.value.checkingUpdates) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(checkingUpdates = true) }
+            if (manual) {
+                showToast("Buscando actualizaciones en GitHub…", 2000)
+            }
+            val result = withContext(Dispatchers.IO) {
+                GitHubUpdateManager.checkForUpdate(
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                )
+            }
+            _uiState.update { it.copy(checkingUpdates = false) }
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            updateUi = UpdateUiState(
+                                release = result.release,
+                                totalBytes = result.release.apkSizeBytes,
+                            )
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    if (manual) {
+                        val msg = if (result.latestTag == null) {
+                            "Tienes v${result.currentVersion} · Aún no hay releases publicados en GitHub"
+                        } else {
+                            "Photon BMP está al día (v${result.currentVersion})"
+                        }
+                        showToast(msg, 3200)
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        showToast(result.message, 3400)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update { it.copy(updateUi = null) }
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val upd = _uiState.value.updateUi ?: return
+        if (upd.downloading) return
+        val apkUrl = upd.release.apkDownloadUrl
+        if (apkUrl == null) {
+            GitHubUpdateManager.openReleasesInBrowser(context, upd.release.htmlUrl)
+            return
+        }
+        val appContext = context.applicationContext
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update { s ->
+                s.copy(
+                    updateUi = s.updateUi?.copy(
+                        downloading = true,
+                        downloadedBytes = 0L,
+                        totalBytes = upd.release.apkSizeBytes,
+                        errorMessage = null,
+                        needsInstallPermission = false,
+                    )
+                )
+            }
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    GitHubUpdateManager.downloadApk(
+                        context = appContext,
+                        downloadUrl = apkUrl,
+                        expectedBytes = upd.release.apkSizeBytes,
+                    ) { downloaded, total ->
+                        _uiState.update { s ->
+                            s.copy(
+                                updateUi = s.updateUi?.copy(
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                )
+                            )
+                        }
+                    }
+                }
+                val canInstall = GitHubUpdateManager.canRequestPackageInstalls(appContext)
+                _uiState.update { s ->
+                    s.copy(
+                        updateUi = s.updateUi?.copy(
+                            downloading = false,
+                            downloadedApkPath = apkFile.absolutePath,
+                            needsInstallPermission = !canInstall,
+                            errorMessage = null,
+                        )
+                    )
+                }
+                if (canInstall) {
+                    GitHubUpdateManager.launchApkInstaller(appContext, apkFile)
+                } else {
+                    showToast("Activa «Permitir desde esta fuente» para completar la instalación", 3800)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _uiState.update { s ->
+                    s.copy(
+                        updateUi = s.updateUi?.copy(
+                            downloading = false,
+                            errorMessage = e.localizedMessage ?: "No se pudo descargar la actualización",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(context: Context) {
+        val upd = _uiState.value.updateUi ?: return
+        val path = upd.downloadedApkPath ?: return
+        val apkFile = File(path)
+        if (!apkFile.exists()) {
+            downloadAndInstallUpdate(context)
+            return
+        }
+        val appContext = context.applicationContext
+        if (!GitHubUpdateManager.canRequestPackageInstalls(appContext)) {
+            _uiState.update { s ->
+                s.copy(updateUi = s.updateUi?.copy(needsInstallPermission = true))
+            }
+            GitHubUpdateManager.openInstallPermissionSettings(appContext)
+            return
+        }
+        _uiState.update { s ->
+            s.copy(updateUi = s.updateUi?.copy(needsInstallPermission = false))
+        }
+        GitHubUpdateManager.launchApkInstaller(appContext, apkFile)
     }
 
     fun startAlignOverlay(overlayId: Int) {
@@ -3705,5 +4623,7 @@ class StudioViewModel : ViewModel() {
         backingBitmap = null
         backingProtectedBitmap?.recycle()
         backingProtectedBitmap = null
+        vectorizeOriginalBitmap?.recycle()
+        vectorizeOriginalBitmap = null
     }
 }

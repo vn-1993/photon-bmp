@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ContentCopy
@@ -250,6 +251,13 @@ fun InlineSelectionQuickBar(
                 )
                 if (sel is ImageOverlayObj) {
                     QuickBarAction(
+                        icon = Icons.Filled.AutoFixHigh,
+                        label = "Vectorizar",
+                        tint = PhotonCyan,
+                        testTag = "btn_vectorize_selected_overlay",
+                        onClick = { viewModel.startVectorizeOverlay(sel.id) },
+                    )
+                    QuickBarAction(
                         icon = Icons.Filled.MyLocation,
                         label = stringResource(R.string.action_align_overlay),
                         tint = PhotonCyan,
@@ -459,6 +467,13 @@ fun BoxScope.SelectionQuickBar(
                             )
                         }
                         if (sel is ImageOverlayObj) {
+                            QuickBarAction(
+                                icon = Icons.Filled.AutoFixHigh,
+                                label = "Vectorizar",
+                                tint = PhotonCyan,
+                                testTag = "btn_vectorize_selected_overlay",
+                                onClick = { viewModel.startVectorizeOverlay(sel.id) },
+                            )
                             QuickBarAction(
                                 icon = Icons.Filled.MyLocation,
                                 label = stringResource(R.string.action_align_overlay),

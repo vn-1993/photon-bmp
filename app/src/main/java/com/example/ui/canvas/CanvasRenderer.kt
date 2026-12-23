@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -39,6 +40,7 @@ import com.example.engine.RectObj
 import com.example.engine.TriangleObj
 import com.example.engine.VectorGeometry
 import com.example.engine.VectorObject
+import com.example.engine.VectorPathObj
 import com.example.studio.CurveJoinState
 import com.example.studio.OverlayLongPressState
 import com.example.ui.theme.CanvasFrameColor
@@ -336,7 +338,42 @@ fun DrawScope.drawVectorObject(o: VectorObject, palette: ByteArray) {
                             style = if (o.filled) Fill else strokeStyle,
                         )
                     }
-                    else -> Unit
+                    is VectorPathObj -> {
+                        val ow = max(1e-3f, o.origW)
+                        val oh = max(1e-3f, o.origH)
+                        fun lx(px: Float): Float {
+                            val u = if (o.flippedX) (ow - px) / ow else px / ow
+                            return (u - 0.5f) * o.w
+                        }
+                        fun ly(py: Float): Float {
+                            val v = if (o.flippedY) (oh - py) / oh else py / oh
+                            return (v - 0.5f) * o.h
+                        }
+                        val path = Path().apply {
+                            fillType = PathFillType.EvenOdd
+                            for (sp in o.subpaths) {
+                                if (sp.segments.isEmpty()) continue
+                                moveTo(lx(sp.startX), ly(sp.startY))
+                                for (seg in sp.segments) {
+                                    if (seg.isCubic) {
+                                        cubicTo(
+                                            lx(seg.c1x), ly(seg.c1y),
+                                            lx(seg.c2x), ly(seg.c2y),
+                                            lx(seg.x), ly(seg.y),
+                                        )
+                                    } else {
+                                        lineTo(lx(seg.x), ly(seg.y))
+                                    }
+                                }
+                                if (sp.closed) close()
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = color,
+                            style = if (o.filled) Fill else strokeStyle,
+                        )
+                    }
                 }
             }
         }
@@ -438,6 +475,28 @@ private fun DrawScope.drawPatternVectorObject(
                         if (idx == 0) moveTo(wx, wy) else lineTo(wx, wy)
                     }
                     close()
+                }
+                nc.drawPath(path, if (o.filled) fillPaint else strokePaint)
+            }
+            is VectorPathObj -> {
+                val path = AndroidPath().apply {
+                    fillType = AndroidPath.FillType.EVEN_ODD
+                    for (sp in o.subpaths) {
+                        if (sp.segments.isEmpty()) continue
+                        val start = VectorGeometry.transformPathPoint(o, sp.startX, sp.startY)
+                        moveTo(start.x, start.y)
+                        for (seg in sp.segments) {
+                            val p3 = VectorGeometry.transformPathPoint(o, seg.x, seg.y)
+                            if (seg.isCubic) {
+                                val p1 = VectorGeometry.transformPathPoint(o, seg.c1x, seg.c1y)
+                                val p2 = VectorGeometry.transformPathPoint(o, seg.c2x, seg.c2y)
+                                cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
+                            } else {
+                                lineTo(p3.x, p3.y)
+                            }
+                        }
+                        if (sp.closed) close()
+                    }
                 }
                 nc.drawPath(path, if (o.filled) fillPaint else strokePaint)
             }

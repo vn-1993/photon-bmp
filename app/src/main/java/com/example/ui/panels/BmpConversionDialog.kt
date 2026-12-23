@@ -353,6 +353,16 @@ fun BmpConversionDialog(
                                     Text("Suavizar bordes", color = PhotonAmber)
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { viewModel.startVectorizeFromConversion() },
+                                enabled = !conv.working,
+                                border = BorderStroke(1.dp, PhotonCyan),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("btn_conv_vectorize"),
+                            ) {
+                                Text("Vectorizar como CorelDRAW (PowerTRACE)…", color = PhotonCyan)
+                            }
                             val label = conv.lastCleanupLabel
                             if (label != null) {
                                 Text(

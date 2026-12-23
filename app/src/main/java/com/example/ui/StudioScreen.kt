@@ -42,6 +42,7 @@ import com.example.ui.panels.FloatingToolDock
 import com.example.ui.panels.BmpConversionDialog
 import com.example.ui.panels.ConversionDialog
 import com.example.ui.panels.GalleryDialog
+import com.example.ui.panels.GitHubUpdateDialog
 import com.example.ui.panels.ImportOverlayDialog
 import com.example.ui.panels.SaveHubDialog
 import com.example.ui.panels.NewCanvasDialog
@@ -55,6 +56,8 @@ import com.example.ui.panels.ResizeObjectDialog
 import com.example.ui.panels.SaveOverlayToPatternDialog
 import com.example.ui.panels.ShapeConfirmOverlay
 import com.example.ui.panels.StudioToastOverlay
+import com.example.ui.panels.VectorizeDialog
+import com.example.ui.panels.VectorizeSourcePickerDialog
 import com.example.ui.theme.StudioBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,6 +79,7 @@ fun StudioScreen(
 
     LaunchedEffect(Unit) {
         viewModel.ensurePatternRepositoryLoaded(context)
+        viewModel.checkUpdatesOnStartupIfNeeded()
     }
 
     // Foco de teclado físico: Space confirma el relleno en dos toques pendiente
@@ -117,6 +121,22 @@ fun StudioScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.exportPhotonBmpToUri(context.contentResolver, uri)
+        }
+    }
+
+    val vectorizeImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.startVectorizeFromUri(context.contentResolver, uri)
+        }
+    }
+
+    val exportSvgLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/svg+xml"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportVectorizeSvgToUri(context.contentResolver, uri)
         }
     }
 
@@ -191,6 +211,9 @@ fun StudioScreen(
         state.showResizeSelectedDialog ||
         state.colorOptionsTargetIdx != null ||
         state.contourUi != null ||
+        state.vectorizeUi != null ||
+        state.showVectorizeSourcePicker ||
+        state.updateUi != null ||
         state.showNewDialog ||
         state.aligningOverlay != null ||
         openBottomCategory != null ||
@@ -213,6 +236,9 @@ fun StudioScreen(
             state.showResizeSelectedDialog -> viewModel.setShowResizeSelectedDialog(false)
             state.colorOptionsTargetIdx != null -> viewModel.dismissColorOptions()
             state.contourUi != null -> viewModel.dismissContourDialog()
+            state.vectorizeUi != null -> viewModel.dismissVectorizeDialog()
+            state.showVectorizeSourcePicker -> viewModel.setShowVectorizeSourcePicker(false)
+            state.updateUi != null -> viewModel.dismissUpdateDialog()
             state.showNewDialog -> viewModel.setShowNewDialog(false)
             state.aligningOverlay != null -> viewModel.finishAlignOverlay(bakeToBase = false)
             openBottomCategory != null -> openBottomCategory = null
@@ -356,6 +382,25 @@ fun StudioScreen(
         )
         ColorProtectionOptionsDialog(state = state, viewModel = viewModel)
         ContourDialog(state = state, viewModel = viewModel)
+        VectorizeSourcePickerDialog(
+            visible = state.showVectorizeSourcePicker,
+            onDismiss = { viewModel.setShowVectorizeSourcePicker(false) },
+            onVectorizeCurrentCanvas = { viewModel.startVectorizeCurrentCanvas() },
+            onPickImageToVectorize = {
+                viewModel.setShowVectorizeSourcePicker(false)
+                vectorizeImageLauncher.launch(
+                    arrayOf("image/png", "image/jpeg", "image/bmp", "image/webp", "image/*", "*/*")
+                )
+            },
+        )
+        VectorizeDialog(
+            state = state,
+            viewModel = viewModel,
+            onExportSvgClick = {
+                exportSvgLauncher.launch(viewModel.suggestedVectorizeSvgFileName())
+            },
+        )
+        GitHubUpdateDialog(state = state, viewModel = viewModel)
         PatternLibraryDialog(state = state, viewModel = viewModel)
         PatternEditorDialog(state = state, viewModel = viewModel)
         ImportOverlayDialog(state = state, viewModel = viewModel)

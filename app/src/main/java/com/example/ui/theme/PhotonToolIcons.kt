@@ -48,6 +48,7 @@ enum class PhotonActionIconKind {
     PROTECT_SHIELD,
     AI_SPARKLE,
     SNAP_ANGLE,
+    VECTORIZE,
 }
 
 // Authentic Santoni Photon desktop CAD multi-color icon palette
@@ -698,6 +699,40 @@ fun PhotonActionIcon(
                     size = Size(s * 0.58f, s * 0.58f),
                     style = Stroke(sw),
                 )
+            }
+
+            PhotonActionIconKind.VECTORIZE -> {
+                // CorelDRAW-style Bézier curve with anchor nodes and tangent handle
+                val p = Path().apply {
+                    moveTo(s * 0.16f, s * 0.80f)
+                    cubicTo(s * 0.16f, s * 0.24f, s * 0.84f, s * 0.76f, s * 0.84f, s * 0.20f)
+                }
+                drawLine(
+                    color = SkyBlue.copy(alpha = alpha),
+                    start = Offset(s * 0.16f, s * 0.80f),
+                    end = Offset(s * 0.16f, s * 0.28f),
+                    strokeWidth = sw * 0.75f,
+                )
+                drawLine(
+                    color = SkyBlue.copy(alpha = alpha),
+                    start = Offset(s * 0.84f, s * 0.20f),
+                    end = Offset(s * 0.84f, s * 0.72f),
+                    strokeWidth = sw * 0.75f,
+                )
+                drawPath(
+                    path = p,
+                    color = InkNavy.copy(alpha = alpha),
+                    style = Stroke(width = sw * 1.25f, cap = StrokeCap.Round),
+                )
+                // Control handles (circles)
+                drawCircle(VioletAi.copy(alpha = alpha), radius = s * 0.075f, center = Offset(s * 0.16f, s * 0.28f))
+                drawCircle(VioletAi.copy(alpha = alpha), radius = s * 0.075f, center = Offset(s * 0.84f, s * 0.72f))
+                // Square Bézier anchor nodes
+                val ns = s * 0.16f
+                drawRect(Color.White.copy(alpha = alpha), Offset(s * 0.16f - ns / 2f, s * 0.80f - ns / 2f), Size(ns, ns))
+                drawRect(CobaltBlue.copy(alpha = alpha), Offset(s * 0.16f - ns / 2f, s * 0.80f - ns / 2f), Size(ns, ns), style = Stroke(sw * 0.9f))
+                drawRect(Color.White.copy(alpha = alpha), Offset(s * 0.84f - ns / 2f, s * 0.20f - ns / 2f), Size(ns, ns))
+                drawRect(CobaltBlue.copy(alpha = alpha), Offset(s * 0.84f - ns / 2f, s * 0.20f - ns / 2f), Size(ns, ns), style = Stroke(sw * 0.9f))
             }
         }
     }

@@ -374,6 +374,72 @@ data class ImageOverlayObj(
     }
 }
 
+/**
+ * One segment inside a closed or open vector contour subpath.
+ * Coordinates are in local source space [0..origW] x [0..origH].
+ * If [isCubic] is true, draws a cubic Bézier curve using (c1x, c1y) and (c2x, c2y) to (x, y).
+ * Otherwise draws a straight line segment to (x, y).
+ */
+data class PathSegment(
+    val x: Float,
+    val y: Float,
+    val c1x: Float = x,
+    val c1y: Float = y,
+    val c2x: Float = x,
+    val c2y: Float = y,
+    val isCubic: Boolean = false,
+)
+
+data class VectorSubpath(
+    val startX: Float,
+    val startY: Float,
+    val segments: List<PathSegment>,
+    val closed: Boolean = true,
+)
+
+/**
+ * Scalable, rotatable cubic Bézier vector object produced by the CorelDRAW-style Vectorizer
+ * (or contour tracing). Uses Even-Odd fill rule so inner holes cut out cleanly, supports
+ * 1-tap Photon recoloring, StitchPattern fills, and pixel-exact zero-AA rasterization.
+ */
+data class VectorPathObj(
+    override val id: Int,
+    val name: String = "Vector",
+    override val colorIdx: Int,
+    override val strokeWidth: Int = 2,
+    val filled: Boolean = true,
+    override val locked: Boolean = false,
+    override val hidden: Boolean = false,
+    override val patternFill: PatternFillSpec? = null,
+    val subpaths: List<VectorSubpath>,
+    override val x: Float,
+    override val y: Float,
+    override val w: Float,
+    override val h: Float,
+    override val rot: Float = 0f,
+    val origW: Float,
+    val origH: Float,
+    val flippedX: Boolean = false,
+    val flippedY: Boolean = false,
+) : BoxVectorObject {
+    override val displayName: String get() = name
+    override fun withColorIdx(newIdx: Int) = copy(colorIdx = newIdx)
+    override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
+    override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
+    override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withFilled(newFilled: Boolean) = copy(filled = newFilled)
+    override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
+    override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
+    override fun duplicated(newId: Int, offset: Float) = copy(
+        id = newId,
+        locked = false,
+        x = x + offset,
+        y = y + offset,
+    )
+    override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) =
+        copy(x = x, y = y, w = w, h = h, rot = rot)
+}
+
 enum class RectExtendMode {
     FULL_HEIGHT,
     FULL_WIDTH,
@@ -381,6 +447,23 @@ enum class RectExtendMode {
 }
 
 object VectorGeometry {
+
+    fun transformPathPoint(o: VectorPathObj, px: Float, py: Float): Vec2 {
+        val cx = o.x + o.w / 2f
+        val cy = o.y + o.h / 2f
+        val ow = max(1e-3f, o.origW)
+        val oh = max(1e-3f, o.origH)
+        val u = if (o.flippedX) (ow - px) / ow else px / ow
+        val v = if (o.flippedY) (oh - py) / oh else py / oh
+        val lx = (u - 0.5f) * o.w
+        val ly = (v - 0.5f) * o.h
+        val cosR = cos(o.rot.toDouble()).toFloat()
+        val sinR = sin(o.rot.toDouble()).toFloat()
+        return Vec2(
+            x = cx + lx * cosR - ly * sinR,
+            y = cy + lx * sinR + ly * cosR,
+        )
+    }
 
     fun getTransformedPoints(o: FreehandObj): List<Vec2> {
         val cx = o.x + o.w / 2f
@@ -568,6 +651,16 @@ object VectorGeometry {
                     flippedX = !o.flippedX,
                 )
             }
+            is VectorPathObj -> {
+                val cx = o.x + o.w / 2f
+                o.copy(
+                    id = newId,
+                    locked = false,
+                    x = mirrorX(cx) - o.w / 2f,
+                    rot = -o.rot,
+                    flippedX = !o.flippedX,
+                )
+            }
         }
     }
 
@@ -695,6 +788,7 @@ object VectorGeometry {
             is TriangleObj -> o.copy(rot = normalizeAngle(o.rot + deltaRad))
             is FreehandObj -> o.copy(rot = normalizeAngle(o.rot + deltaRad))
             is ImageOverlayObj -> o.copy(rot = normalizeAngle(o.rot + deltaRad))
+            is VectorPathObj -> o.copy(rot = normalizeAngle(o.rot + deltaRad))
         }
     }
 
@@ -718,6 +812,10 @@ object VectorGeometry {
             rot = normalizeAngle(-o.rot),
             flippedX = !o.flippedX,
         )
+        is VectorPathObj -> o.copy(
+            rot = normalizeAngle(-o.rot),
+            flippedX = !o.flippedX,
+        )
     }
 
     fun flipObjectVertical(o: VectorObject): VectorObject = when (o) {
@@ -737,6 +835,10 @@ object VectorGeometry {
             pts = o.pts.map { p -> Vec2(p.x, 2f * o.origCy - p.y) },
         )
         is ImageOverlayObj -> o.copy(
+            rot = normalizeAngle(-o.rot),
+            flippedY = !o.flippedY,
+        )
+        is VectorPathObj -> o.copy(
             rot = normalizeAngle(-o.rot),
             flippedY = !o.flippedY,
         )

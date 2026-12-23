@@ -329,10 +329,22 @@ private fun PhotonTabletTopBars(
                 onClick = onConvertClick,
             )
             CadSmallToggleChip(
+                label = "Vectorizar",
+                selected = state.vectorizeUi != null,
+                testTag = "btn_tablet_vectorize",
+                onClick = { viewModel.setShowVectorizeSourcePicker(true) },
+            )
+            CadSmallToggleChip(
                 label = "Galería",
                 selected = false,
                 testTag = "btn_gallery",
                 onClick = onGalleryClick,
+            )
+            CadSmallToggleChip(
+                label = if (state.checkingUpdates) "Buscando…" else "Actualizar",
+                selected = state.updateUi != null,
+                testTag = "btn_tablet_check_updates",
+                onClick = { viewModel.checkForGitHubUpdates(manual = true) },
             )
 
             CadToolbarSeparator()

@@ -376,6 +376,36 @@ fun BoxScope.FloatingToolDock(
 
                                 HorizontalDivider(color = StudioBorderSubtle)
 
+                                // 1-tap Vectorizar (CorelDRAW PowerTRACE) shortcut
+                                val vecShape = RoundedCornerShape(9.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("fab_vectorize")
+                                        .clip(vecShape)
+                                        .background(PhotonCyan.copy(alpha = 0.14f))
+                                        .border(1.dp, PhotonCyan.copy(alpha = 0.75f), vecShape)
+                                        .clickable {
+                                            viewModel.setShowVectorizeSourcePicker(true)
+                                            menuOpen = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    PhotonActionIcon(
+                                        kind = PhotonActionIconKind.VECTORIZE,
+                                        size = 17.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Vectorizar (Corel)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = StudioOnSurface,
+                                    )
+                                }
+
                                 // 1-tap Select Entire Canvas Area shortcut
                                 val fullShape = RoundedCornerShape(9.dp)
                                 Row(

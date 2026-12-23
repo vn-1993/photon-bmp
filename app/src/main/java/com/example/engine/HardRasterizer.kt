@@ -285,9 +285,126 @@ object HardRasterizer {
                         }
                     }
                 }
+
+                is VectorPathObj -> {
+                    val polys = flattenVectorPathWorld(o)
+                    if (o.filled) {
+                        fillPolygonsEvenOdd(polys, width, height) { px, py ->
+                            paintPixel(px, py, ci, pat)
+                        }
+                    } else {
+                        for (poly in polys) {
+                            if (poly.size < 2) continue
+                            for (i in 0 until poly.size) {
+                                val a = poly[i]
+                                val b = poly[(i + 1) % poly.size]
+                                drawLineHard(a.x, a.y, b.x, b.y, sw, ci, pat)
+                            }
+                        }
+                    }
+                }
             }
         }
         return out
+    }
+
+    /**
+     * Flattens all cubic Bézier & line segments of [o] into world-space polygons
+     * with adaptive subdivision so curves remain razor-smooth at any target scale.
+     */
+    private fun flattenVectorPathWorld(o: VectorPathObj): List<List<Vec2>> {
+        val result = ArrayList<List<Vec2>>(o.subpaths.size)
+        for (sp in o.subpaths) {
+            if (sp.segments.isEmpty()) continue
+            val pts = ArrayList<Vec2>(sp.segments.size * 4 + 2)
+            var p0 = VectorGeometry.transformPathPoint(o, sp.startX, sp.startY)
+            pts.add(p0)
+            for (seg in sp.segments) {
+                val p3 = VectorGeometry.transformPathPoint(o, seg.x, seg.y)
+                if (!seg.isCubic) {
+                    pts.add(p3)
+                    p0 = p3
+                } else {
+                    val p1 = VectorGeometry.transformPathPoint(o, seg.c1x, seg.c1y)
+                    val p2 = VectorGeometry.transformPathPoint(o, seg.c2x, seg.c2y)
+                    val approxLen = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()) +
+                        hypot((p2.x - p1.x).toDouble(), (p2.y - p1.y).toDouble()) +
+                        hypot((p3.x - p2.x).toDouble(), (p3.y - p2.y).toDouble())
+                    val steps = (approxLen / 2.5).toInt().coerceIn(4, 48)
+                    for (k in 1..steps) {
+                        val t = k.toFloat() / steps.toFloat()
+                        val mt = 1f - t
+                        val mt2 = mt * mt
+                        val t2 = t * t
+                        val x = mt2 * mt * p0.x + 3f * mt2 * t * p1.x + 3f * mt * t2 * p2.x + t2 * t * p3.x
+                        val y = mt2 * mt * p0.y + 3f * mt2 * t * p1.y + 3f * mt * t2 * p2.y + t2 * t * p3.y
+                        pts.add(Vec2(x, y))
+                    }
+                    p0 = p3
+                }
+            }
+            if (pts.size >= 3) {
+                result.add(pts)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Pixel-exact ZERO anti-aliasing Even-Odd scanline polygon fill across all subpaths.
+     * Supports arbitrary holes and nested islands without introducing blended colors.
+     */
+    private inline fun fillPolygonsEvenOdd(
+        polys: List<List<Vec2>>,
+        width: Int,
+        height: Int,
+        paint: (Int, Int) -> Unit,
+    ) {
+        if (polys.isEmpty()) return
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (poly in polys) {
+            for (pt in poly) {
+                if (pt.y < minY) minY = pt.y
+                if (pt.y > maxY) maxY = pt.y
+            }
+        }
+        val y0 = max(0, floor(minY.toDouble()).toInt())
+        val y1 = min(height - 1, ceil(maxY.toDouble()).toInt())
+        if (y0 > y1) return
+
+        val nodes = ArrayList<Float>(64)
+        for (y in y0..y1) {
+            val scanY = y + 0.5f
+            nodes.clear()
+            for (poly in polys) {
+                val n = poly.size
+                if (n < 3) continue
+                var j = n - 1
+                for (i in 0 until n) {
+                    val pi = poly[i]
+                    val pj = poly[j]
+                    val yi = pi.y
+                    val yj = pj.y
+                    if ((yi <= scanY && yj > scanY) || (yj <= scanY && yi > scanY)) {
+                        val ix = pi.x + (scanY - yi) * (pj.x - pi.x) / (yj - yi)
+                        nodes.add(ix)
+                    }
+                    j = i
+                }
+            }
+            if (nodes.size < 2) continue
+            nodes.sort()
+            var k = 0
+            while (k + 1 < nodes.size) {
+                val xStart = max(0, ceil((nodes[k] - 0.5f).toDouble()).toInt())
+                val xEnd = min(width - 1, floor((nodes[k + 1] - 0.5f).toDouble()).toInt())
+                for (x in xStart..xEnd) {
+                    paint(x, y)
+                }
+                k += 2
+            }
+        }
     }
 
     /**
