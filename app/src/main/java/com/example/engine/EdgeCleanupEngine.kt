@@ -9,11 +9,14 @@ import kotlin.math.roundToInt
 /**
  * Modos del estudio nativo de limpieza 1:1 para BMPs de Santoni (ZERO anti-aliasing):
  * - [DEJAG]: Limpia bordes dentados («el dentado») en rayas diagonales y curvas 1:1 sin romper líneas finas.
+ * - [STRAIGHTEN_HV]: Endereza rayas y bordes casi horizontales o verticales (elimina desviaciones/escalones
+ *   largos de 1–3 px) dejando intactas las diagonales y curvas.
  * - [CLASH]: Auto-cierre de choques 8 Sistemas (port nativo de `runSys8ClashCloser`: cierra bloques conectados
  *   de un color objetivo que chocan con un color de frontera, deteniéndose limpiamente en divisores).
  */
 enum class EdgeCleanupMode {
     DEJAG,
+    STRAIGHTEN_HV,
     CLASH,
 }
 
@@ -43,6 +46,25 @@ data class DejagOptions(
     /** Quitar dientes aislados de 1 px y rellenar muescas de 1 px antes del suavizado de perfil. */
     val remove1PxTeeth: Boolean = true,
     /** Protege el ancho mínimo de rayas finas (2–5 px) para que nunca se rompan ni borren. */
+    val preserveThinWidth: Boolean = true,
+    /** Colores protegidos del estudio: nunca se sobrescriben ni modifican. */
+    val protectedColors: Set<Int> = emptySet(),
+)
+
+data class StraightenHVOptions(
+    /** Índice de color a enderezar; null = todos los colores de figura (excluye el fondo dominante y protegidos). */
+    val targetColorIdx: Int? = null,
+    /** Índice de color vecino/fondo permitido; null = cualquier color vecino no protegido. */
+    val bgColorIdx: Int? = null,
+    /** Tolerancia máxima de desviación/escalón (1..4 px) para considerar que un borde es recto H/V. */
+    val tolerancePx: Int = 2,
+    /** Largo mínimo (px) de un tramo recto para enderezarlo (evita tocar esquinas o escalones de diagonales). */
+    val minLineLength: Int = 12,
+    /** Ejes a enderezar: Ambos (H + V), solo Verticales (↕) o solo Horizontales (↔). */
+    val axis: DejagAxis = DejagAxis.BOTH,
+    /** Quitar puntitos/muescas de 1 px antes de medir tramos rectos. */
+    val remove1PxTeeth: Boolean = true,
+    /** Protege el ancho mínimo de rayas finas (nunca colapsar ni borrar). */
     val preserveThinWidth: Boolean = true,
     /** Colores protegidos del estudio: nunca se sobrescriben ni modifican. */
     val protectedColors: Set<Int> = emptySet(),
@@ -209,6 +231,140 @@ object EdgeCleanupEngine {
                 cur = next
                 totalRegions += regions
             }
+        }
+
+        val diffMask = ByteArray(n)
+        var changed = 0
+        val focusPoints = ArrayList<Pair<Int, Int>>(12)
+        for (i in 0 until n) {
+            if (cur[i] != src[i]) {
+                diffMask[i] = 1
+                changed++
+                if (focusPoints.size < 12) {
+                    val x = i % width
+                    val y = i / width
+                    if (isFarEnoughFromAll(x, y, focusPoints, minDistSq = 64 * 64)) {
+                        focusPoints.add(x to y)
+                    }
+                }
+            }
+        }
+
+        return CleanupResult(
+            indices = cur,
+            diffMask = diffMask,
+            changedPixels = changed,
+            regionsAffected = max(totalRegions, if (changed > 0) 1 else 0),
+            focusPoints = focusPoints,
+        )
+    }
+
+    /**
+     * Endereza bordes y rayas casi verticales u horizontales a resolución nativa 1:1.
+     *
+     * A diferencia del suavizado local de [cleanJaggedEdges], analiza cada tramo continuo
+     * completo con el mismo color vecino (deteniéndose en bordes de otro color o esquinas):
+     * si todo el tramo (largo >= [StraightenHVOptions.minLineLength]) oscila dentro de
+     * [StraightenHVOptions.tolerancePx] píxeles, lo alinea a su coordenada modal exacta,
+     * dejando 100% intactas las diagonales y curvas.
+     */
+    fun straightenStraightEdges(
+        src: ByteArray,
+        width: Int,
+        height: Int,
+        options: StraightenHVOptions = StraightenHVOptions(),
+        transparentMask: BooleanArray? = null,
+    ): CleanupResult {
+        val n = width * height
+        if (src.size != n || width < 3 || height < 3) {
+            return CleanupResult(src.copyOf(), ByteArray(max(0, n)), 0, 0, emptyList())
+        }
+
+        val prot = BooleanArray(256)
+        for (c in options.protectedColors) {
+            if (c in 0..255) prot[c] = true
+        }
+
+        val targetFilter = options.targetColorIdx?.let { it and 0xFF }
+        val bgFilter = options.bgColorIdx?.let { it and 0xFF }
+        if (targetFilter != null && prot[targetFilter]) {
+            return CleanupResult(src.copyOf(), ByteArray(n), 0, 0, emptyList())
+        }
+        if (targetFilter != null && bgFilter != null && targetFilter == bgFilter) {
+            return CleanupResult(src.copyOf(), ByteArray(n), 0, 0, emptyList())
+        }
+
+        val targetColors: IntArray = if (targetFilter != null) {
+            intArrayOf(targetFilter)
+        } else {
+            val present = detectCanvasColors(src, transparentMask, limit = 32)
+            if (present.size <= 1) {
+                return CleanupResult(src.copyOf(), ByteArray(n), 0, 0, emptyList())
+            }
+            val dominantBg = bgFilter ?: present.first().first
+            present
+                .asSequence()
+                .map { it.first }
+                .filter { it != dominantBg && !prot[it] }
+                .toList()
+                .toIntArray()
+        }
+
+        if (targetColors.isEmpty()) {
+            return CleanupResult(src.copyOf(), ByteArray(n), 0, 0, emptyList())
+        }
+
+        var cur = src.copyOf()
+        val tol = options.tolerancePx.coerceIn(1, 5)
+        val minLen = options.minLineLength.coerceIn(5, 80)
+        var totalRegions = 0
+
+        if (options.remove1PxTeeth) {
+            cur = remove1PxTeethAndNotches(
+                src = cur,
+                trans = transparentMask,
+                w = width,
+                h = height,
+                targetFilter = targetFilter,
+                bgFilter = bgFilter,
+                prot = prot,
+            )
+        }
+
+        if (options.axis == DejagAxis.VERTICAL || options.axis == DejagAxis.BOTH) {
+            val (next, regions) = smoothVerticalProfiles(
+                src = cur,
+                trans = transparentMask,
+                w = width,
+                h = height,
+                targets = targetColors,
+                bgFilter = bgFilter,
+                halfW = tol,
+                preserveThinWidth = options.preserveThinWidth,
+                prot = prot,
+                straightenTol = tol,
+                straightenMinLen = minLen,
+            )
+            cur = next
+            totalRegions += regions
+        }
+
+        if (options.axis == DejagAxis.HORIZONTAL || options.axis == DejagAxis.BOTH) {
+            val (next, regions) = smoothHorizontalProfiles(
+                src = cur,
+                trans = transparentMask,
+                w = width,
+                h = height,
+                targets = targetColors,
+                bgFilter = bgFilter,
+                halfW = tol,
+                preserveThinWidth = options.preserveThinWidth,
+                prot = prot,
+                straightenTol = tol,
+                straightenMinLen = minLen,
+            )
+            cur = next
+            totalRegions += regions
         }
 
         val diffMask = ByteArray(n)
@@ -660,6 +816,8 @@ object EdgeCleanupEngine {
         halfW: Int,
         preserveThinWidth: Boolean,
         prot: BooleanArray,
+        straightenTol: Int? = null,
+        straightenMinLen: Int = 10,
     ): Pair<ByteArray, Int> {
         val out = src.copyOf()
         var regionsSmoothed = 0
@@ -726,7 +884,7 @@ object EdgeCleanupEngine {
                     val j = prevMatchIdx[i]
                     val uniqueLink = prevMatchCount[i] == 1 && j >= 0 && curMatchCount[j] == 1
                     if (!uniqueLink) {
-                        if (flushVerticalChain(prevChains[i], src, out, trans, w, target, bgFilter, halfW, preserveThinWidth, prot)) {
+                        if (flushVerticalChain(prevChains[i], src, out, trans, w, target, bgFilter, halfW, preserveThinWidth, prot, straightenTol, straightenMinLen)) {
                             regionsSmoothed++
                         }
                     }
@@ -762,7 +920,7 @@ object EdgeCleanupEngine {
 
             // Cerrar cadenas restantes al final de la imagen
             for (chain in prevChains) {
-                if (flushVerticalChain(chain, src, out, trans, w, target, bgFilter, halfW, preserveThinWidth, prot)) {
+                if (flushVerticalChain(chain, src, out, trans, w, target, bgFilter, halfW, preserveThinWidth, prot, straightenTol, straightenMinLen)) {
                     regionsSmoothed++
                 }
             }
@@ -782,12 +940,22 @@ object EdgeCleanupEngine {
         halfW: Int,
         preserveThinWidth: Boolean,
         prot: BooleanArray,
+        straightenTol: Int? = null,
+        straightenMinLen: Int = 10,
     ): Boolean {
         val len = chain.size
         if (len < 3) return false
 
-        val newXL = smoothEdgeSequence(chain.starts, chain.negMovable, len, halfW)
-        val newXR = smoothEdgeSequence(chain.ends, chain.posMovable, len, halfW)
+        val newXL = if (straightenTol != null) {
+            straightenEdgeSequence(chain.starts, chain.negBg, chain.negMovable, len, straightenTol, straightenMinLen)
+        } else {
+            smoothEdgeSequence(chain.starts, chain.negMovable, len, halfW)
+        }
+        val newXR = if (straightenTol != null) {
+            straightenEdgeSequence(chain.ends, chain.posBg, chain.posMovable, len, straightenTol, straightenMinLen)
+        } else {
+            smoothEdgeSequence(chain.ends, chain.posMovable, len, halfW)
+        }
 
         var anyChange = false
         val targetByte = target.toByte()
@@ -875,6 +1043,8 @@ object EdgeCleanupEngine {
         halfW: Int,
         preserveThinWidth: Boolean,
         prot: BooleanArray,
+        straightenTol: Int? = null,
+        straightenMinLen: Int = 10,
     ): Pair<ByteArray, Int> {
         val out = src.copyOf()
         var regionsSmoothed = 0
@@ -937,7 +1107,7 @@ object EdgeCleanupEngine {
                     val j = prevMatchIdx[i]
                     val uniqueLink = prevMatchCount[i] == 1 && j >= 0 && curMatchCount[j] == 1
                     if (!uniqueLink) {
-                        if (flushHorizontalChain(prevChains[i], src, out, trans, w, h, target, bgFilter, halfW, preserveThinWidth, prot)) {
+                        if (flushHorizontalChain(prevChains[i], src, out, trans, w, h, target, bgFilter, halfW, preserveThinWidth, prot, straightenTol, straightenMinLen)) {
                             regionsSmoothed++
                         }
                     }
@@ -973,7 +1143,7 @@ object EdgeCleanupEngine {
             }
 
             for (chain in prevChains) {
-                if (flushHorizontalChain(chain, src, out, trans, w, h, target, bgFilter, halfW, preserveThinWidth, prot)) {
+                if (flushHorizontalChain(chain, src, out, trans, w, h, target, bgFilter, halfW, preserveThinWidth, prot, straightenTol, straightenMinLen)) {
                     regionsSmoothed++
                 }
             }
@@ -994,12 +1164,22 @@ object EdgeCleanupEngine {
         halfW: Int,
         preserveThinWidth: Boolean,
         prot: BooleanArray,
+        straightenTol: Int? = null,
+        straightenMinLen: Int = 10,
     ): Boolean {
         val len = chain.size
         if (len < 3) return false
 
-        val newYT = smoothEdgeSequence(chain.starts, chain.negMovable, len, halfW)
-        val newYB = smoothEdgeSequence(chain.ends, chain.posMovable, len, halfW)
+        val newYT = if (straightenTol != null) {
+            straightenEdgeSequence(chain.starts, chain.negBg, chain.negMovable, len, straightenTol, straightenMinLen)
+        } else {
+            smoothEdgeSequence(chain.starts, chain.negMovable, len, halfW)
+        }
+        val newYB = if (straightenTol != null) {
+            straightenEdgeSequence(chain.ends, chain.posBg, chain.posMovable, len, straightenTol, straightenMinLen)
+        } else {
+            smoothEdgeSequence(chain.ends, chain.posMovable, len, halfW)
+        }
 
         var anyChange = false
         val targetByte = target.toByte()
@@ -1123,6 +1303,78 @@ object EdgeCleanupEngine {
             val smoothed = (weightedSum.toFloat() / weightTotal.toFloat()).roundToInt()
             val delta = (smoothed - coords[k]).coerceIn(-halfW, halfW)
             result[k] = coords[k] + delta
+        }
+        return result
+    }
+
+    /**
+     * Endereza tramos continuos casi rectos (horizontales o verticales):
+     * - Divide la cadena en sub-tramos contiguos con el MISMO color vecino y sin saltos bruscos
+     *   (`|Δ| <= tolerance + 1`), respetando límites con otros colores (ej. borde naranja diagonal).
+     * - Si un sub-tramo completo de largo >= [minLength] oscila dentro de [tolerance] px
+     *   (`p95 - p05 <= tolerance` y `max - min <= tolerance + 2`), lo alinea a su coordenada modal
+     *   exacta (desempate hacia la mediana). Diagonales y curvas tienen dispersión mayor y quedan intactas.
+     */
+    private fun straightenEdgeSequence(
+        coords: IntArrayList,
+        bgColors: IntArrayList,
+        movable: BoolArrayList,
+        len: Int,
+        tolerance: Int,
+        minLength: Int,
+    ): IntArray {
+        val result = IntArray(len) { coords[it] }
+        if (len < minLength) return result
+
+        var k = 0
+        while (k < len) {
+            if (!movable[k]) {
+                k++
+                continue
+            }
+            val segBg = bgColors[k]
+            val start = k
+            k++
+            while (k < len && movable[k] && bgColors[k] == segBg && abs(coords[k] - coords[k - 1]) <= tolerance + 1) {
+                k++
+            }
+            val end = k - 1
+            val segLen = end - start + 1
+            if (segLen < minLength) continue
+
+            val sorted = IntArray(segLen) { coords[start + it] }
+            sorted.sort()
+            val minVal = sorted[0]
+            val maxVal = sorted[segLen - 1]
+            if (minVal == maxVal) continue // Ya es perfectamente recto
+
+            val p05 = sorted[(segLen * 0.05f).toInt().coerceIn(0, segLen - 1)]
+            val p95 = sorted[((segLen - 1) * 0.95f).toInt().coerceIn(0, segLen - 1)]
+            if (p95 - p05 > tolerance || maxVal - minVal > tolerance + 2) {
+                // Es una diagonal o curva real -> NO enderezar
+                continue
+            }
+
+            // Elegir la coordenada modal (más frecuente), desempatando por cercanía a la mediana
+            val median = sorted[segLen / 2]
+            var bestVal = median
+            var bestCount = 0
+            var i = 0
+            while (i < segLen) {
+                val v = sorted[i]
+                var j = i + 1
+                while (j < segLen && sorted[j] == v) j++
+                val count = j - i
+                if (count > bestCount || (count == bestCount && abs(v - median) < abs(bestVal - median))) {
+                    bestCount = count
+                    bestVal = v
+                }
+                i = j
+            }
+
+            for (idx in start..end) {
+                result[idx] = bestVal
+            }
         }
         return result
     }

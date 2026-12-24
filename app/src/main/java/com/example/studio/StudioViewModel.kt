@@ -51,6 +51,7 @@ import com.example.engine.PhotonPalette
 import com.example.engine.PreparedOverlayImport
 import com.example.engine.RectObj
 import com.example.engine.StitchPattern
+import com.example.engine.StraightenHVOptions
 import com.example.engine.TraceParams
 import com.example.engine.TracePreset
 import com.example.engine.TracePreviewMode
@@ -903,6 +904,7 @@ class StudioViewModel : ViewModel() {
                 edgeCleanupUi = EdgeCleanupUiState(
                     mode = initialMode,
                     dejagOptions = DejagOptions(protectedColors = prot),
+                    straightenOptions = StraightenHVOptions(protectedColors = prot),
                     clashOptions = ClashCloseOptions(protectedColors = prot),
                     viewMode = CleanupViewMode.AFTER,
                     zoomToFocus = true,
@@ -937,6 +939,7 @@ class StudioViewModel : ViewModel() {
                     edgeCleanupUi = cur.copy(
                         canvasColors = colorIds,
                         dejagOptions = cur.dejagOptions.copy(protectedColors = prot),
+                        straightenOptions = cur.straightenOptions.copy(protectedColors = prot),
                         clashOptions = cur.clashOptions.copy(
                             targetIdx = defaultClashTarget,
                             borderIdx = defaultClashBorder,
@@ -979,6 +982,16 @@ class StudioViewModel : ViewModel() {
         if (nextOpts == cur.dejagOptions) return
         _uiState.update {
             it.copy(edgeCleanupUi = cur.copy(dejagOptions = nextOpts, focusIndex = 0, working = true))
+        }
+        recomputeEdgeCleanupPreview()
+    }
+
+    fun updateStraightenOptions(transform: (StraightenHVOptions) -> StraightenHVOptions) {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        val nextOpts = transform(cur.straightenOptions).copy(protectedColors = _uiState.value.protectedColors)
+        if (nextOpts == cur.straightenOptions) return
+        _uiState.update {
+            it.copy(edgeCleanupUi = cur.copy(straightenOptions = nextOpts, focusIndex = 0, working = true))
         }
         recomputeEdgeCleanupPreview()
     }
@@ -1066,6 +1079,7 @@ class StudioViewModel : ViewModel() {
         val gen = ++cleanupGeneration
         val modeSnap = ui.mode
         val dejagSnap = ui.dejagOptions
+        val straightSnap = ui.straightenOptions
         val clashSnap = ui.clashOptions
         val viewModeSnap = ui.viewMode
         val zoomSnap = ui.zoomToFocus
@@ -1083,6 +1097,13 @@ class StudioViewModel : ViewModel() {
                         width = w,
                         height = h,
                         options = dejagSnap,
+                        transparentMask = transSnap,
+                    )
+                    EdgeCleanupMode.STRAIGHTEN_HV -> EdgeCleanupEngine.straightenStraightEdges(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = straightSnap,
                         transparentMask = transSnap,
                     )
                     EdgeCleanupMode.CLASH -> EdgeCleanupEngine.closeColorClashes(
@@ -1154,6 +1175,13 @@ class StudioViewModel : ViewModel() {
                         options = ui.dejagOptions,
                         transparentMask = transSnap,
                     )
+                    EdgeCleanupMode.STRAIGHTEN_HV -> EdgeCleanupEngine.straightenStraightEdges(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = ui.straightenOptions,
+                        transparentMask = transSnap,
+                    )
                     EdgeCleanupMode.CLASH -> EdgeCleanupEngine.closeColorClashes(
                         src = base,
                         width = w,
@@ -1189,12 +1217,16 @@ class StudioViewModel : ViewModel() {
             }
             oldBmp?.recycle()
             if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
-            val historyLabel = if (modeSnap == EdgeCleanupMode.DEJAG) "Limpiar dentado" else "Cierre choques 8S"
+            val historyLabel = when (modeSnap) {
+                EdgeCleanupMode.DEJAG -> "Limpiar dentado"
+                EdgeCleanupMode.STRAIGHTEN_HV -> "Enderezar rectas H/V"
+                EdgeCleanupMode.CLASH -> "Cierre choques 8S"
+            }
             pushHistory(historyLabel, includeBase = true)
-            val toastMsg = if (modeSnap == EdgeCleanupMode.DEJAG) {
-                "Dentado limpiado: ${result.first.changedPixels} px corregidos"
-            } else {
-                "Choques cerrados: ${result.first.regionsAffected} bloques (${result.first.changedPixels} px)"
+            val toastMsg = when (modeSnap) {
+                EdgeCleanupMode.DEJAG -> "Dentado limpiado: ${result.first.changedPixels} px corregidos"
+                EdgeCleanupMode.STRAIGHTEN_HV -> "Rectas H/V enderezadas: ${result.first.changedPixels} px (${result.first.regionsAffected} bordes)"
+                EdgeCleanupMode.CLASH -> "Choques cerrados: ${result.first.regionsAffected} bloques (${result.first.changedPixels} px)"
             }
             showToast(toastMsg, 3600)
         }

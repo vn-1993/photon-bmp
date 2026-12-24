@@ -15,6 +15,7 @@ import com.example.engine.PatternFillSpec
 import com.example.engine.PatternViewMode
 import com.example.engine.PreparedOverlayImport
 import com.example.engine.StitchPattern
+import com.example.engine.StraightenHVOptions
 import com.example.engine.TraceParams
 import com.example.engine.TracePreviewMode
 import com.example.engine.VectorObject
@@ -110,6 +111,7 @@ data class EdgeCleanupUiState(
     val mode: EdgeCleanupMode = EdgeCleanupMode.DEJAG,
     val canvasColors: List<Int> = emptyList(),
     val dejagOptions: DejagOptions = DejagOptions(),
+    val straightenOptions: StraightenHVOptions = StraightenHVOptions(),
     val clashOptions: ClashCloseOptions = ClashCloseOptions(),
     val viewMode: CleanupViewMode = CleanupViewMode.AFTER,
     val zoomToFocus: Boolean = true,

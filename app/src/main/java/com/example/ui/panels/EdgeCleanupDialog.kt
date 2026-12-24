@@ -153,21 +153,34 @@ fun EdgeCleanupDialog(
                     }
                 }
 
-                // 2. Pestañas de modo: Limpiar Dentado | Choques 8S
+                // 2. Pestañas de modo: Dentado | Rectas H/V | Choques 8S
+                val activeAccent = when (ui.mode) {
+                    EdgeCleanupMode.DEJAG -> PhotonCyan
+                    EdgeCleanupMode.STRAIGHTEN_HV -> PhotonEmerald
+                    EdgeCleanupMode.CLASH -> PhotonMagenta
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(StudioSurfaceElevated)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     CleanupModeTab(
-                        label = tr("Limpiar Dentado"),
+                        label = tr("Dentado"),
                         selected = ui.mode == EdgeCleanupMode.DEJAG,
                         accent = PhotonCyan,
                         testTag = "tab_cleanup_dejag",
                         modifier = Modifier.weight(1f),
                         onClick = { viewModel.setEdgeCleanupMode(EdgeCleanupMode.DEJAG) },
+                    )
+                    CleanupModeTab(
+                        label = tr("Rectas H/V"),
+                        selected = ui.mode == EdgeCleanupMode.STRAIGHTEN_HV,
+                        accent = PhotonEmerald,
+                        testTag = "tab_cleanup_straighten_hv",
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.setEdgeCleanupMode(EdgeCleanupMode.STRAIGHTEN_HV) },
                     )
                     CleanupModeTab(
                         label = tr("Choques 8S"),
@@ -182,7 +195,7 @@ fun EdgeCleanupDialog(
                 if (ui.working) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (ui.mode == EdgeCleanupMode.DEJAG) PhotonCyan else PhotonMagenta,
+                        color = activeAccent,
                     )
                 }
 
@@ -269,10 +282,10 @@ fun EdgeCleanupDialog(
                     val statsText = when {
                         ui.working -> tr("Calculando vista previa…")
                         ui.changedPixels == 0 -> tr("Sin cambios con esta configuración")
-                        ui.mode == EdgeCleanupMode.DEJAG ->
-                            "${tr("Corregidos")}: ${ui.changedPixels} px · ${tr("Bordes")}: ${ui.regionsAffected}"
-                        else ->
+                        ui.mode == EdgeCleanupMode.CLASH ->
                             "${tr("Choques cerrados")}: ${ui.regionsAffected} · ${ui.changedPixels} px"
+                        else ->
+                            "${tr("Corregidos")}: ${ui.changedPixels} px · ${tr("Bordes")}: ${ui.regionsAffected}"
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -312,6 +325,11 @@ fun EdgeCleanupDialog(
                             paletteColors = paletteColors,
                             viewModel = viewModel,
                         )
+                        EdgeCleanupMode.STRAIGHTEN_HV -> StraightenHVControlsPanel(
+                            ui = ui,
+                            paletteColors = paletteColors,
+                            viewModel = viewModel,
+                        )
                         EdgeCleanupMode.CLASH -> ClashControlsPanel(
                             ui = ui,
                             paletteColors = paletteColors,
@@ -341,7 +359,7 @@ fun EdgeCleanupDialog(
                         onClick = { viewModel.applyEdgeCleanup() },
                         enabled = !ui.working && ui.changedPixels > 0,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (ui.mode == EdgeCleanupMode.DEJAG) PhotonCyan else PhotonMagenta,
+                            containerColor = activeAccent,
                             contentColor = StudioOnPrimary,
                         ),
                         modifier = Modifier
@@ -501,6 +519,142 @@ private fun DejagControlsPanel(
             accent = PhotonAmber,
             modifier = Modifier.weight(1f),
             onClick = { viewModel.updateDejagOptions { it.copy(preserveThinWidth = !it.preserveThinWidth) } },
+        )
+    }
+}
+
+@Composable
+private fun StraightenHVControlsPanel(
+    ui: com.example.studio.EdgeCleanupUiState,
+    paletteColors: List<com.example.engine.PhotonColor>,
+    viewModel: StudioViewModel,
+) {
+    val opts = ui.straightenOptions
+
+    Text(
+        text = tr("Endereza rayas y bordes casi horizontales o verticales (elimina escalones largos de 1–4 px) sin tocar diagonales ni curvas."),
+        style = MaterialTheme.typography.bodySmall,
+        color = StudioOnSurfaceMuted,
+    )
+
+    // Color a enderezar
+    OptionalColorSelectorSection(
+        title = tr("Color a enderezar (H/V)"),
+        noneLabel = tr("Todos"),
+        selectedIdx = opts.targetColorIdx,
+        canvasColors = ui.canvasColors,
+        paletteColors = paletteColors,
+        accent = PhotonEmerald,
+        onSelect = { idx -> viewModel.updateStraightenOptions { it.copy(targetColorIdx = idx) } },
+    )
+
+    // Color de fondo opcional
+    OptionalColorSelectorSection(
+        title = tr("Solo contra color de fondo (opcional)"),
+        noneLabel = tr("Cualquiera"),
+        selectedIdx = opts.bgColorIdx,
+        canvasColors = ui.canvasColors,
+        paletteColors = paletteColors,
+        accent = PhotonCyan,
+        onSelect = { idx -> viewModel.updateStraightenOptions { it.copy(bgColorIdx = idx) } },
+    )
+
+    // Tolerancia de desvío (1..4 px)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            text = "${tr("Tolerancia de desvío")}: ±${opts.tolerancePx} px",
+            style = MaterialTheme.typography.labelMedium,
+            color = PhotonEmerald,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (tol in 1..4) {
+                CompactFilterChip(
+                    label = "$tol px",
+                    selected = opts.tolerancePx == tol,
+                    accent = PhotonEmerald,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.updateStraightenOptions { it.copy(tolerancePx = tol) } },
+                )
+            }
+        }
+    }
+
+    // Largo mínimo de tramo recto + Dirección (Ambos / ↕ Vertical / ↔ Horizontal)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = tr("Largo mínimo"),
+                style = MaterialTheme.typography.labelMedium,
+                color = StudioOnSurfaceMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (ml in listOf(8, 12, 20)) {
+                    CompactFilterChip(
+                        label = "${ml}px",
+                        selected = opts.minLineLength == ml,
+                        accent = PhotonEmerald,
+                        modifier = Modifier.weight(1f),
+                        onClick = { viewModel.updateStraightenOptions { it.copy(minLineLength = ml) } },
+                    )
+                }
+            }
+        }
+        Column(modifier = Modifier.weight(1.35f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = tr("Dirección"),
+                style = MaterialTheme.typography.labelMedium,
+                color = StudioOnSurfaceMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                CompactFilterChip(
+                    label = tr("Ambos"),
+                    selected = opts.axis == DejagAxis.BOTH,
+                    accent = PhotonEmerald,
+                    modifier = Modifier.weight(1f),
+                    onClick = { viewModel.updateStraightenOptions { it.copy(axis = DejagAxis.BOTH) } },
+                )
+                CompactFilterChip(
+                    label = "↕",
+                    selected = opts.axis == DejagAxis.VERTICAL,
+                    accent = PhotonEmerald,
+                    modifier = Modifier.weight(0.65f),
+                    onClick = { viewModel.updateStraightenOptions { it.copy(axis = DejagAxis.VERTICAL) } },
+                )
+                CompactFilterChip(
+                    label = "↔",
+                    selected = opts.axis == DejagAxis.HORIZONTAL,
+                    accent = PhotonEmerald,
+                    modifier = Modifier.weight(0.65f),
+                    onClick = { viewModel.updateStraightenOptions { it.copy(axis = DejagAxis.HORIZONTAL) } },
+                )
+            }
+        }
+    }
+
+    // Toggles de precisión
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CompactFilterChip(
+            label = tr("Quitar dientes 1 px"),
+            selected = opts.remove1PxTeeth,
+            accent = PhotonCyan,
+            modifier = Modifier.weight(1f),
+            onClick = { viewModel.updateStraightenOptions { it.copy(remove1PxTeeth = !it.remove1PxTeeth) } },
+        )
+        CompactFilterChip(
+            label = tr("Proteger rayas finas"),
+            selected = opts.preserveThinWidth,
+            accent = PhotonAmber,
+            modifier = Modifier.weight(1f),
+            onClick = { viewModel.updateStraightenOptions { it.copy(preserveThinWidth = !it.preserveThinWidth) } },
         )
     }
 }

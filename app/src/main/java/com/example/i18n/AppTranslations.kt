@@ -298,6 +298,19 @@ object AppTranslations {
         "Más" to p("More", "Plus", "Mais", "Altro", "Daha fazla", "المزيد", "更多"),
         "Ocultar" to p("Hide", "Masquer", "Ocultar", "Nascondi", "Gizle", "إخفاء", "隐藏"),
         "Paleta" to p("Palette", "Palette", "Paleta", "Palette", "Palet", "لوحة الألوان", "调色板"),
+        "Rectas H/V" to p("Straight H/V", "Droites H/V", "Retas H/V", "Rette H/V", "Düz Y/D", "خطوط أفقية/عمودية", "水平/垂直拉直"),
+        "Endereza rayas y bordes casi horizontales o verticales (elimina escalones largos de 1–4 px) sin tocar diagonales ni curvas." to p(
+            "Straightens nearly horizontal or vertical stripes and edges (fixes long 1–4 px steps) without touching diagonals or curves.",
+            "Redresse les lignes presque horizontales ou verticales (corrige les décalages de 1 à 4 px) sans toucher aux diagonales ni aux courbes.",
+            "Endireita listras e bordas quase horizontais ou verticais (remove degraus longos de 1–4 px) sem tocar diagonais ou curvas.",
+            "Raddrizza righe e bordi quasi orizzontali o verticali (elimina scalini di 1–4 px) senza toccare diagonali o curve.",
+            "Çapraz ve eğrilere dokunmadan neredeyse yatay veya dikey çizgileri ve kenarları (1–4 px kaymaları) düzleştirir.",
+            "يقوّم الخطوط والحواف شبه الأفقية أو العمودية (يزيل الانحرافات الطويلة 1–4 بكسل) دون المساس بالخطوط المائلة أو المنحنيات.",
+            "拉直近似水平或垂直的条纹和边缘（消除 1–4 px 的长台阶偏移），不影响斜线与曲线。",
+        ),
+        "Color a enderezar (H/V)" to p("Color to straighten (H/V)", "Couleur à redresser (H/V)", "Cor a endireitar (H/V)", "Colore da raddrizzare (H/V)", "Düzeltilecek renk (Y/D)", "اللون المراد تقويمه", "要拉直的颜色（水平/垂直）"),
+        "Tolerancia de desvío" to p("Drift tolerance", "Tolérance d'écart", "Tolerância de desvio", "Tolleranza scarto", "Sapma toleransı", "سماحية الانحراف", "偏移容差"),
+        "Largo mínimo" to p("Min length", "Long. min.", "Comp. mín.", "Lung. min.", "Min. uzunluk", "أقل طول", "最小长度"),
     )
 
     private val colorNames: Map<String, Pack> = linkedMapOf(
