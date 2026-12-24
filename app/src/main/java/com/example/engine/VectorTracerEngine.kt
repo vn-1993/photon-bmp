@@ -133,8 +133,8 @@ data class VectorTraceResult(
  */
 object VectorTracerEngine {
 
-    /** Resolución máxima interna de trazado para respuesta rápida (<250ms) con curvas exactas. */
-    private const val MAX_TRACE_DIM = 720
+    /** Resolución máxima interna de trazado para respuesta rápida con curvas nítidas en logos/patterns. */
+    private const val MAX_TRACE_DIM = 960
 
     private const val DIR_E = 0
     private const val DIR_S = 1

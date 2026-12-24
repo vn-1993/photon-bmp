@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
@@ -75,6 +76,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupMode
 import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
@@ -376,6 +378,74 @@ fun BoxScope.FloatingToolDock(
                                 }
 
                                 HorizontalDivider(color = StudioBorderSubtle)
+
+                                // 1-tap Limpiar Dentado & Choques 8S shortcuts
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    val cleanShape = RoundedCornerShape(9.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("fab_clean_dejag")
+                                            .clip(cleanShape)
+                                            .background(PhotonCyan.copy(alpha = 0.14f))
+                                            .border(1.dp, PhotonCyan.copy(alpha = 0.75f), cleanShape)
+                                            .clickable {
+                                                viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG)
+                                                menuOpen = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoFixHigh,
+                                            contentDescription = null,
+                                            tint = PhotonCyan,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = tr("Dentado"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StudioOnSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("fab_clash_8s")
+                                            .clip(cleanShape)
+                                            .background(PhotonFuchsia.copy(alpha = 0.14f))
+                                            .border(1.dp, PhotonFuchsia.copy(alpha = 0.75f), cleanShape)
+                                            .clickable {
+                                                viewModel.openEdgeCleanupDialog(EdgeCleanupMode.CLASH)
+                                                menuOpen = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoFixHigh,
+                                            contentDescription = null,
+                                            tint = PhotonFuchsia,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = tr("Choques 8S"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StudioOnSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
 
                                 // 1-tap Vectorizar (CorelDRAW PowerTRACE) shortcut
                                 val vecShape = RoundedCornerShape(9.dp)

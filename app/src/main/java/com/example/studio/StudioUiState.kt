@@ -2,7 +2,11 @@ package com.example.studio
 
 import androidx.compose.ui.graphics.ImageBitmap
 import com.example.engine.AreaSelectionRect
+import com.example.engine.ClashCloseOptions
+import com.example.engine.CleanupViewMode
+import com.example.engine.DejagOptions
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupMode
 import com.example.engine.ImageOverlayObj
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
@@ -94,6 +98,26 @@ data class ContourUiState(
     val thickness: Int = 1,
     val previewBitmap: ImageBitmap? = null,
     val totalChanged: Int = 0,
+    val working: Boolean = false,
+)
+
+/**
+ * Estado del estudio nativo 1:1 «Limpiar Dentado + Auto-Cierre Choques 8S»:
+ * opera a resolución nativa del BMP con ZERO anti-aliasing, vista previa con
+ * «Zoom al cambio» (Después / Cambios en magenta / Antes) y respeto total a colores protegidos.
+ */
+data class EdgeCleanupUiState(
+    val mode: EdgeCleanupMode = EdgeCleanupMode.DEJAG,
+    val canvasColors: List<Int> = emptyList(),
+    val dejagOptions: DejagOptions = DejagOptions(),
+    val clashOptions: ClashCloseOptions = ClashCloseOptions(),
+    val viewMode: CleanupViewMode = CleanupViewMode.AFTER,
+    val zoomToFocus: Boolean = true,
+    val focusIndex: Int = 0,
+    val focusPoints: List<Pair<Int, Int>> = emptyList(),
+    val previewBitmap: ImageBitmap? = null,
+    val changedPixels: Int = 0,
+    val regionsAffected: Int = 0,
     val working: Boolean = false,
 )
 
@@ -220,6 +244,8 @@ data class StudioUiState(
 
     // Contorno de un color (v6)
     val contourUi: ContourUiState? = null,
+    // Limpieza nativa 1:1 (Limpiar Dentado + Cierre Choques 8S)
+    val edgeCleanupUi: EdgeCleanupUiState? = null,
     // Vectorización estilo CorelDRAW PowerTRACE
     val vectorizeUi: VectorizeUiState? = null,
     val showVectorizeSourcePicker: Boolean = false,

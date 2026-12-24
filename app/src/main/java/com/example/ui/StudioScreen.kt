@@ -44,6 +44,7 @@ import com.example.ui.panels.BottomToolCategory
 import com.example.ui.panels.BusyOverlay
 import com.example.ui.panels.ColorProtectionOptionsDialog
 import com.example.ui.panels.ContourDialog
+import com.example.ui.panels.EdgeCleanupDialog
 import com.example.ui.panels.FillConfirmOverlay
 import com.example.ui.panels.FixedRightColorRail
 import com.example.ui.panels.FloatingToolDock
@@ -220,6 +221,7 @@ fun StudioScreen(
         state.showResizeSelectedDialog ||
         state.colorOptionsTargetIdx != null ||
         state.contourUi != null ||
+        state.edgeCleanupUi != null ||
         state.vectorizeUi != null ||
         state.showVectorizeSourcePicker ||
         state.updateUi != null ||
@@ -246,6 +248,7 @@ fun StudioScreen(
             state.showResizeSelectedDialog -> viewModel.setShowResizeSelectedDialog(false)
             state.colorOptionsTargetIdx != null -> viewModel.dismissColorOptions()
             state.contourUi != null -> viewModel.dismissContourDialog()
+            state.edgeCleanupUi != null -> viewModel.dismissEdgeCleanupDialog()
             state.vectorizeUi != null -> viewModel.dismissVectorizeDialog()
             state.showVectorizeSourcePicker -> viewModel.setShowVectorizeSourcePicker(false)
             state.updateUi != null -> viewModel.dismissUpdateDialog()
@@ -408,6 +411,7 @@ fun StudioScreen(
         )
         ColorProtectionOptionsDialog(state = state, viewModel = viewModel)
         ContourDialog(state = state, viewModel = viewModel)
+        EdgeCleanupDialog(state = state, viewModel = viewModel)
         VectorizeSourcePickerDialog(
             visible = state.showVectorizeSourcePicker,
             onDismiss = { viewModel.setShowVectorizeSourcePicker(false) },

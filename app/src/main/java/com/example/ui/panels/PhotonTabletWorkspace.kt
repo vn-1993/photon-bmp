@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupMode
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
 import com.example.engine.PhotonColor
@@ -328,6 +329,18 @@ private fun PhotonTabletTopBars(
                 selected = false,
                 testTag = "btn_convert_dis",
                 onClick = onConvertClick,
+            )
+            CadSmallToggleChip(
+                label = tr("Limpiar Dentado"),
+                selected = state.edgeCleanupUi?.mode == EdgeCleanupMode.DEJAG,
+                testTag = "btn_tablet_dejag",
+                onClick = { viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG) },
+            )
+            CadSmallToggleChip(
+                label = tr("Choques 8S"),
+                selected = state.edgeCleanupUi?.mode == EdgeCleanupMode.CLASH,
+                testTag = "btn_tablet_clash_8s",
+                onClick = { viewModel.openEdgeCleanupDialog(EdgeCleanupMode.CLASH) },
             )
             CadSmallToggleChip(
                 label = tr("Vectorizar"),

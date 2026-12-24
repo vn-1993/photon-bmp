@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupMode
 import com.example.engine.MirrorMode
 import com.example.engine.PhotonPalette
 import com.example.engine.RectExtendMode
@@ -669,6 +671,20 @@ private fun FillSubTools(
             selected = state.tool == DrawTool.FILL_COLOR,
             testTag = "tool_fill_color",
             onClick = { viewModel.setTool(DrawTool.FILL_COLOR) },
+        )
+        SubToolActionPill(
+            label = tr("Limpiar Dentado"),
+            icon = Icons.Filled.AutoFixHigh,
+            accent = PhotonCyan,
+            testTag = "btn_subtray_dejag",
+            onClick = { viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG) },
+        )
+        SubToolActionPill(
+            label = tr("Choques 8S"),
+            icon = Icons.Filled.AutoFixHigh,
+            accent = PhotonMagenta,
+            testTag = "btn_subtray_clash_8s",
+            onClick = { viewModel.openEdgeCleanupDialog(EdgeCleanupMode.CLASH) },
         )
         SubToolActionPill(
             label = stringResource(R.string.action_protect_all_active),

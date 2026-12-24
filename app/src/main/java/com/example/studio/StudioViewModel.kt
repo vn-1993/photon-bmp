@@ -21,12 +21,18 @@ import com.example.engine.AreaSelectionEngine
 import com.example.engine.AreaSelectionRect
 import com.example.engine.BmpCodec
 import com.example.engine.BoxVectorObject
+import com.example.engine.ClashCloseOptions
+import com.example.engine.CleanupResult
+import com.example.engine.CleanupViewMode
 import com.example.engine.ConversionProfile
 import com.example.engine.ConversionRepository
 import com.example.engine.ContourEngine
 import com.example.engine.CurveObj
 import com.example.engine.DefaultPatterns
+import com.example.engine.DejagOptions
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupEngine
+import com.example.engine.EdgeCleanupMode
 import com.example.engine.EllipseObj
 import com.example.engine.FreehandObj
 import com.example.engine.HardRasterizer
@@ -114,6 +120,11 @@ class StudioViewModel : ViewModel() {
     private var contourBase: ByteArray? = null
     private var contourBaseTransparent: BooleanArray? = null
     private var contourGeneration: Int = 0
+    // Limpieza nativa 1:1 (Limpiar Dentado + Auto-Cierre Choques 8S)
+    private var cleanupBase: ByteArray? = null
+    private var cleanupBaseTransparent: BooleanArray? = null
+    private var cleanupLastResult: CleanupResult? = null
+    private var cleanupGeneration: Int = 0
     // Vectorización estilo CorelDRAW PowerTRACE
     private var vectorizeOriginalBitmap: Bitmap? = null
     private var vectorizeGeneration: Int = 0
@@ -863,6 +874,329 @@ class StudioViewModel : ViewModel() {
                 "Contorno aplicado: ${result.first.totalChanged} píxeles de ${PhotonPalette.colorForIndex(cu.contourIdx).name} (idx ${cu.contourIdx}) alrededor de ${PhotonPalette.colorForIndex(cu.targetIdx).name} (idx ${cu.targetIdx})",
                 3600,
             )
+        }
+    }
+
+    // =========================================================================
+    // LIMPIEZA NATIVA 1:1 (LIMPIAR DENTADO + AUTO-CIERRE CHOQUES 8 SISTEMAS)
+    // =========================================================================
+
+    fun openEdgeCleanupDialog(initialMode: EdgeCleanupMode = EdgeCleanupMode.DEJAG) {
+        val st = _uiState.value
+        if (baseIdx.isEmpty() || st.canvasWidth <= 0 || st.canvasHeight <= 0) {
+            showToast("No hay BMP cargado")
+            return
+        }
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val composite = buildCompositeIndexBuffer(st)
+        val transSnap = baseTransparent?.copyOf()
+        cleanupBase = composite
+        cleanupBaseTransparent = transSnap
+        cleanupLastResult = null
+        val gen = ++cleanupGeneration
+        val prot = st.protectedColors
+
+        _uiState.update {
+            it.copy(
+                colorOptionsTargetIdx = null,
+                edgeCleanupUi = EdgeCleanupUiState(
+                    mode = initialMode,
+                    dejagOptions = DejagOptions(protectedColors = prot),
+                    clashOptions = ClashCloseOptions(protectedColors = prot),
+                    viewMode = CleanupViewMode.AFTER,
+                    zoomToFocus = true,
+                    working = true,
+                ),
+            )
+        }
+
+        viewModelScope.launch {
+            val detected = withContext(Dispatchers.Default) {
+                EdgeCleanupEngine.detectCanvasColors(composite, transSnap, limit = 20)
+            }
+            if (gen != cleanupGeneration) return@launch
+            val colorIds = detected.map { it.first }
+            val presentSet = colorIds.toSet()
+
+            // Defaults inteligentes para Choque 8S: si existen #9, #50 y #1 los selecciona de inmediato
+            // (configuración exacta de Santoni 8S). Si no, sugiere colores presentes en el lienzo.
+            val defaultClashReplace = if (1 in presentSet) 1 else (colorIds.firstOrNull() ?: 1)
+            val defaultClashTarget = when {
+                9 in presentSet -> 9
+                else -> colorIds.firstOrNull { it != defaultClashReplace } ?: 9
+            }
+            val defaultClashBorder = when {
+                50 in presentSet -> 50
+                else -> colorIds.firstOrNull { it != defaultClashReplace && it != defaultClashTarget } ?: 50
+            }
+
+            _uiState.update { s ->
+                val cur = s.edgeCleanupUi ?: return@update s
+                s.copy(
+                    edgeCleanupUi = cur.copy(
+                        canvasColors = colorIds,
+                        dejagOptions = cur.dejagOptions.copy(protectedColors = prot),
+                        clashOptions = cur.clashOptions.copy(
+                            targetIdx = defaultClashTarget,
+                            borderIdx = defaultClashBorder,
+                            replaceIdx = defaultClashReplace,
+                            protectedColors = prot,
+                        ),
+                    )
+                )
+            }
+            recomputeEdgeCleanupPreview()
+        }
+    }
+
+    fun dismissEdgeCleanupDialog() {
+        cleanupGeneration++
+        cleanupBase = null
+        cleanupBaseTransparent = null
+        cleanupLastResult = null
+        _uiState.update { it.copy(edgeCleanupUi = null) }
+    }
+
+    fun setEdgeCleanupMode(mode: EdgeCleanupMode) {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        if (cur.mode == mode) return
+        _uiState.update {
+            it.copy(
+                edgeCleanupUi = cur.copy(
+                    mode = mode,
+                    focusIndex = 0,
+                    working = true,
+                )
+            )
+        }
+        recomputeEdgeCleanupPreview()
+    }
+
+    fun updateDejagOptions(transform: (DejagOptions) -> DejagOptions) {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        val nextOpts = transform(cur.dejagOptions).copy(protectedColors = _uiState.value.protectedColors)
+        if (nextOpts == cur.dejagOptions) return
+        _uiState.update {
+            it.copy(edgeCleanupUi = cur.copy(dejagOptions = nextOpts, focusIndex = 0, working = true))
+        }
+        recomputeEdgeCleanupPreview()
+    }
+
+    fun updateClashOptions(transform: (ClashCloseOptions) -> ClashCloseOptions) {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        val nextOpts = transform(cur.clashOptions).copy(protectedColors = _uiState.value.protectedColors)
+        if (nextOpts == cur.clashOptions) return
+        _uiState.update {
+            it.copy(edgeCleanupUi = cur.copy(clashOptions = nextOpts, focusIndex = 0, working = true))
+        }
+        recomputeEdgeCleanupPreview()
+    }
+
+    fun setEdgeCleanupViewMode(viewMode: CleanupViewMode) {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        if (cur.viewMode == viewMode) return
+        _uiState.update { it.copy(edgeCleanupUi = cur.copy(viewMode = viewMode)) }
+        rerenderEdgeCleanupPreviewOnly()
+    }
+
+    fun toggleEdgeCleanupZoomToFocus() {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        _uiState.update { it.copy(edgeCleanupUi = cur.copy(zoomToFocus = !cur.zoomToFocus)) }
+        rerenderEdgeCleanupPreviewOnly()
+    }
+
+    fun nextEdgeCleanupFocus() {
+        val cur = _uiState.value.edgeCleanupUi ?: return
+        if (cur.focusPoints.size <= 1) return
+        val nextIdx = (cur.focusIndex + 1) % cur.focusPoints.size
+        _uiState.update { it.copy(edgeCleanupUi = cur.copy(focusIndex = nextIdx, zoomToFocus = true)) }
+        rerenderEdgeCleanupPreviewOnly()
+    }
+
+    private fun rerenderEdgeCleanupPreviewOnly() {
+        val st = _uiState.value
+        val ui = st.edgeCleanupUi ?: return
+        val base = cleanupBase ?: return
+        val lastRes = cleanupLastResult ?: run {
+            recomputeEdgeCleanupPreview()
+            return
+        }
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val palSnap = palette.copyOf()
+        val transSnap = cleanupBaseTransparent
+        val gen = ++cleanupGeneration
+        val focusPt = ui.focusPoints.getOrNull(ui.focusIndex) ?: ui.focusPoints.firstOrNull()
+
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.Default) {
+                EdgeCleanupEngine.renderCleanupPreview(
+                    beforeIdx = base,
+                    afterIdx = lastRes.indices,
+                    diffMask = lastRes.diffMask,
+                    width = w,
+                    height = h,
+                    palette = palSnap,
+                    transparentMask = transSnap,
+                    viewMode = ui.viewMode,
+                    zoomToFocus = ui.zoomToFocus,
+                    focusPoint = focusPt,
+                )
+            }
+            if (gen != cleanupGeneration) {
+                bmp.recycle()
+                return@launch
+            }
+            _uiState.update { s ->
+                val cur = s.edgeCleanupUi ?: return@update s
+                s.copy(edgeCleanupUi = cur.copy(previewBitmap = bmp.asImageBitmap(), working = false))
+            }
+        }
+    }
+
+    private fun recomputeEdgeCleanupPreview() {
+        val st = _uiState.value
+        val ui = st.edgeCleanupUi ?: return
+        val base = cleanupBase ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val palSnap = palette.copyOf()
+        val transSnap = cleanupBaseTransparent
+        val gen = ++cleanupGeneration
+        val modeSnap = ui.mode
+        val dejagSnap = ui.dejagOptions
+        val clashSnap = ui.clashOptions
+        val viewModeSnap = ui.viewMode
+        val zoomSnap = ui.zoomToFocus
+
+        _uiState.update { s ->
+            val cur = s.edgeCleanupUi ?: return@update s
+            s.copy(edgeCleanupUi = cur.copy(working = true))
+        }
+
+        viewModelScope.launch {
+            val pair = withContext(Dispatchers.Default) {
+                val res = when (modeSnap) {
+                    EdgeCleanupMode.DEJAG -> EdgeCleanupEngine.cleanJaggedEdges(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = dejagSnap,
+                        transparentMask = transSnap,
+                    )
+                    EdgeCleanupMode.CLASH -> EdgeCleanupEngine.closeColorClashes(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = clashSnap,
+                        transparentMask = transSnap,
+                    )
+                }
+                val focusPt = res.focusPoints.firstOrNull()
+                val bmp = EdgeCleanupEngine.renderCleanupPreview(
+                    beforeIdx = base,
+                    afterIdx = res.indices,
+                    diffMask = res.diffMask,
+                    width = w,
+                    height = h,
+                    palette = palSnap,
+                    transparentMask = transSnap,
+                    viewMode = viewModeSnap,
+                    zoomToFocus = zoomSnap,
+                    focusPoint = focusPt,
+                )
+                res to bmp
+            }
+            if (gen != cleanupGeneration) {
+                pair.second.recycle()
+                return@launch
+            }
+            cleanupLastResult = pair.first
+            _uiState.update { s ->
+                val cur = s.edgeCleanupUi ?: return@update s
+                s.copy(
+                    edgeCleanupUi = cur.copy(
+                        previewBitmap = pair.second.asImageBitmap(),
+                        changedPixels = pair.first.changedPixels,
+                        regionsAffected = pair.first.regionsAffected,
+                        focusPoints = pair.first.focusPoints,
+                        focusIndex = 0,
+                        working = false,
+                    )
+                )
+            }
+        }
+    }
+
+    /** Aplica la limpieza (Dentado o Choques 8S) al lienzo base BMP con soporte completo de Deshacer. */
+    fun applyEdgeCleanup() {
+        val st = _uiState.value
+        val ui = st.edgeCleanupUi ?: return
+        val base = cleanupBase ?: return
+        if (ui.working) return
+        val cached = cleanupLastResult
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val palSnap = palette.copyOf()
+        val transSnap = cleanupBaseTransparent
+        val protColors = st.protectedColors
+        val modeSnap = ui.mode
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val res = cached ?: when (modeSnap) {
+                    EdgeCleanupMode.DEJAG -> EdgeCleanupEngine.cleanJaggedEdges(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = ui.dejagOptions,
+                        transparentMask = transSnap,
+                    )
+                    EdgeCleanupMode.CLASH -> EdgeCleanupEngine.closeColorClashes(
+                        src = base,
+                        width = w,
+                        height = h,
+                        options = ui.clashOptions,
+                        transparentMask = transSnap,
+                    )
+                }
+                val bmp = BmpCodec.indicesToBitmap(res.indices, w, h, palSnap, transSnap)
+                res to bmp
+            }
+            baseIdx = result.first.indices
+            baseTransparent = transSnap
+            val oldBmp = backingBitmap
+            backingBitmap = result.second
+            cleanupGeneration++
+            cleanupBase = null
+            cleanupBaseTransparent = null
+            cleanupLastResult = null
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.second.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = transSnap != null,
+                    edgeCleanupUi = null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            val historyLabel = if (modeSnap == EdgeCleanupMode.DEJAG) "Limpiar dentado" else "Cierre choques 8S"
+            pushHistory(historyLabel, includeBase = true)
+            val toastMsg = if (modeSnap == EdgeCleanupMode.DEJAG) {
+                "Dentado limpiado: ${result.first.changedPixels} px corregidos"
+            } else {
+                "Choques cerrados: ${result.first.regionsAffected} bloques (${result.first.changedPixels} px)"
+            }
+            showToast(toastMsg, 3600)
         }
     }
 
@@ -1801,12 +2135,24 @@ class StudioViewModel : ViewModel() {
     }
 
     private fun buildOriginalBitmapForDraft(draft: PreparedOverlayImport, pal: ByteArray): Bitmap {
+        val maxDim = 1024
         val raw = draft.rawPixelsArgb
-        return if (raw != null && raw.size == draft.rawWidth * draft.rawHeight) {
+        val full = if (raw != null && raw.size == draft.rawWidth * draft.rawHeight) {
             Bitmap.createBitmap(raw, draft.rawWidth, draft.rawHeight, Bitmap.Config.ARGB_8888)
         } else {
             draft.buildPreviewBitmap(pal)
         }
+        val longest = max(full.width, full.height)
+        if (longest <= maxDim) return full
+        val scale = maxDim.toFloat() / longest.toFloat()
+        val scaled = Bitmap.createScaledBitmap(
+            full,
+            max(2, (full.width * scale).roundToInt()),
+            max(2, (full.height * scale).roundToInt()),
+            false,
+        )
+        full.recycle()
+        return scaled
     }
 
     /**
@@ -1944,13 +2290,7 @@ class StudioViewModel : ViewModel() {
                     prepared.rawHeight,
                     prepared.slots.size,
                 )
-                val bmp = ImageImportProcessor.buildOverlayBitmap(
-                    width = w,
-                    height = h,
-                    colorIndices = compSnap,
-                    transparentMask = transSnap ?: ByteArray(w * h),
-                    palette = palSnap,
-                )
+                val bmp = buildOriginalBitmapForDraft(prepared, palSnap)
                 Triple(prepared, bg, bmp)
             }
             vectorizeOriginalBitmap?.recycle()
@@ -2339,12 +2679,27 @@ class StudioViewModel : ViewModel() {
         val palSnap = PhotonPalette.buildMasterPalette(null)
 
         viewModelScope.launch {
-            val (traceRes, preview) = withContext(Dispatchers.Default) {
-                val res = VectorTracerEngine.trace(draftSnap, paramsSnap, useTargetSize = false)
-                val orig = vectorizeOriginalBitmap ?: buildOriginalBitmapForDraft(draftSnap, palSnap)
-                val bmp = VectorTracerEngine.renderPreviewBitmap(res, orig, palSnap, modeSnap)
-                res to bmp
+            val pair = withContext(Dispatchers.Default) {
+                try {
+                    val res = VectorTracerEngine.trace(draftSnap, paramsSnap, useTargetSize = false)
+                    val orig = vectorizeOriginalBitmap ?: buildOriginalBitmapForDraft(draftSnap, palSnap)
+                    val bmp = VectorTracerEngine.renderPreviewBitmap(res, orig, palSnap, modeSnap)
+                    res to bmp
+                } catch (_: Throwable) {
+                    null
+                }
             }
+            if (pair == null) {
+                if (gen == vectorizeGeneration) {
+                    _uiState.update { s ->
+                        val cur = s.vectorizeUi ?: return@update s
+                        s.copy(vectorizeUi = cur.copy(working = false))
+                    }
+                    showToast("No se pudo trazar la imagen; prueba con menos colores o una imagen más pequeña")
+                }
+                return@launch
+            }
+            val (traceRes, preview) = pair
             if (gen != vectorizeGeneration) {
                 preview.recycle()
                 return@launch
