@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.example.ai.configureAppCheck
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
 import com.example.studio.StudioViewModel
 import com.example.ui.StudioScreen
 import com.example.ui.theme.PhotonStudioTheme
@@ -19,6 +22,12 @@ class MainActivity : ComponentActivity() {
     // Misma instancia que usa StudioScreen (ViewModel con alcance de la Activity):
     // permite abrir el BMP del intent externo directo en el estudio.
     private val studioViewModel: StudioViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: Context) {
+        val saved = LanguagePreferences.load(newBase)
+        val effective = AppLanguage.resolveEffective(saved)
+        super.attachBaseContext(LanguagePreferences.createLocalizedContext(newBase, effective))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

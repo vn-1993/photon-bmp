@@ -28,6 +28,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -273,8 +274,11 @@ fun StudioScreen(
     }
     val layoutDir = if (state.effectiveLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
+    // NUNCA reemplazar LocalContext con createConfigurationContext(): Dialog/AlertDialog/Popup
+    // necesitan el Context de la Activity (con su Window token) o lanzan BadTokenException.
+    // LocalResources actualiza stringResource(R.string.*) en vivo manteniendo la Activity intacta.
     CompositionLocalProvider(
-        LocalContext provides localizedContext,
+        LocalResources provides localizedContext.resources,
         LocalConfiguration provides localizedContext.resources.configuration,
         LocalAppLanguage provides state.effectiveLanguage,
         LocalLocalizedContext provides localizedContext,

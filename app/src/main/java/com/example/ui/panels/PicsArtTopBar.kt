@@ -87,7 +87,7 @@ fun BoxScope.PicsArtTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -100,7 +100,7 @@ fun BoxScope.PicsArtTopBar(
                         painter = painterResource(id = R.drawable.ic_photon_logo),
                         contentDescription = stringResource(R.string.app_name),
                         modifier = Modifier
-                            .padding(start = 2.dp, end = 2.dp)
+                            .padding(start = 2.dp, end = 1.dp)
                             .size(22.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .border(1.dp, StudioBorder, RoundedCornerShape(4.dp)),
@@ -108,24 +108,28 @@ fun BoxScope.PicsArtTopBar(
                     IconButton(
                         onClick = { viewModel.undo() },
                         enabled = state.canUndo,
-                        modifier = Modifier.testTag("btn_undo"),
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("btn_undo"),
                     ) {
                         PhotonActionIcon(
                             kind = PhotonActionIconKind.UNDO,
                             contentDescription = stringResource(R.string.action_undo),
-                            size = 20.dp,
+                            size = 19.dp,
                             enabled = state.canUndo,
                         )
                     }
                     IconButton(
                         onClick = { viewModel.redo() },
                         enabled = state.canRedo,
-                        modifier = Modifier.testTag("btn_redo"),
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("btn_redo"),
                     ) {
                         PhotonActionIcon(
                             kind = PhotonActionIconKind.REDO,
                             contentDescription = stringResource(R.string.action_redo),
-                            size = 20.dp,
+                            size = 19.dp,
                             enabled = state.canRedo,
                         )
                     }
@@ -133,7 +137,7 @@ fun BoxScope.PicsArtTopBar(
                     // Zoom / Fit-to-screen chip
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
                             .testTag("btn_zoom_fit")
                             .clip(RoundedCornerShape(4.dp))
                             .clickable { viewModel.fitToScreen() },
@@ -148,13 +152,13 @@ fun BoxScope.PicsArtTopBar(
                                 text = "${(state.zoom * 100f).roundToInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = PhotonCyan,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                             )
                         }
                     }
                 }
 
-                // Right: Language, Gallery, Folder Open, Import Overlay, 💾 Save hub
+                // Right: Language, Gallery, Folder Open, Import Overlay, 💾 Save hub (todos caben en 360dp+)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -162,7 +166,7 @@ fun BoxScope.PicsArtTopBar(
                     // 🌐 Selector instantáneo de idioma (8 idiomas textiles)
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
                             .testTag("btn_language")
                             .clip(RoundedCornerShape(5.dp))
                             .clickable { viewModel.setShowLanguageDialog(true) },
@@ -175,16 +179,16 @@ fun BoxScope.PicsArtTopBar(
                         ) {
                             Text(
                                 text = state.effectiveLanguage.flag,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = StudioOnSurface,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
                             )
                         }
                     }
                     // 🖼️ Galería v5: carpeta base + fotos del equipo, recientes primero
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
                             .testTag("btn_gallery")
                             .clip(RoundedCornerShape(5.dp))
                             .clickable(onClick = onGalleryClick),
@@ -197,30 +201,34 @@ fun BoxScope.PicsArtTopBar(
                         ) {
                             Text(
                                 text = "🖼️",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = StudioOnSurface,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                             )
                         }
                     }
                     IconButton(
                         onClick = onOpenBmpClick,
-                        modifier = Modifier.testTag("btn_open_bmp"),
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("btn_open_bmp"),
                     ) {
                         PhotonActionIcon(
                             kind = PhotonActionIconKind.OPEN_BMP,
                             contentDescription = stringResource(R.string.action_open_bmp),
-                            size = 21.dp,
+                            size = 20.dp,
                         )
                     }
                     IconButton(
                         onClick = onImportOverlayClick,
-                        modifier = Modifier.testTag("btn_import_overlay"),
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("btn_import_overlay"),
                     ) {
                         PhotonActionIcon(
                             kind = PhotonActionIconKind.IMPORT_OVERLAY,
                             contentDescription = "Importar encima",
-                            size = 21.dp,
+                            size = 20.dp,
                         )
                     }
 
@@ -228,7 +236,7 @@ fun BoxScope.PicsArtTopBar(
                     // guardar el diseño actual en SDI o guardar el BMP clásico
                     Box(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
                             .testTag("btn_convert_dis")
                             .clip(RoundedCornerShape(5.dp))
                             .clickable(onClick = onConvertClick),
@@ -241,9 +249,9 @@ fun BoxScope.PicsArtTopBar(
                         ) {
                             Text(
                                 text = "💾",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = StudioOnSurface,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                             )
                         }
                     }
