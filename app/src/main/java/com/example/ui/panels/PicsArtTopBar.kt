@@ -154,11 +154,33 @@ fun BoxScope.PicsArtTopBar(
                     }
                 }
 
-                // Right: Gallery, Folder Open, Import Overlay, 💾 Save hub
+                // Right: Language, Gallery, Folder Open, Import Overlay, 💾 Save hub
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    // 🌐 Selector instantáneo de idioma (8 idiomas textiles)
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_language")
+                            .clip(RoundedCornerShape(5.dp))
+                            .clickable { viewModel.setShowLanguageDialog(true) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = StudioBackground,
+                            border = BorderStroke(1.dp, StudioBorder),
+                        ) {
+                            Text(
+                                text = state.effectiveLanguage.flag,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StudioOnSurface,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                     // 🖼️ Galería v5: carpeta base + fotos del equipo, recientes primero
                     Box(
                         modifier = Modifier

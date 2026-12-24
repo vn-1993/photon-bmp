@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">Arquivo · Zoom · BMP</string>
+    <string name="tab_left_label">FERRAM.</string>
+    <string name="tab_right_label">COR</string>
+
+    <string name="action_open_bmp">Abrir BMP</string>
+    <string name="action_new_canvas">Novo</string>
+    <string name="action_undo">Desfazer</string>
+    <string name="action_redo">Refazer</string>
+    <string name="action_guides">Guias</string>
+    <string name="action_loupe">Lupa</string>
+    <string name="action_zoom_in">Ampliar</string>
+    <string name="action_zoom_out">Reduzir</string>
+    <string name="action_zoom_fit">Ajustar</string>
+    <string name="action_save_bmp">Salvar BMP</string>
+    <string name="action_close_panel">Ocultar painel</string>
+
+    <string name="mirror_none">Espelho: Off</string>
+    <string name="mirror_face">Face 360|360</string>
+    <string name="mirror_cylinder">Cilindro 720|720</string>
+
+    <string name="section_tools">Ferramentas</string>
+    <string name="tool_select">Selecionar</string>
+    <string name="tool_pan">Mover Vista</string>
+    <string name="tool_line">Linha</string>
+    <string name="tool_curve">Curva Bézier</string>
+    <string name="tool_rect">Retângulo</string>
+    <string name="tool_ellipse">Elipse</string>
+    <string name="tool_triangle">Triângulo</string>
+    <string name="tool_freehand">Traço Livre</string>
+    <string name="tool_stripes">Listras Vert.</string>
+    <string name="tool_eyedropper">Conta-gotas</string>
+    <string name="tool_fill">Preenchimento Base</string>
+
+    <string name="label_stroke_width">Espessura (agulhas/px)</string>
+    <string name="label_solid_fill">Preenchimento sólido</string>
+    <string name="label_snap_angle">Alinhar 45°/90°</string>
+    <string name="label_stripes_section">Listras verticais (agulhas)</string>
+    <string name="label_stripe_width">Listra (px)</string>
+    <string name="label_stripe_gap">Espaço (px)</string>
+    <string name="label_loupe_zoom">Zoom Lupa:</string>
+
+    <string name="label_objects_header">Objetos (%1$d)</string>
+    <string name="action_unlock_all">Desbloquear todos</string>
+    <string name="action_clear_objects">Limpar</string>
+    <string name="empty_objects_hint">Desenhe linhas ou formas sobre o BMP</string>
+    <string name="cd_lock_object">Bloquear objeto</string>
+    <string name="cd_unlock_object">Desbloquear objeto</string>
+    <string name="cd_hide_object">Ocultar objeto</string>
+    <string name="cd_show_object">Mostrar objeto</string>
+    <string name="cd_delete_object">Excluir objeto</string>
+
+    <string name="section_palette">Paleta Photon</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">Com um objeto selecionado, tocar numa cor altera na hora. O .BMP mantém índices exatos Photon sem antialiasing.</string>
+
+    <string name="action_lock">Bloquear</string>
+    <string name="action_duplicate">Duplicar</string>
+    <string name="action_copy">Copiar</string>
+    <string name="action_rotate_90">Girar 90°</string>
+    <string name="action_flip_horizontal">Espelho H</string>
+    <string name="action_flip_vertical">Espelho V</string>
+    <string name="action_mirror_obj">Cópia Espelho</string>
+    <string name="action_dimensions">Medidas</string>
+    <string name="action_front_short">Frente</string>
+    <string name="action_back_short">Trás</string>
+    <string name="action_bring_front">Trazer para frente</string>
+    <string name="action_send_back">Enviar para trás</string>
+    <string name="action_delete">Excluir</string>
+    <string name="action_extend_full_height">Altura total</string>
+    <string name="action_extend_full_width">Largura total</string>
+    <string name="action_extend_both">Ambos</string>
+    <string name="pattern_tool_brush">Pincel</string>
+    <string name="pattern_tool_rect">Caixa</string>
+
+    <string name="action_protect_all_active">Proteger todas as cores ativas</string>
+    <string name="label_protected_colors_header">Cores protegidas (%1$d)</string>
+    <string name="action_align_overlay">Alinhar</string>
+    <string name="action_align_origin">Agulha 1 (0,0)</string>
+    <string name="action_apply_to_bmp">Aplicar ao BMP</string>
+    <string name="action_keep_as_layer">Manter camada</string>
+    <string name="label_overlay_opacity">Opacidade</string>
+
+    <string name="dialog_new_title">Nova tela Santoni</string>
+    <string name="label_width_needles">Largura (agulhas)</string>
+    <string name="label_height_courses">Altura (carreiras)</string>
+    <string name="action_create_canvas">Criar tela limpa</string>
+    <string name="action_cancel">Cancelar</string>
+
+    <string name="toast_ready">Pronto · Abra ou salve seu BMP na barra superior</string>
+    <string name="toast_fill_applied">Preenchimento aplicado na camada base</string>
+    <string name="toast_locked_hint">Objeto bloqueado — toque no cadeado para desbloquear</string>
+    <string name="toast_object_locked">Objeto bloqueado</string>
+    <string name="toast_mirror_created">Cópia espelhada criada</string>
+    <string name="toast_generating_bmp">Gerando BMP 8-bit indexado Photon…</string>
+    <string name="loupe_outside">fora</string>
+</resources>

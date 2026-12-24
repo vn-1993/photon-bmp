@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">文件 · 缩放 · BMP</string>
+    <string name="tab_left_label">工具</string>
+    <string name="tab_right_label">颜色</string>
+
+    <string name="action_open_bmp">打开 BMP</string>
+    <string name="action_new_canvas">新建</string>
+    <string name="action_undo">撤销</string>
+    <string name="action_redo">重做</string>
+    <string name="action_guides">辅助线</string>
+    <string name="action_loupe">放大镜</string>
+    <string name="action_zoom_in">放大</string>
+    <string name="action_zoom_out">缩小</string>
+    <string name="action_zoom_fit">适应</string>
+    <string name="action_save_bmp">保存 BMP</string>
+    <string name="action_close_panel">隐藏面板</string>
+
+    <string name="mirror_none">镜像：关</string>
+    <string name="mirror_face">单面 360|360</string>
+    <string name="mirror_cylinder">整筒 720|720</string>
+
+    <string name="section_tools">工具</string>
+    <string name="tool_select">选择</string>
+    <string name="tool_pan">平移视图</string>
+    <string name="tool_line">直线</string>
+    <string name="tool_curve">贝塞尔曲线</string>
+    <string name="tool_rect">矩形</string>
+    <string name="tool_ellipse">椭圆</string>
+    <string name="tool_triangle">三角形</string>
+    <string name="tool_freehand">自由画笔</string>
+    <string name="tool_stripes">竖条纹</string>
+    <string name="tool_eyedropper">取色器</string>
+    <string name="tool_fill">区域填充</string>
+
+    <string name="label_stroke_width">线宽（针/像素）</string>
+    <string name="label_solid_fill">实心填充</string>
+    <string name="label_snap_angle">45°/90° 对齐</string>
+    <string name="label_stripes_section">竖条纹（针数）</string>
+    <string name="label_stripe_width">条纹宽（像素）</string>
+    <string name="label_stripe_gap">间距（像素）</string>
+    <string name="label_loupe_zoom">放大镜倍率：</string>
+
+    <string name="label_objects_header">对象 (%1$d)</string>
+    <string name="action_unlock_all">全部解锁</string>
+    <string name="action_clear_objects">清空</string>
+    <string name="empty_objects_hint">在 BMP 上绘制线条或图形</string>
+    <string name="cd_lock_object">锁定对象</string>
+    <string name="cd_unlock_object">解锁对象</string>
+    <string name="cd_hide_object">隐藏对象</string>
+    <string name="cd_show_object">显示对象</string>
+    <string name="cd_delete_object">删除对象</string>
+
+    <string name="section_palette">Photon 调色板</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">选中对象时点击颜色可立即换色。导出的 .BMP 保留精确 Photon 色号，无抗锯齿杂色。</string>
+
+    <string name="action_lock">锁定</string>
+    <string name="action_duplicate">复制</string>
+    <string name="action_copy">复制</string>
+    <string name="action_rotate_90">旋转 90°</string>
+    <string name="action_flip_horizontal">水平翻转</string>
+    <string name="action_flip_vertical">垂直翻转</string>
+    <string name="action_mirror_obj">镜像副本</string>
+    <string name="action_dimensions">尺寸</string>
+    <string name="action_front_short">置顶</string>
+    <string name="action_back_short">置底</string>
+    <string name="action_bring_front">移至最前</string>
+    <string name="action_send_back">移至最后</string>
+    <string name="action_delete">删除</string>
+    <string name="action_extend_full_height">拉满全高</string>
+    <string name="action_extend_full_width">拉满全宽</string>
+    <string name="action_extend_both">铺满全图</string>
+    <string name="pattern_tool_brush">画笔</string>
+    <string name="pattern_tool_rect">矩形</string>
+
+    <string name="action_protect_all_active">保护所有已用颜色</string>
+    <string name="label_protected_colors_header">已保护颜色 (%1$d)</string>
+    <string name="action_align_overlay">对齐</string>
+    <string name="action_align_origin">第 1 针 (0,0)</string>
+    <string name="action_apply_to_bmp">合并到 BMP</string>
+    <string name="action_keep_as_layer">保留图层</string>
+    <string name="label_overlay_opacity">不透明度</string>
+
+    <string name="dialog_new_title">新建 Santoni 画布</string>
+    <string name="label_width_needles">宽度（针数）</string>
+    <string name="label_height_courses">高度（路数）</string>
+    <string name="action_create_canvas">创建空白画布</string>
+    <string name="action_cancel">取消</string>
+
+    <string name="toast_ready">就绪 · 在顶部工具栏打开或保存 BMP</string>
+    <string name="toast_fill_applied">已在基础层应用填充</string>
+    <string name="toast_locked_hint">对象已锁定 — 点击锁图标解锁</string>
+    <string name="toast_object_locked">对象已锁定</string>
+    <string name="toast_mirror_created">已创建镜像副本</string>
+    <string name="toast_generating_bmp">正在生成 8 位索引 Photon BMP…</string>
+    <string name="loupe_outside">画布外</string>
+</resources>

@@ -75,6 +75,7 @@ import com.example.engine.PhotonColor
 import com.example.engine.PhotonPalette
 import com.example.engine.RectExtendMode
 import com.example.engine.RectObj
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.canvas.LoupeOverlay
@@ -329,22 +330,28 @@ private fun PhotonTabletTopBars(
                 onClick = onConvertClick,
             )
             CadSmallToggleChip(
-                label = "Vectorizar",
+                label = tr("Vectorizar"),
                 selected = state.vectorizeUi != null,
                 testTag = "btn_tablet_vectorize",
                 onClick = { viewModel.setShowVectorizeSourcePicker(true) },
             )
             CadSmallToggleChip(
-                label = "Galería",
+                label = tr("Galería"),
                 selected = false,
                 testTag = "btn_gallery",
                 onClick = onGalleryClick,
             )
             CadSmallToggleChip(
-                label = if (state.checkingUpdates) "Buscando…" else "Actualizar",
+                label = if (state.checkingUpdates) tr("Buscando…") else tr("Actualizar"),
                 selected = state.updateUi != null,
                 testTag = "btn_tablet_check_updates",
                 onClick = { viewModel.checkForGitHubUpdates(manual = true) },
+            )
+            CadSmallToggleChip(
+                label = "${state.effectiveLanguage.flag} ${state.effectiveLanguage.code.uppercase()}",
+                selected = state.showLanguageDialog,
+                testTag = "btn_tablet_language",
+                onClick = { viewModel.setShowLanguageDialog(true) },
             )
 
             CadToolbarSeparator()

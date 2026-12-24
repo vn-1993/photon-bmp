@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.HorizontalRule
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -92,6 +93,7 @@ import com.example.engine.PhotonPalette
 import com.example.engine.RectExtendMode
 import com.example.engine.RectObj
 import com.example.engine.VectorObject
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -317,7 +319,7 @@ private fun BottomCategoryItem(
                 }
             }
             Text(
-                text = category.label,
+                text = tr(category.label),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isActive) StudioOnSurface else StudioOnSurfaceSubtle,
                 maxLines = 1,
@@ -380,7 +382,7 @@ private fun SubToolsTrayCard(
                             .background(PhotonCyan),
                     )
                     Text(
-                        text = category.label.uppercase(),
+                        text = tr(category.label).uppercase(),
                         style = MaterialTheme.typography.titleSmall,
                         color = PhotonCyan,
                     )
@@ -450,7 +452,7 @@ private fun DrawSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolChip(
-            label = "Trazo Libre",
+            label = tr("Trazo Libre"),
             drawToolIcon = DrawTool.FREEHAND,
             tint = PhotonGold,
             selected = state.tool == DrawTool.FREEHAND,
@@ -458,7 +460,7 @@ private fun DrawSubTools(
             onClick = { viewModel.setTool(DrawTool.FREEHAND) },
         )
         SubToolChip(
-            label = "Línea V6",
+            label = tr("Línea V6"),
             drawToolIcon = DrawTool.LINE,
             tint = PhotonEmerald,
             selected = state.tool == DrawTool.LINE,
@@ -466,7 +468,7 @@ private fun DrawSubTools(
             onClick = { viewModel.setTool(DrawTool.LINE) },
         )
         SubToolChip(
-            label = "Curva Bézier",
+            label = tr("Curva Bézier"),
             drawToolIcon = DrawTool.CURVE,
             tint = PhotonFuchsia,
             selected = state.tool == DrawTool.CURVE,
@@ -474,7 +476,7 @@ private fun DrawSubTools(
             onClick = { viewModel.setTool(DrawTool.CURVE) },
         )
         SubToolChip(
-            label = "Gotero",
+            label = tr("Gotero"),
             drawToolIcon = DrawTool.EYEDROPPER,
             tint = PhotonPink,
             selected = state.tool == DrawTool.EYEDROPPER,
@@ -482,7 +484,7 @@ private fun DrawSubTools(
             onClick = { viewModel.setTool(DrawTool.EYEDROPPER) },
         )
         SubToolChip(
-            label = "Snap 15°",
+            label = tr("Snap 15°"),
             photonActionIcon = PhotonActionIconKind.SNAP_ANGLE,
             tint = PhotonCyan,
             selected = state.snapAngle,
@@ -499,7 +501,7 @@ private fun DrawSubTools(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Grosor",
+                text = tr("Grosor"),
                 style = MaterialTheme.typography.labelSmall,
                 color = StudioOnSurfaceMuted,
             )
@@ -568,7 +570,7 @@ private fun ShapesSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolChip(
-            label = "Rectángulo",
+            label = tr("Rectángulo"),
             drawToolIcon = DrawTool.RECT,
             tint = PhotonCyan,
             selected = state.tool == DrawTool.RECT,
@@ -576,7 +578,7 @@ private fun ShapesSubTools(
             onClick = { viewModel.setTool(DrawTool.RECT) },
         )
         SubToolChip(
-            label = "Elipse",
+            label = tr("Elipse"),
             drawToolIcon = DrawTool.ELLIPSE,
             tint = PhotonMagenta,
             selected = state.tool == DrawTool.ELLIPSE,
@@ -584,7 +586,7 @@ private fun ShapesSubTools(
             onClick = { viewModel.setTool(DrawTool.ELLIPSE) },
         )
         SubToolChip(
-            label = "Triángulo",
+            label = tr("Triángulo"),
             drawToolIcon = DrawTool.TRIANGLE,
             tint = PhotonRose,
             selected = state.tool == DrawTool.TRIANGLE,
@@ -592,7 +594,7 @@ private fun ShapesSubTools(
             onClick = { viewModel.setTool(DrawTool.TRIANGLE) },
         )
         SubToolChip(
-            label = if (state.filled) "Relleno: Sí" else "Solo borde",
+            label = if (state.filled) tr("Relleno: Sí") else tr("Solo borde"),
             icon = Icons.Filled.Square,
             tint = PhotonEmerald,
             selected = state.filled,
@@ -611,7 +613,7 @@ private fun ShapesSubTools(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "EXTENDER:",
+                text = tr("EXTENDER:"),
                 style = MaterialTheme.typography.labelSmall,
                 color = PhotonCyan,
             )
@@ -653,7 +655,7 @@ private fun FillSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolChip(
-            label = "Relleno Área",
+            label = tr("Relleno Área"),
             drawToolIcon = DrawTool.FILL,
             tint = PhotonOrange,
             selected = state.tool == DrawTool.FILL,
@@ -661,7 +663,7 @@ private fun FillSubTools(
             onClick = { viewModel.setTool(DrawTool.FILL) },
         )
         SubToolChip(
-            label = "Relleno Color",
+            label = tr("Relleno Color"),
             drawToolIcon = DrawTool.FILL_COLOR,
             tint = PhotonMint,
             selected = state.tool == DrawTool.FILL_COLOR,
@@ -700,7 +702,7 @@ private fun PatternsSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolActionPill(
-            label = "Carpetas (${state.containers.size})",
+            label = tr("Carpetas (${state.containers.size})"),
             icon = Icons.Filled.GridView,
             accent = PhotonLime,
             testTag = "btn_open_patterns",
@@ -734,7 +736,7 @@ private fun PatternsSubTools(
                 )
             }
             SubToolActionPill(
-                label = "Quitar Pattern",
+                label = tr("Quitar Pattern"),
                 icon = Icons.Filled.Close,
                 accent = PhotonRose,
                 testTag = "btn_clear_active_pattern",
@@ -771,14 +773,14 @@ private fun ImportSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolActionPill(
-            label = "Vectorizar (Corel)",
+            label = tr("Vectorizar (Corel)"),
             photonActionIcon = PhotonActionIconKind.VECTORIZE,
             accent = PhotonCyan,
             testTag = "btn_dock_vectorize",
             onClick = { viewModel.setShowVectorizeSourcePicker(true) },
         )
         SubToolActionPill(
-            label = "Importar encima (PNG/JPG/BMP)",
+            label = tr("Importar encima (PNG/JPG/BMP)"),
             icon = Icons.Filled.AddPhotoAlternate,
             accent = PhotonMagenta,
             testTag = "btn_dock_import_overlay",
@@ -814,7 +816,7 @@ private fun ViewSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolChip(
-            label = "Seleccionar",
+            label = tr("Seleccionar"),
             drawToolIcon = DrawTool.SELECT,
             tint = PhotonCyan,
             selected = state.tool == DrawTool.SELECT,
@@ -822,7 +824,7 @@ private fun ViewSubTools(
             onClick = { viewModel.setTool(DrawTool.SELECT) },
         )
         SubToolChip(
-            label = "Sel. Área",
+            label = tr("Sel. Área"),
             drawToolIcon = DrawTool.AREA_SELECT,
             tint = PhotonEmerald,
             selected = state.tool == DrawTool.AREA_SELECT,
@@ -830,14 +832,14 @@ private fun ViewSubTools(
             onClick = { viewModel.setTool(DrawTool.AREA_SELECT) },
         )
         SubToolActionPill(
-            label = "Área entera",
+            label = tr("Área entera"),
             photonActionIcon = PhotonActionIconKind.FULL_AREA,
             accent = PhotonEmerald,
             testTag = "btn_view_select_all_area",
             onClick = { viewModel.selectEntireCanvasArea() },
         )
         SubToolChip(
-            label = "Mover Vista",
+            label = tr("Mover Vista"),
             drawToolIcon = DrawTool.PAN,
             tint = PhotonAmber,
             selected = state.tool == DrawTool.PAN,
@@ -850,9 +852,9 @@ private fun ViewSubTools(
             MirrorMode.CYLINDER -> MirrorMode.NONE
         }
         val mirrorLabel = when (state.mirrorMode) {
-            MirrorMode.NONE -> "Sin espejo"
-            MirrorMode.FACE -> "Cara 360|360"
-            MirrorMode.CYLINDER -> "Cilindro 720|720"
+            MirrorMode.NONE -> tr("Sin espejo")
+            MirrorMode.FACE -> tr("Cara 360|360")
+            MirrorMode.CYLINDER -> tr("Cilindro 720|720")
         }
         SubToolChip(
             label = mirrorLabel,
@@ -889,7 +891,7 @@ private fun ViewSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "LUPA:",
+            text = tr("LUPA:"),
             style = MaterialTheme.typography.labelSmall,
             color = StudioOnSurfaceSubtle,
         )
@@ -916,28 +918,35 @@ private fun ViewSubTools(
         Spacer(modifier = Modifier.width(6.dp))
 
         SubToolActionPill(
-            label = "Zoom -",
+            label = tr("Zoom -"),
             icon = Icons.Filled.ZoomOut,
             accent = StudioOnSurfaceMuted,
             testTag = "btn_zoom_out",
             onClick = { viewModel.zoomBy(1f / 1.35f) },
         )
         SubToolActionPill(
-            label = "Ajustar",
+            label = tr("Ajustar"),
             icon = Icons.Filled.Fullscreen,
             accent = PhotonCyan,
             testTag = "btn_dock_zoom_fit",
             onClick = { viewModel.fitToScreen() },
         )
         SubToolActionPill(
-            label = "Zoom +",
+            label = tr("Zoom +"),
             icon = Icons.Filled.ZoomIn,
             accent = StudioOnSurfaceMuted,
             testTag = "btn_zoom_in",
             onClick = { viewModel.zoomBy(1.35f) },
         )
         SubToolActionPill(
-            label = if (state.checkingUpdates) "Buscando…" else "Actualizar",
+            label = "${state.effectiveLanguage.flag} ${tr("Idioma")}",
+            icon = Icons.Filled.Language,
+            accent = PhotonCyan,
+            testTag = "btn_dock_language",
+            onClick = { viewModel.setShowLanguageDialog(true) },
+        )
+        SubToolActionPill(
+            label = if (state.checkingUpdates) tr("Buscando…") else tr("Actualizar"),
             icon = Icons.Filled.SystemUpdate,
             accent = PhotonEmerald,
             testTag = "btn_check_github_updates",
@@ -957,7 +966,7 @@ private fun LayersSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "${state.objects.size} capas activas",
+            text = tr("${state.objects.size} capas activas"),
             style = MaterialTheme.typography.labelMedium,
             color = StudioOnSurfaceMuted,
         )

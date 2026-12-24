@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.engine.PhotonPalette
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -148,7 +149,7 @@ fun BmpConversionDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Convertir a BMP Photon",
+                                text = tr("Convertir a BMP Photon"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StudioOnSurface,
                             )
@@ -208,7 +209,7 @@ fun BmpConversionDialog(
                                 .fillMaxWidth()
                                 .testTag("btn_conv_open_direct"),
                         ) {
-                            Text("Abrir directo (BMP nativo, sin reconvertir)")
+                            Text(tr("Abrir directo (BMP nativo, sin reconvertir)"))
                         }
                         Text(
                             text = "O ajusta grupos/limpieza abajo y usa «Usar como lienzo» para guardar una copia reconvertida.",
@@ -245,7 +246,7 @@ fun BmpConversionDialog(
                                         colors = CheckboxDefaults.colors(checkedColor = PhotonCyan),
                                     )
                                     Text(
-                                        text = "Mejorar nitidez y limpiar ruido (anti-JPEG)",
+                                        text = tr("Mejorar nitidez y limpiar ruido (anti-JPEG)"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -258,7 +259,7 @@ fun BmpConversionDialog(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Text(
-                                        text = "Colores:",
+                                        text = tr("Colores:"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -292,7 +293,7 @@ fun BmpConversionDialog(
 
                                 // Brillo (luces) y Sombras
                                 ToneSliderRow(
-                                    label = "Brillo · limpia claros contaminados de oscuros",
+                                    label = tr("Brillo · limpia claros contaminados de oscuros"),
                                     value = brightnessF,
                                     enabled = !conv.working,
                                     onValueChange = { brightnessF = it },
@@ -301,7 +302,7 @@ fun BmpConversionDialog(
                                     },
                                 )
                                 ToneSliderRow(
-                                    label = "Sombras · limpia oscuros contaminados de claros",
+                                    label = tr("Sombras · limpia oscuros contaminados de claros"),
                                     value = shadowsF,
                                     enabled = !conv.working,
                                     onValueChange = { shadowsF = it },
@@ -324,7 +325,7 @@ fun BmpConversionDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "LIMPIEZA PROFESIONAL",
+                                text = tr("LIMPIEZA PROFESIONAL"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = PhotonCyan,
                             )
@@ -340,7 +341,7 @@ fun BmpConversionDialog(
                                         .weight(1f)
                                         .testTag("btn_conv_speckles"),
                                 ) {
-                                    Text("Limpiar motas", color = PhotonAmber)
+                                    Text(tr("Limpiar motas"), color = PhotonAmber)
                                 }
                                 OutlinedButton(
                                     onClick = { viewModel.applyConversionEdgeSmooth() },
@@ -350,7 +351,7 @@ fun BmpConversionDialog(
                                         .weight(1f)
                                         .testTag("btn_conv_smooth"),
                                 ) {
-                                    Text("Suavizar bordes", color = PhotonAmber)
+                                    Text(tr("Suavizar bordes"), color = PhotonAmber)
                                 }
                             }
                             OutlinedButton(
@@ -361,7 +362,7 @@ fun BmpConversionDialog(
                                     .fillMaxWidth()
                                     .testTag("btn_conv_vectorize"),
                             ) {
-                                Text("Vectorizar como CorelDRAW (PowerTRACE)…", color = PhotonCyan)
+                                Text(tr("Vectorizar como CorelDRAW (PowerTRACE)…"), color = PhotonCyan)
                             }
                             val label = conv.lastCleanupLabel
                             if (label != null) {
@@ -393,7 +394,7 @@ fun BmpConversionDialog(
                                     viewModel.updateConversionTargetDimensions(w, heightText.toIntOrNull() ?: draft.targetHeight)
                                 }
                             },
-                            label = { Text("Ancho (agujas)") },
+                            label = { Text(tr("Ancho (agujas)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -408,7 +409,7 @@ fun BmpConversionDialog(
                                     viewModel.updateConversionTargetDimensions(widthText.toIntOrNull() ?: draft.targetWidth, h)
                                 }
                             },
-                            label = { Text("Alto (pasadas)") },
+                            label = { Text(tr("Alto (pasadas)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -437,7 +438,7 @@ fun BmpConversionDialog(
                                 ),
                                 modifier = Modifier.testTag("btn_conv_merge"),
                             ) {
-                                Text("Unir ${conv.selectedSlotIds.size} grupos")
+                                Text(tr("Unir ${conv.selectedSlotIds.size} grupos"))
                             }
                         }
                     }
@@ -550,7 +551,7 @@ fun BmpConversionDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
                         onClick = { viewModel.commitConversionToBase() },
@@ -565,7 +566,7 @@ fun BmpConversionDialog(
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Usar como lienzo")
+                        Text(tr("Usar como lienzo"))
                     }
                 }
             }

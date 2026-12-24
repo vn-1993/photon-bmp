@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -87,12 +88,12 @@ fun GitHubUpdateDialog(
                 )
                 Column {
                     Text(
-                        text = "Nueva actualización disponible",
+                        text = tr("Nueva actualización disponible"),
                         style = MaterialTheme.typography.titleLarge,
                         color = StudioOnSurface,
                     )
                     Text(
-                        text = "Actual: v${BuildConfig.VERSION_NAME} → Nueva: ${release.tagName}",
+                        text = "v${BuildConfig.VERSION_NAME} → ${release.tagName}",
                         style = MaterialTheme.typography.labelMedium,
                         color = PhotonEmerald,
                     )
@@ -180,7 +181,7 @@ fun GitHubUpdateDialog(
                             .padding(8.dp),
                     ) {
                         Text(
-                            text = "APK descargado. Activa «Permitir desde esta fuente» para Photon BMP y luego toca «Instalar ahora».",
+                            text = tr("APK descargado. Activa «Permitir desde esta fuente» para Photon BMP y luego toca «Instalar ahora»."),
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioOnSurface,
                         )
@@ -213,7 +214,7 @@ fun GitHubUpdateDialog(
                         ) {
                             Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Permitir instalación")
+                            Text(tr("Permitir instalación"))
                         }
                         Button(
                             onClick = { viewModel.installDownloadedUpdate(context) },
@@ -223,7 +224,7 @@ fun GitHubUpdateDialog(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Instalar ahora")
+                            Text(tr("Instalar ahora"))
                         }
                     }
 
@@ -236,7 +237,7 @@ fun GitHubUpdateDialog(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Instalar APK descargado")
+                            Text(tr("Instalar APK descargado"))
                         }
                     }
 
@@ -255,8 +256,8 @@ fun GitHubUpdateDialog(
                             Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                if (release.apkDownloadUrl != null) "Descargar e instalar"
-                                else "Ver release en GitHub"
+                                if (release.apkDownloadUrl != null) tr("Descargar e instalar")
+                                else tr("Ver release en GitHub")
                             )
                         }
                     }
@@ -282,7 +283,7 @@ fun GitHubUpdateDialog(
                     }
                     TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
                         Text(
-                            text = if (upd.downloading) "Cancelar" else "Más tarde",
+                            text = if (upd.downloading) tr("Cancelar") else tr("Más tarde"),
                             color = StudioOnSurfaceMuted,
                         )
                     }

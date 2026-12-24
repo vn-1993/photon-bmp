@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.engine.DrawTool
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -327,13 +328,13 @@ fun BoxScope.FloatingToolDock(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "ACCESO RÁPIDO",
+                                        text = tr("ACCESO RÁPIDO"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = PhotonCyan,
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         DockModeTinyButton(
-                                            label = "Izq",
+                                            label = tr("Izq"),
                                             icon = Icons.Filled.Dock,
                                             testTag = "btn_dock_left",
                                             onClick = {
@@ -342,7 +343,7 @@ fun BoxScope.FloatingToolDock(
                                             },
                                         )
                                         DockModeTinyButton(
-                                            label = "Arr",
+                                            label = tr("Arr"),
                                             icon = Icons.Filled.Dock,
                                             testTag = "btn_dock_top",
                                             onClick = {
@@ -400,7 +401,7 @@ fun BoxScope.FloatingToolDock(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Vectorizar (Corel)",
+                                        text = tr("Vectorizar (Corel)"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = StudioOnSurface,
                                     )
@@ -430,7 +431,7 @@ fun BoxScope.FloatingToolDock(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Seleccionar área entera",
+                                        text = tr("Seleccionar área entera"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = StudioOnSurface,
                                     )
@@ -713,7 +714,7 @@ private fun FloatingGridToolTile(
             size = 20.dp,
         )
         Text(
-            text = item.shortLabel,
+            text = tr(item.shortLabel),
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) StudioOnSurface else StudioOnSurfaceMuted,
             maxLines = 1,

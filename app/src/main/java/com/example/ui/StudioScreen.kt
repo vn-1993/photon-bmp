@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,11 +25,17 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.engine.SdiDisFolders
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalLocalizedContext
 import com.example.studio.StudioViewModel
 import com.example.ui.canvas.LoupeOverlay
 import com.example.ui.canvas.StudioCanvas
@@ -44,6 +51,7 @@ import com.example.ui.panels.ConversionDialog
 import com.example.ui.panels.GalleryDialog
 import com.example.ui.panels.GitHubUpdateDialog
 import com.example.ui.panels.ImportOverlayDialog
+import com.example.ui.panels.LanguagePickerDialog
 import com.example.ui.panels.SaveHubDialog
 import com.example.ui.panels.NewCanvasDialog
 import com.example.ui.panels.OverlayAlignmentPanel
@@ -214,6 +222,7 @@ fun StudioScreen(
         state.vectorizeUi != null ||
         state.showVectorizeSourcePicker ||
         state.updateUi != null ||
+        state.showLanguageDialog ||
         state.showNewDialog ||
         state.aligningOverlay != null ||
         openBottomCategory != null ||
@@ -239,6 +248,7 @@ fun StudioScreen(
             state.vectorizeUi != null -> viewModel.dismissVectorizeDialog()
             state.showVectorizeSourcePicker -> viewModel.setShowVectorizeSourcePicker(false)
             state.updateUi != null -> viewModel.dismissUpdateDialog()
+            state.showLanguageDialog -> viewModel.setShowLanguageDialog(false)
             state.showNewDialog -> viewModel.setShowNewDialog(false)
             state.aligningOverlay != null -> viewModel.finishAlignOverlay(bakeToBase = false)
             openBottomCategory != null -> openBottomCategory = null
@@ -258,6 +268,18 @@ fun StudioScreen(
         else -> 80
     }
 
+    val localizedContext = remember(state.effectiveLanguage, context) {
+        LanguagePreferences.createLocalizedContext(context, state.effectiveLanguage)
+    }
+    val layoutDir = if (state.effectiveLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalConfiguration provides localizedContext.resources.configuration,
+        LocalAppLanguage provides state.effectiveLanguage,
+        LocalLocalizedContext provides localizedContext,
+        LocalLayoutDirection provides layoutDir,
+    ) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -401,6 +423,7 @@ fun StudioScreen(
             },
         )
         GitHubUpdateDialog(state = state, viewModel = viewModel)
+        LanguagePickerDialog(state = state, viewModel = viewModel)
         PatternLibraryDialog(state = state, viewModel = viewModel)
         PatternEditorDialog(state = state, viewModel = viewModel)
         ImportOverlayDialog(state = state, viewModel = viewModel)
@@ -438,5 +461,6 @@ fun StudioScreen(
                 saveBmpAction()
             },
         )
+    }
     }
 }

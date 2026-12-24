@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag del release (ej. v18.0-v9)'
+        description: 'Tag del release (ej. v19.0-v10)'
         required: true
-        default: 'v18.0-v9'
+        default: 'v19.0-v10'
 
 permissions:
   contents: write
@@ -55,8 +55,8 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Run Vectorizer and Updater unit tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.VectorTracerEngineTest" --tests "com.example.GitHubUpdateManagerTest" --console=plain --no-configuration-cache
+      - name: Run Vectorizer, Updater, and i18n unit tests
+        run: gradle :app:testDebugUnitTest --tests "com.example.VectorTracerEngineTest" --tests "com.example.GitHubUpdateManagerTest" --tests "com.example.AppI18nTest" --console=plain --no-configuration-cache
 
       - name: Build Release APK
         run: gradle :app:assembleRelease --console=plain --no-configuration-cache

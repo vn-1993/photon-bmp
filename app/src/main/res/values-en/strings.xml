@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">File · Zoom · BMP</string>
+    <string name="tab_left_label">TOOLS</string>
+    <string name="tab_right_label">COLOR</string>
+
+    <string name="action_open_bmp">Open BMP</string>
+    <string name="action_new_canvas">New</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_guides">Guides</string>
+    <string name="action_loupe">Loupe</string>
+    <string name="action_zoom_in">Zoom In</string>
+    <string name="action_zoom_out">Zoom Out</string>
+    <string name="action_zoom_fit">Fit</string>
+    <string name="action_save_bmp">Save BMP</string>
+    <string name="action_close_panel">Hide panel</string>
+
+    <string name="mirror_none">Mirror: Off</string>
+    <string name="mirror_face">Face 360|360</string>
+    <string name="mirror_cylinder">Cylinder 720|720</string>
+
+    <string name="section_tools">Tools</string>
+    <string name="tool_select">Select</string>
+    <string name="tool_pan">Pan View</string>
+    <string name="tool_line">Line</string>
+    <string name="tool_curve">Bézier Curve</string>
+    <string name="tool_rect">Rectangle</string>
+    <string name="tool_ellipse">Ellipse</string>
+    <string name="tool_triangle">Triangle</string>
+    <string name="tool_freehand">Freehand</string>
+    <string name="tool_stripes">Vert. Stripes</string>
+    <string name="tool_eyedropper">Eyedropper</string>
+    <string name="tool_fill">Base Fill (Flood Fill)</string>
+
+    <string name="label_stroke_width">Width (needles/px)</string>
+    <string name="label_solid_fill">Solid fill</string>
+    <string name="label_snap_angle">Snap 45°/90°</string>
+    <string name="label_stripes_section">Vertical stripes (needles)</string>
+    <string name="label_stripe_width">Stripe (px)</string>
+    <string name="label_stripe_gap">Gap (px)</string>
+    <string name="label_loupe_zoom">Loupe Zoom:</string>
+
+    <string name="label_objects_header">Objects (%1$d)</string>
+    <string name="action_unlock_all">Unlock all</string>
+    <string name="action_clear_objects">Clear</string>
+    <string name="empty_objects_hint">Draw lines or shapes on top of the BMP</string>
+    <string name="cd_lock_object">Lock object</string>
+    <string name="cd_unlock_object">Unlock object</string>
+    <string name="cd_hide_object">Hide object</string>
+    <string name="cd_show_object">Show object</string>
+    <string name="cd_delete_object">Delete object</string>
+
+    <string name="section_palette">Photon Palette</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">When an object is selected, tapping a color recolors it instantly. Exported .BMP pixels keep exact Photon indices with zero anti-aliasing.</string>
+
+    <string name="action_lock">Lock</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_rotate_90">Rotate 90°</string>
+    <string name="action_flip_horizontal">Flip H</string>
+    <string name="action_flip_vertical">Flip V</string>
+    <string name="action_mirror_obj">Mirror Copy</string>
+    <string name="action_dimensions">Size</string>
+    <string name="action_front_short">Front</string>
+    <string name="action_back_short">Back</string>
+    <string name="action_bring_front">Bring to front</string>
+    <string name="action_send_back">Send to back</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_extend_full_height">Full height</string>
+    <string name="action_extend_full_width">Full width</string>
+    <string name="action_extend_both">Both</string>
+    <string name="pattern_tool_brush">Brush</string>
+    <string name="pattern_tool_rect">Box</string>
+
+    <string name="action_protect_all_active">Protect all active colors</string>
+    <string name="label_protected_colors_header">Protected colors (%1$d)</string>
+    <string name="action_align_overlay">Align</string>
+    <string name="action_align_origin">Needle 1 (0,0)</string>
+    <string name="action_apply_to_bmp">Apply to BMP</string>
+    <string name="action_keep_as_layer">Keep layer</string>
+    <string name="label_overlay_opacity">Opacity</string>
+
+    <string name="dialog_new_title">New Santoni canvas</string>
+    <string name="label_width_needles">Width (needles)</string>
+    <string name="label_height_courses">Height (courses)</string>
+    <string name="action_create_canvas">Create blank canvas</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="toast_ready">Ready · Tap the top bar to open or save your BMP</string>
+    <string name="toast_fill_applied">Fill applied on base layer</string>
+    <string name="toast_locked_hint">Object locked — tap the lock icon to unlock</string>
+    <string name="toast_object_locked">Object locked (unlock it in Layers/Tools)</string>
+    <string name="toast_mirror_created">Mirrored copy created</string>
+    <string name="toast_generating_bmp">Generating 8-bit indexed Photon BMP…</string>
+    <string name="loupe_outside">outside</string>
+</resources>

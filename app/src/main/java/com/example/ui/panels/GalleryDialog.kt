@@ -67,6 +67,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.engine.SdiDisFolders
+import com.example.i18n.tr
 import com.example.studio.GalleryItem
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
@@ -210,12 +211,12 @@ fun GalleryDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Galería",
+                            text = tr("Galería"),
                             style = MaterialTheme.typography.titleLarge,
                             color = StudioOnSurface,
                         )
                         Text(
-                            text = "Más recientes primero · Toca un archivo para convertirlo a BMP",
+                            text = tr("Más recientes primero · Toca un archivo para convertirlo a BMP"),
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioOnSurfaceMuted,
                         )
@@ -239,7 +240,7 @@ fun GalleryDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Faltan las fotos del equipo (MediaStore).",
+                            text = tr("Faltan las fotos del equipo (MediaStore)."),
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioOnSurfaceMuted,
                             modifier = Modifier.weight(1f),
@@ -248,7 +249,7 @@ fun GalleryDialog(
                             onClick = { permissionLauncher.launch(mediaPermissionForSdk()) },
                             border = BorderStroke(1.dp, StudioBorder),
                         ) {
-                            Text("Permitir acceso", color = PhotonCyan)
+                            Text(tr("Permitir acceso"), color = PhotonCyan)
                         }
                     }
                     HorizontalDivider(color = StudioBorderSubtle)
@@ -265,7 +266,7 @@ fun GalleryDialog(
                                 CircularProgressIndicator(color = PhotonCyan)
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "Buscando imágenes…",
+                                    text = tr("Buscando imágenes…"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = StudioOnSurfaceMuted,
                                 )
@@ -281,7 +282,7 @@ fun GalleryDialog(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text(
-                                    text = "No se encontraron imágenes.",
+                                    text = tr("No se encontraron imágenes."),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = StudioOnSurface,
                                 )
@@ -340,7 +341,7 @@ fun GalleryDialog(
                             contentColor = StudioOnSurface,
                         ),
                     ) {
-                        Text("Cerrar")
+                        Text(tr("Cerrar"))
                     }
                 }
             }
@@ -454,7 +455,7 @@ private fun GalleryItemCard(
         }
         if (item.fromMediaStore) {
             Text(
-                text = "Equipo",
+                text = tr("Equipo"),
                 style = MaterialTheme.typography.labelSmall,
                 color = PhotonCyan,
             )

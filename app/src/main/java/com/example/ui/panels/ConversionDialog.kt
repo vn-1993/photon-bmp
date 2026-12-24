@@ -55,6 +55,7 @@ import com.example.engine.ConversionProfile
 import com.example.engine.PhotonPalette
 import com.example.engine.SdiDisFolders
 import com.example.engine.StitchPattern
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonCyan
@@ -137,7 +138,7 @@ fun ConversionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Convertir SDI → DIS",
+                        text = tr("Convertir SDI → DIS"),
                         style = MaterialTheme.typography.titleMedium,
                         color = PhotonCyan,
                     )
@@ -158,14 +159,14 @@ fun ConversionDialog(
 
                 // ---- Colores del machote y su patrón ----
                 Text(
-                    text = "COLORES DEL MACHOTE",
+                    text = tr("COLORES DEL MACHOTE"),
                     style = MaterialTheme.typography.labelMedium,
                     color = StudioOnSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 if (canvasColors.isEmpty()) {
                     Text(
-                        text = "No se detectaron colores en el lienzo.",
+                        text = tr("No se detectaron colores en el lienzo."),
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioOnSurfaceSubtle,
                     )
@@ -212,7 +213,7 @@ fun ConversionDialog(
                             ) {
                                 Text(
                                     text = selectedPattern?.let { "${it.name} (${it.width}×${it.height})" }
-                                        ?: "Sin puntada",
+                                        ?: tr("Sin puntada"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (selectedPattern != null) PhotonCyan else StudioOnSurfaceMuted,
                                     maxLines = 1,
@@ -224,7 +225,7 @@ fun ConversionDialog(
                                 onDismissRequest = { openDropdownFor = null },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Sin puntada (dejar sólido)") },
+                                    text = { Text(tr("Sin puntada (dejar sólido)")) },
                                     onClick = {
                                         selectionByColor = selectionByColor - colorIdx
                                         openDropdownFor = null
@@ -250,7 +251,7 @@ fun ConversionDialog(
 
                 // ---- Carpeta base SDI / DIS ----
                 Text(
-                    text = "CARPETA BASE (SDI / DIS)",
+                    text = tr("CARPETA BASE (SDI / DIS)"),
                     style = MaterialTheme.typography.labelMedium,
                     color = StudioOnSurface,
                 )
@@ -270,7 +271,7 @@ fun ConversionDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(onClick = onPickFolderClick) {
-                        Text("Elegir carpeta")
+                        Text(tr("Elegir carpeta"))
                     }
                     OutlinedButton(
                         onClick = {
@@ -295,7 +296,7 @@ fun ConversionDialog(
                             }
                         },
                     ) {
-                        Text("Guardar machote en SDI")
+                        Text(tr("Guardar machote en SDI"))
                     }
                 }
 
@@ -305,7 +306,7 @@ fun ConversionDialog(
 
                 // ---- Recetas guardadas ----
                 Text(
-                    text = "RECETAS (color sólido → puntada)",
+                    text = tr("RECETAS (color sólido → puntada)"),
                     style = MaterialTheme.typography.labelMedium,
                     color = StudioOnSurface,
                 )
@@ -317,7 +318,7 @@ fun ConversionDialog(
                     OutlinedTextField(
                         value = recipeName,
                         onValueChange = { recipeName = it },
-                        label = { Text("Nombre de la receta") },
+                        label = { Text(tr("Nombre de la receta")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -339,12 +340,12 @@ fun ConversionDialog(
                             contentColor = StudioOnPrimary,
                         ),
                     ) {
-                        Text("Guardar receta")
+                        Text(tr("Guardar receta"))
                     }
                 }
                 if (profiles.isEmpty()) {
                     Text(
-                        text = "Aún no hay recetas guardadas.",
+                        text = tr("Aún no hay recetas guardadas."),
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioOnSurfaceSubtle,
                         modifier = Modifier.padding(top = 6.dp),
@@ -437,14 +438,14 @@ fun ConversionDialog(
                         contentColor = StudioOnPrimary,
                     ),
                 ) {
-                    Text("Convertir a DIS")
+                    Text(tr("Convertir a DIS"))
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 OutlinedButton(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Cancelar")
+                    Text(tr("Cancelar"))
                 }
                 // Referencia visual de la paleta fija de conversión
                 Box(
@@ -492,7 +493,7 @@ fun SaveHubDialog(
         shape = RoundedCornerShape(12.dp),
         title = {
             Text(
-                text = "Guardar 💾",
+                text = tr("Guardar 💾"),
                 style = MaterialTheme.typography.titleLarge,
                 color = StudioOnSurface,
             )
@@ -510,7 +511,7 @@ fun SaveHubDialog(
                         .fillMaxWidth()
                         .testTag("btn_hub_convert_dis"),
                 ) {
-                    Text("Convertir a DIS…")
+                    Text(tr("Convertir a DIS…"))
                 }
                 Button(
                     onClick = onSaveSdiClick,
@@ -523,7 +524,7 @@ fun SaveHubDialog(
                         .fillMaxWidth()
                         .testTag("btn_hub_save_sdi"),
                 ) {
-                    Text("Guardar diseño actual en SDI")
+                    Text(tr("Guardar diseño actual en SDI"))
                 }
                 Button(
                     onClick = onSaveBmpClick,
@@ -536,14 +537,14 @@ fun SaveHubDialog(
                         .fillMaxWidth()
                         .testTag("btn_hub_save_bmp"),
                 ) {
-                    Text("Guardar BMP en…")
+                    Text(tr("Guardar BMP en…"))
                 }
             }
         },
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = StudioOnSurfaceMuted)
+                Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
             }
         },
     )

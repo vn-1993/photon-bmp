@@ -87,6 +87,7 @@ import com.example.engine.PaletteMode
 import com.example.engine.PhotonPalette
 import com.example.engine.RectExtendMode
 import com.example.engine.RectObj
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -145,7 +146,7 @@ fun InlineSelectionQuickBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "EXTENDER",
+                        text = tr("EXTENDER"),
                         style = MaterialTheme.typography.labelSmall,
                         color = PhotonCyan,
                         modifier = Modifier.padding(start = 4.dp, end = 2.dp),
@@ -244,7 +245,7 @@ fun InlineSelectionQuickBar(
                 }
                 QuickBarAction(
                     icon = Icons.Filled.Check,
-                    label = "Aplicar",
+                    label = tr("Aplicar"),
                     tint = PhotonEmerald,
                     testTag = "btn_bake_selected_overlay",
                     onClick = { viewModel.bakeObjectToBase(sel.id) },
@@ -252,7 +253,7 @@ fun InlineSelectionQuickBar(
                 if (sel is ImageOverlayObj) {
                     QuickBarAction(
                         icon = Icons.Filled.AutoFixHigh,
-                        label = "Vectorizar",
+                        label = tr("Vectorizar"),
                         tint = PhotonCyan,
                         testTag = "btn_vectorize_selected_overlay",
                         onClick = { viewModel.startVectorizeOverlay(sel.id) },
@@ -266,14 +267,14 @@ fun InlineSelectionQuickBar(
                     )
                     QuickBarAction(
                         icon = Icons.Filled.Palette,
-                        label = "Colores",
+                        label = tr("Colores"),
                         tint = PhotonFuchsia,
                         testTag = "btn_edit_overlay_colors",
                         onClick = { viewModel.openEditExistingOverlay(sel.id) },
                     )
                     QuickBarAction(
                         icon = Icons.Filled.GridView,
-                        label = "Pattern",
+                        label = tr("Pattern"),
                         tint = PhotonEmerald,
                         testTag = "btn_overlay_to_pattern",
                         onClick = { viewModel.requestSaveOverlayToPattern(sel.id) },
@@ -360,7 +361,7 @@ fun BoxScope.SelectionQuickBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "EXTENDER",
+                        text = tr("EXTENDER"),
                         style = MaterialTheme.typography.labelSmall,
                         color = PhotonCyan,
                         modifier = Modifier.padding(start = 4.dp, end = 2.dp),

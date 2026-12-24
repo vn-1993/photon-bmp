@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">Dosya · Yakınlaştır · BMP</string>
+    <string name="tab_left_label">ARAÇLAR</string>
+    <string name="tab_right_label">RENK</string>
+
+    <string name="action_open_bmp">BMP Aç</string>
+    <string name="action_new_canvas">Yeni</string>
+    <string name="action_undo">Geri Al</string>
+    <string name="action_redo">Yinele</string>
+    <string name="action_guides">Kılavuzlar</string>
+    <string name="action_loupe">Büyüteç</string>
+    <string name="action_zoom_in">Yakınlaştır</string>
+    <string name="action_zoom_out">Uzaklaştır</string>
+    <string name="action_zoom_fit">Sığdır</string>
+    <string name="action_save_bmp">BMP Kaydet</string>
+    <string name="action_close_panel">Paneli gizle</string>
+
+    <string name="mirror_none">Ayna: Kapalı</string>
+    <string name="mirror_face">Yüz 360|360</string>
+    <string name="mirror_cylinder">Silindir 720|720</string>
+
+    <string name="section_tools">Araçlar</string>
+    <string name="tool_select">Seç</string>
+    <string name="tool_pan">Görünümü Kaydır</string>
+    <string name="tool_line">Çizgi</string>
+    <string name="tool_curve">Bézier Eğrisi</string>
+    <string name="tool_rect">Dikdörtgen</string>
+    <string name="tool_ellipse">Elips</string>
+    <string name="tool_triangle">Üçgen</string>
+    <string name="tool_freehand">Serbest Çizim</string>
+    <string name="tool_stripes">Dikey Şerit</string>
+    <string name="tool_eyedropper">Damlalık</string>
+    <string name="tool_fill">Taban Dolgu</string>
+
+    <string name="label_stroke_width">Kalınlık (iğne/px)</string>
+    <string name="label_solid_fill">Düz dolgu</string>
+    <string name="label_snap_angle">45°/90° Hizala</string>
+    <string name="label_stripes_section">Dikey şeritler (iğne)</string>
+    <string name="label_stripe_width">Şerit (px)</string>
+    <string name="label_stripe_gap">Boşluk (px)</string>
+    <string name="label_loupe_zoom">Büyüteç:</string>
+
+    <string name="label_objects_header">Nesneler (%1$d)</string>
+    <string name="action_unlock_all">Tüm kilitleri aç</string>
+    <string name="action_clear_objects">Temizle</string>
+    <string name="empty_objects_hint">BMP üzerine çizgi veya şekil çizin</string>
+    <string name="cd_lock_object">Kilitle</string>
+    <string name="cd_unlock_object">Kilidi aç</string>
+    <string name="cd_hide_object">Gizle</string>
+    <string name="cd_show_object">Göster</string>
+    <string name="cd_delete_object">Sil</string>
+
+    <string name="section_palette">Photon Paleti</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">Bir nesne seçiliyken renge dokunmak rengini anında değiştirir. BMP çıktısı kenar yumuşatmasız tam Photon indekslerini korur.</string>
+
+    <string name="action_lock">Kilitle</string>
+    <string name="action_duplicate">Çoğalt</string>
+    <string name="action_copy">Kopyala</string>
+    <string name="action_rotate_90">90° Döndür</string>
+    <string name="action_flip_horizontal">Yatay Ayna</string>
+    <string name="action_flip_vertical">Dikey Ayna</string>
+    <string name="action_mirror_obj">Ayna Kopya</string>
+    <string name="action_dimensions">Ölçüler</string>
+    <string name="action_front_short">Öne</string>
+    <string name="action_back_short">Arkaya</string>
+    <string name="action_bring_front">Öne getir</string>
+    <string name="action_send_back">Arkaya gönder</string>
+    <string name="action_delete">Sil</string>
+    <string name="action_extend_full_height">Tam boy</string>
+    <string name="action_extend_full_width">Tam en</string>
+    <string name="action_extend_both">İkisi de</string>
+    <string name="pattern_tool_brush">Fırça</string>
+    <string name="pattern_tool_rect">Kutu</string>
+
+    <string name="action_protect_all_active">Tüm aktif renkleri koru</string>
+    <string name="label_protected_colors_header">Korunan renkler (%1$d)</string>
+    <string name="action_align_overlay">Hizala</string>
+    <string name="action_align_origin">İğne 1 (0,0)</string>
+    <string name="action_apply_to_bmp">BMP\'ye uygula</string>
+    <string name="action_keep_as_layer">Katman kalsın</string>
+    <string name="label_overlay_opacity">Opaklık</string>
+
+    <string name="dialog_new_title">Yeni Santoni tuvali</string>
+    <string name="label_width_needles">Genişlik (iğne)</string>
+    <string name="label_height_courses">Yükseklik (sıra)</string>
+    <string name="action_create_canvas">Boş tuval oluştur</string>
+    <string name="action_cancel">İptal</string>
+
+    <string name="toast_ready">Hazır · BMP açmak veya kaydetmek için üst çubuğa dokunun</string>
+    <string name="toast_fill_applied">Dolgu taban katmana uygulandı</string>
+    <string name="toast_locked_hint">Nesne kilitli — açmak için kilit simgesine dokunun</string>
+    <string name="toast_object_locked">Nesne kilitli</string>
+    <string name="toast_mirror_created">Aynalı kopya oluşturuldu</string>
+    <string name="toast_generating_bmp">8-bit indeksli Photon BMP oluşturuluyor…</string>
+    <string name="loupe_outside">dışarı</string>
+</resources>

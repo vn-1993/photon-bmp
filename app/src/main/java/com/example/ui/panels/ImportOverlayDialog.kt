@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.engine.PhotonPalette
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -136,9 +137,9 @@ fun ImportOverlayDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (ui.editingExistingOverlayId != null) {
-                                    "Colores y Tamaño de Imagen"
+                                    tr("Colores y Tamaño de Imagen")
                                 } else {
-                                    "Importar Encima del BMP"
+                                    tr("Importar Encima del BMP")
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StudioOnSurface,
@@ -190,7 +191,7 @@ fun ImportOverlayDialog(
                                     viewModel.updateImportTargetDimensions(w, heightText.toIntOrNull() ?: draft.targetHeight)
                                 }
                             },
-                            label = { Text("Ancho (agujas)") },
+                            label = { Text(tr("Ancho (agujas)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -205,7 +206,7 @@ fun ImportOverlayDialog(
                                     viewModel.updateImportTargetDimensions(widthText.toIntOrNull() ?: draft.targetWidth, h)
                                 }
                             },
-                            label = { Text("Alto (pasadas)") },
+                            label = { Text(tr("Alto (pasadas)")) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -247,7 +248,7 @@ fun ImportOverlayDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Mejorar nitidez y limpiar ruido (anti-JPEG)",
+                                        text = tr("Mejorar nitidez y limpiar ruido (anti-JPEG)"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -261,7 +262,7 @@ fun ImportOverlayDialog(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Text(
-                                        text = "Colores:",
+                                        text = tr("Colores:"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -426,7 +427,7 @@ fun ImportOverlayDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
                         onClick = { viewModel.commitImportOverlay() },
@@ -441,8 +442,8 @@ fun ImportOverlayDialog(
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            if (ui.editingExistingOverlayId != null) "Aplicar cambios"
-                            else "Colocar encima del BMP"
+                            if (ui.editingExistingOverlayId != null) tr("Guardar cambios")
+                            else tr("Colocar en lienzo")
                         )
                     }
                 }

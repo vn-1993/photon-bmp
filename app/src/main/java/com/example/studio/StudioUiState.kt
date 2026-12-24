@@ -15,6 +15,7 @@ import com.example.engine.TraceParams
 import com.example.engine.TracePreviewMode
 import com.example.engine.VectorObject
 import com.example.engine.VectorTraceResult
+import com.example.i18n.AppLanguage
 import com.example.update.GitHubReleaseInfo
 
 data class LoupeState(
@@ -226,6 +227,11 @@ data class StudioUiState(
     // Actualizaciones OTA desde GitHub Releases (vn-1993/photon-bmp)
     val updateUi: UpdateUiState? = null,
     val checkingUpdates: Boolean = false,
+
+    // Multi-idioma (ES, EN, FR, PT, IT, TR, AR, ZH + Automático del sistema)
+    val selectedLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val effectiveLanguage: AppLanguage = AppLanguage.resolveEffective(AppLanguage.SYSTEM),
+    val showLanguageDialog: Boolean = false,
     val aligningOverlayId: Int? = null,
     val alignStepPx: Int = 1,
     val saveOverlayToPatternId: Int? = null,

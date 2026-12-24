@@ -54,6 +54,9 @@ import com.example.engine.VectorGeometry
 import com.example.engine.VectorObject
 import com.example.engine.VectorPathObj
 import com.example.engine.VectorTracerEngine
+import com.example.i18n.AppLanguage
+import com.example.i18n.AppTranslations
+import com.example.i18n.LanguagePreferences
 import com.example.update.GitHubUpdateManager
 import com.example.update.UpdateCheckResult
 import java.io.File
@@ -137,6 +140,9 @@ class StudioViewModel : ViewModel() {
     fun ensurePatternRepositoryLoaded(context: Context) {
         if (repoLoaded) return
         repoLoaded = true
+        val savedLang = LanguagePreferences.load(context.applicationContext)
+        val effLang = AppLanguage.resolveEffective(savedLang)
+        _uiState.update { it.copy(selectedLanguage = savedLang, effectiveLanguage = effLang) }
         val repo = PatternRepository(context.applicationContext)
         patternRepository = repo
         val convRepo = ConversionRepository(context.applicationContext)
@@ -4598,9 +4604,26 @@ class StudioViewModel : ViewModel() {
         _uiState.update { it.copy(canUndo = historyPos > 0, canRedo = historyPos < history.lastIndex) }
     }
 
+    fun setShowLanguageDialog(show: Boolean) {
+        _uiState.update { it.copy(showLanguageDialog = show) }
+    }
+
+    fun setAppLanguage(context: Context, language: AppLanguage) {
+        LanguagePreferences.save(context.applicationContext, language)
+        val effective = AppLanguage.resolveEffective(language)
+        _uiState.update {
+            it.copy(
+                selectedLanguage = language,
+                effectiveLanguage = effective,
+            )
+        }
+        showToast("Idioma cambiado a ${effective.nativeName}", 2600)
+    }
+
     fun showToast(msg: String, durationMs: Long = 2600L) {
         toastJob?.cancel()
-        _uiState.update { it.copy(toastMessage = msg) }
+        val localized = AppTranslations.translateDynamic(msg, _uiState.value.effectiveLanguage)
+        _uiState.update { it.copy(toastMessage = localized) }
         toastJob = viewModelScope.launch {
             delay(durationMs)
             _uiState.update { it.copy(toastMessage = null) }

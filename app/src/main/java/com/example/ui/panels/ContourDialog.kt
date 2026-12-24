@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.engine.PhotonPalette
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -174,7 +175,7 @@ fun ContourDialog(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Calculando vista previa…", color = StudioOnSurfaceMuted)
+                        Text(tr("Calculando vista previa…"), color = StudioOnSurfaceMuted)
                     }
                 }
 
@@ -190,7 +191,7 @@ fun ContourDialog(
                 ) {
                     // v7: COLOR DEL CONTORNO — el borde se pinta con ESTE color (otro, no el objetivo)
                     Text(
-                        text = "COLOR DEL CONTORNO",
+                        text = tr("COLOR DEL CONTORNO"),
                         style = MaterialTheme.typography.titleSmall,
                         color = PhotonCyan,
                     )
@@ -255,7 +256,7 @@ fun ContourDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "GROSOR",
+                            text = tr("GROSOR"),
                             style = MaterialTheme.typography.titleSmall,
                             color = PhotonCyan,
                             modifier = Modifier.weight(1f),
@@ -331,9 +332,9 @@ fun ContourDialog(
                                     )
                                     Text(
                                         text = if (isProt) {
-                                            "Protegido: el contorno no lo toca"
+                                            tr("Protegido: el contorno no lo toca")
                                         } else {
-                                            "Se tocarían $px píxeles"
+                                            tr("Se tocarían $px píxeles")
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isProt) PhotonAmber else StudioOnSurfaceMuted,
@@ -355,7 +356,7 @@ fun ContourDialog(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isProt) "Quitar protección" else "Proteger")
+                                    Text(if (isProt) tr("Quitar protección") else tr("Proteger"))
                                 }
                             }
                         }
@@ -377,7 +378,7 @@ fun ContourDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text("Cancelar", color = StudioOnSurfaceMuted)
+                        Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
                     }
                     Button(
                         onClick = { viewModel.applyContour() },
@@ -392,7 +393,7 @@ fun ContourDialog(
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Aplicar contorno (${cu.totalChanged} px)")
+                        Text(tr("Aplicar contorno (${cu.totalChanged} px)"))
                     }
                 }
             }

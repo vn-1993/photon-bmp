@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">ملف · تكبير · BMP</string>
+    <string name="tab_left_label">الأدوات</string>
+    <string name="tab_right_label">الألوان</string>
+
+    <string name="action_open_bmp">فتح BMP</string>
+    <string name="action_new_canvas">جديد</string>
+    <string name="action_undo">تراجع</string>
+    <string name="action_redo">إعادة</string>
+    <string name="action_guides">خطوط</string>
+    <string name="action_loupe">عدسة</string>
+    <string name="action_zoom_in">تكبير</string>
+    <string name="action_zoom_out">تصغير</string>
+    <string name="action_zoom_fit">ملاءمة</string>
+    <string name="action_save_bmp">حفظ BMP</string>
+    <string name="action_close_panel">إخفاء اللوحة</string>
+
+    <string name="mirror_none">المرآة: إيقاف</string>
+    <string name="mirror_face">وجه 360|360</string>
+    <string name="mirror_cylinder">أسطوانة 720|720</string>
+
+    <string name="section_tools">الأدوات</string>
+    <string name="tool_select">تحديد</string>
+    <string name="tool_pan">تحريك العرض</string>
+    <string name="tool_line">خط</string>
+    <string name="tool_curve">منحنى بيزيه</string>
+    <string name="tool_rect">مستطيل</string>
+    <string name="tool_ellipse">بيضوي</string>
+    <string name="tool_triangle">مثلث</string>
+    <string name="tool_freehand">رسم حر</string>
+    <string name="tool_stripes">خطوط عمودية</string>
+    <string name="tool_eyedropper">قطّارة</string>
+    <string name="tool_fill">تعبئة أساسية</string>
+
+    <string name="label_stroke_width">السُمك (إبر/بكسل)</string>
+    <string name="label_solid_fill">تعبئة مصمتة</string>
+    <string name="label_snap_angle">محاذاة 45°/90°</string>
+    <string name="label_stripes_section">خطوط عمودية (إبر)</string>
+    <string name="label_stripe_width">الخط (بكسل)</string>
+    <string name="label_stripe_gap">المسافة (بكسل)</string>
+    <string name="label_loupe_zoom">تكبير العدسة:</string>
+
+    <string name="label_objects_header">العناصر (%1$d)</string>
+    <string name="action_unlock_all">فتح الكل</string>
+    <string name="action_clear_objects">مسح</string>
+    <string name="empty_objects_hint">ارسم خطوطاً أو أشكالاً فوق BMP</string>
+    <string name="cd_lock_object">قفل</string>
+    <string name="cd_unlock_object">فتح القفل</string>
+    <string name="cd_hide_object">إخفاء</string>
+    <string name="cd_show_object">إظهار</string>
+    <string name="cd_delete_object">حذف</string>
+
+    <string name="section_palette">لوحة Photon</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">عند تحديد عنصر، الضغط على لون يغيّره فوراً. ملف .BMP يحتفظ بأرقام ألوان Photon بدقة بدون تنعيم.</string>
+
+    <string name="action_lock">قفل</string>
+    <string name="action_duplicate">تكرار</string>
+    <string name="action_copy">نسخ</string>
+    <string name="action_rotate_90">تدوير 90°</string>
+    <string name="action_flip_horizontal">قلب أفقي</string>
+    <string name="action_flip_vertical">قلب عمودي</string>
+    <string name="action_mirror_obj">نسخة مرآة</string>
+    <string name="action_dimensions">المقاس</string>
+    <string name="action_front_short">أمام</string>
+    <string name="action_back_short">خلف</string>
+    <string name="action_bring_front">إحضار للأمام</string>
+    <string name="action_send_back">إرسال للخلف</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_extend_full_height">كامل الارتفاع</string>
+    <string name="action_extend_full_width">كامل العرض</string>
+    <string name="action_extend_both">كلاهما</string>
+    <string name="pattern_tool_brush">فرشاة</string>
+    <string name="pattern_tool_rect">مربع</string>
+
+    <string name="action_protect_all_active">حماية جميع الألوان النشطة</string>
+    <string name="label_protected_colors_header">الألوان المحمية (%1$d)</string>
+    <string name="action_align_overlay">محاذاة</string>
+    <string name="action_align_origin">الإبرة 1 (0,0)</string>
+    <string name="action_apply_to_bmp">تطبيق على BMP</string>
+    <string name="action_keep_as_layer">إبقاء كطبقة</string>
+    <string name="label_overlay_opacity">الشفافية</string>
+
+    <string name="dialog_new_title">لوحة Santoni جديدة</string>
+    <string name="label_width_needles">العرض (إبر)</string>
+    <string name="label_height_courses">الارتفاع (صفوف)</string>
+    <string name="action_create_canvas">إنشاء لوحة فارغة</string>
+    <string name="action_cancel">إلغاء</string>
+
+    <string name="toast_ready">جاهز · افتح أو احفظ ملف BMP من الشريط العلوي</string>
+    <string name="toast_fill_applied">تم تطبيق التعبئة في الطبقة الأساسية</string>
+    <string name="toast_locked_hint">العنصر مقفل — اضغط على القفل لفتحه</string>
+    <string name="toast_object_locked">العنصر مقفل</string>
+    <string name="toast_mirror_created">تم إنشاء نسخة معكوسة</string>
+    <string name="toast_generating_bmp">جارٍ إنشاء ملف Photon BMP 8-bit…</string>
+    <string name="loupe_outside">خارج</string>
+</resources>

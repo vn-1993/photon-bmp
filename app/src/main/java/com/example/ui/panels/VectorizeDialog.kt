@@ -67,6 +67,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.engine.PhotonPalette
 import com.example.engine.TracePreset
 import com.example.engine.TracePreviewMode
+import com.example.i18n.AppTranslations
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.studio.VectorizeSourceKind
@@ -108,7 +111,7 @@ fun VectorizeSourcePickerDialog(
         shape = RoundedCornerShape(12.dp),
         title = {
             Text(
-                text = "Vectorizar (PowerTRACE)",
+                text = tr("Vectorizar (PowerTRACE)"),
                 style = MaterialTheme.typography.titleLarge,
                 color = StudioOnSurface,
             )
@@ -116,8 +119,7 @@ fun VectorizeSourcePickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Convierte mapas de bits a curvas Bézier cúbicas suaves (como CorelDRAW): " +
-                        "control de detalle, suavizado, esquinas, eliminación de fondo y exportación SVG o BMP limpio.",
+                    text = tr("Convierte mapas de bits a curvas Bézier cúbicas suaves (como CorelDRAW): control de detalle, suavizado, esquinas, eliminación de fondo y exportación SVG o BMP limpio."),
                     style = MaterialTheme.typography.bodySmall,
                     color = StudioOnSurfaceMuted,
                 )
@@ -134,7 +136,7 @@ fun VectorizeSourcePickerDialog(
                 ) {
                     Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Vectorizar imagen (PNG / JPG / BMP)…")
+                    Text(tr("Vectorizar imagen (PNG / JPG / BMP)…"))
                 }
                 Button(
                     onClick = onVectorizeCurrentCanvas,
@@ -149,14 +151,14 @@ fun VectorizeSourcePickerDialog(
                 ) {
                     Icon(Icons.Filled.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Vectorizar lienzo actual")
+                    Text(tr("Vectorizar lienzo actual"))
                 }
             }
         },
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = StudioOnSurfaceMuted)
+                Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
             }
         },
     )
@@ -227,14 +229,14 @@ fun VectorizeDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Vectorizar · PowerTRACE",
+                                text = tr("Vectorizar · PowerTRACE"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StudioOnSurface,
                             )
                             val statsText = if (trace != null) {
-                                "${trace.layers.size} colores · ${trace.totalCurves} curvas · ${trace.totalNodes} nodos · ${trace.elapsedMs}ms"
+                                "${trace.layers.size} ${tr("Colores").lowercase()} · ${trace.totalCurves} · ${trace.elapsedMs}ms"
                             } else {
-                                "Calculando contornos Bézier…"
+                                tr("Calculando contornos Bézier…")
                             }
                             Text(
                                 text = "${draft.sourceName} · $statsText",
@@ -279,7 +281,7 @@ fun VectorizeDialog(
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = mode.label,
+                                text = tr(mode.label),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (sel) PhotonCyan else StudioOnSurface,
                             )
@@ -311,7 +313,7 @@ fun VectorizeDialog(
                             .border(1.dp, StudioBorder, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Trazando curvas Bézier…", color = StudioOnSurfaceMuted)
+                        Text(tr("Trazando curvas Bézier…"), color = StudioOnSurfaceMuted)
                     }
                 }
 
@@ -325,7 +327,7 @@ fun VectorizeDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TraceTabButton(
-                        label = "Configuración",
+                        label = tr("Configuración"),
                         selected = activeTab == 0,
                         modifier = Modifier
                             .weight(1f)
@@ -333,7 +335,7 @@ fun VectorizeDialog(
                         onClick = { activeTab = 0 },
                     )
                     TraceTabButton(
-                        label = "Colores (${draft.slots.count { !it.transparent }}/${draft.slots.size})",
+                        label = tr("Colores (${draft.slots.count { !it.transparent }}/${draft.slots.size})"),
                         selected = activeTab == 1,
                         modifier = Modifier
                             .weight(1f)
@@ -354,7 +356,7 @@ fun VectorizeDialog(
                     if (activeTab == 0) {
                         // 1. Presets estilo CorelDRAW PowerTRACE
                         Text(
-                            text = "TIPO DE VECTORIZACIÓN (COREL)",
+                            text = tr("TIPO DE VECTORIZACIÓN (COREL)"),
                             style = MaterialTheme.typography.titleSmall,
                             color = PhotonCyan,
                         )
@@ -382,12 +384,12 @@ fun VectorizeDialog(
                                         .padding(horizontal = 10.dp, vertical = 7.dp),
                                 ) {
                                     Text(
-                                        text = preset.label,
+                                        text = tr(preset.label),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (sel) PhotonCyan else StudioOnSurface,
                                     )
                                     Text(
-                                        text = preset.subtitle,
+                                        text = tr(preset.subtitle),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = StudioOnSurfaceMuted,
                                     )
@@ -406,8 +408,8 @@ fun VectorizeDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 TraceSliderRow(
-                                    label = "Detalle",
-                                    hint = "Conserva formas pequeñas y precisión del contorno",
+                                    label = tr("Detalle"),
+                                    hint = tr("Conserva formas pequeñas y precisión del contorno"),
                                     value = detailF,
                                     enabled = !ui.working,
                                     testTag = "slider_trace_detail",
@@ -421,8 +423,8 @@ fun VectorizeDialog(
                                     },
                                 )
                                 TraceSliderRow(
-                                    label = "Suavizado",
-                                    hint = "Elimina dientes de sierra y suaviza curvas Bézier",
+                                    label = tr("Suavizado"),
+                                    hint = tr("Elimina dientes de sierra y suaviza curvas Bézier"),
                                     value = smoothF,
                                     enabled = !ui.working,
                                     testTag = "slider_trace_smoothing",
@@ -436,8 +438,8 @@ fun VectorizeDialog(
                                     },
                                 )
                                 TraceSliderRow(
-                                    label = "Suavizado de esquinas",
-                                    hint = "Bajo = esquinas rectas vivas · Alto = esquinas redondeadas",
+                                    label = tr("Suavizado de esquinas"),
+                                    hint = tr("Bajo = esquinas rectas vivas · Alto = esquinas redondeadas"),
                                     value = cornerF,
                                     enabled = !ui.working,
                                     testTag = "slider_trace_corners",
@@ -480,7 +482,7 @@ fun VectorizeDialog(
                                         modifier = Modifier.testTag("chk_trace_remove_bg"),
                                     )
                                     Text(
-                                        text = "Eliminar color de fondo automáticamente",
+                                        text = tr("Eliminar color de fondo automáticamente"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = StudioOnSurface,
                                     )
@@ -504,7 +506,7 @@ fun VectorizeDialog(
                                             colors = CheckboxDefaults.colors(checkedColor = PhotonCyan),
                                         )
                                         Text(
-                                            text = "Realzar bordes y limpiar ruido JPEG antes de vectorizar",
+                                            text = tr("Realzar bordes y limpiar ruido JPEG antes de vectorizar"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = StudioOnSurface,
                                         )
@@ -530,7 +532,7 @@ fun VectorizeDialog(
                                         )
                                     }
                                 },
-                                label = { Text("Ancho salida (agujas)") },
+                                label = { Text(tr("Ancho salida (agujas)")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -548,7 +550,7 @@ fun VectorizeDialog(
                                         )
                                     }
                                 },
-                                label = { Text("Alto salida (pasadas)") },
+                                label = { Text(tr("Alto salida (pasadas)")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -566,7 +568,7 @@ fun VectorizeDialog(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Text(
-                                    text = "N.º colores:",
+                                    text = tr("N.º colores:"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = StudioOnSurfaceMuted,
                                 )
@@ -619,12 +621,12 @@ fun VectorizeDialog(
                                     ),
                                     modifier = Modifier.testTag("btn_trace_merge_colors"),
                                 ) {
-                                    Text("Fusionar ${ui.selectedSlotIds.size}")
+                                    Text(tr("Fusionar ${ui.selectedSlotIds.size}"))
                                 }
                             }
                         }
                         Text(
-                            text = "Marca 2+ colores para fusionarlos, toca el ojo para ocultar/quitar fondo o toca el color Photon para cambiar su índice.",
+                            text = tr("Marca 2+ colores para fusionarlos, toca el ojo para ocultar/quitar fondo o toca el color Photon para cambiar su índice."),
                             style = MaterialTheme.typography.labelSmall,
                             color = StudioOnSurfaceMuted,
                         )
@@ -695,11 +697,12 @@ fun VectorizeDialog(
                                                         .border(1.dp, StudioBorder, RoundedCornerShape(4.dp)),
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
+                                                    val curLang = LocalAppLanguage.current
                                                     Text(
                                                         text = if (slot.transparent) {
-                                                            "Eliminado / Transparente"
+                                                            tr("Eliminado / Transparente")
                                                         } else {
-                                                            "${mappedColor.name} · idx ${mappedColor.idx}"
+                                                            "${AppTranslations.translateColorName(mappedColor.name, curLang)} · idx ${mappedColor.idx}"
                                                         },
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = if (slot.transparent) StudioOnSurfaceMuted else StudioOnSurface,
@@ -771,7 +774,7 @@ fun VectorizeDialog(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Exportar SVG", color = PhotonFuchsia)
+                            Text(tr("Exportar SVG"), color = PhotonFuchsia)
                         }
                         OutlinedButton(
                             onClick = { viewModel.commitVectorizeToBase() },
@@ -788,7 +791,7 @@ fun VectorizeDialog(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Usar como BMP", color = PhotonMagenta)
+                            Text(tr("Usar como BMP"), color = PhotonMagenta)
                         }
                     }
 
@@ -801,7 +804,7 @@ fun VectorizeDialog(
                             modifier = Modifier.weight(0.75f),
                             border = BorderStroke(1.dp, StudioBorder),
                         ) {
-                            Text("Cancelar", color = StudioOnSurfaceMuted)
+                            Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
                         }
                         Button(
                             onClick = { viewModel.commitVectorizeAsObjects() },
@@ -818,9 +821,9 @@ fun VectorizeDialog(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 if (ui.sourceKind == VectorizeSourceKind.EXISTING_OVERLAY) {
-                                    "Reemplazar con Vectores"
+                                    tr("Reemplazar con Vectores")
                                 } else {
-                                    "Insertar Vectores"
+                                    tr("Insertar Vectores")
                                 }
                             )
                         }
