@@ -338,7 +338,7 @@ object GitHubUpdateManager {
  * Parser JSON mínimo en Kotlin puro (RFC 8259) sin depender de stubs Android `org.json`
  * para funcionar de forma idéntica en Android y en pruebas unitarias JVM.
  */
-private class MiniJson(private val s: String) {
+internal class MiniJson(private val s: String) {
     private var i = 0
 
     companion object {

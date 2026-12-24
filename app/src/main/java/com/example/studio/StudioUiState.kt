@@ -21,6 +21,8 @@ import com.example.engine.TracePreviewMode
 import com.example.engine.VectorObject
 import com.example.engine.VectorTraceResult
 import com.example.i18n.AppLanguage
+import com.example.library.GitHubTemplateItem
+import com.example.library.LibraryCategory
 import com.example.update.GitHubReleaseInfo
 
 data class LoupeState(
@@ -255,6 +257,15 @@ data class StudioUiState(
     // Actualizaciones OTA desde GitHub Releases (vn-1993/photon-bmp)
     val updateUi: UpdateUiState? = null,
     val checkingUpdates: Boolean = false,
+
+    // Pantalla inicial estilo PicsArt + Biblioteca GitHub (SDI / DIS / PAT)
+    val showHomeScreen: Boolean = true,
+    val hasEnteredStudio: Boolean = false,
+    val libraryItems: List<GitHubTemplateItem> = emptyList(),
+    val libraryCategory: LibraryCategory? = null,
+    val libraryLoading: Boolean = false,
+    val libraryError: String? = null,
+    val libraryOpeningItemId: String? = null,
 
     // Multi-idioma (ES, EN, FR, PT, IT, TR, AR, ZH + Automático del sistema)
     val selectedLanguage: AppLanguage = AppLanguage.SYSTEM,

@@ -64,6 +64,9 @@ import com.example.engine.VectorTracerEngine
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppTranslations
 import com.example.i18n.LanguagePreferences
+import com.example.library.GitHubLibraryManager
+import com.example.library.GitHubTemplateItem
+import com.example.library.LibraryCategory
 import com.example.update.GitHubUpdateManager
 import com.example.update.UpdateCheckResult
 import java.io.File
@@ -132,6 +135,8 @@ class StudioViewModel : ViewModel() {
     // Actualizaciones vía GitHub Releases
     private var hasCheckedStartupUpdate: Boolean = false
     private var updateDownloadJob: Job? = null
+    // Biblioteca de plantillas GitHub (SDI / DIS / PAT)
+    private var hasLoadedLibraryOnce: Boolean = false
     private val history = ArrayList<HistoryEntry>(40)
     private var historyPos: Int = -1
     private var hasAutoFitted: Boolean = false
@@ -343,6 +348,8 @@ class StudioViewModel : ViewModel() {
                     areaSelection = null,
                     draftAreaRect = null,
                     hasTransparentCutouts = false,
+                    showHomeScreen = false,
+                    hasEnteredStudio = true,
                     isBusy = false,
                 )
             }
@@ -2123,6 +2130,8 @@ class StudioViewModel : ViewModel() {
                     areaSelection = null,
                     draftAreaRect = null,
                     hasTransparentCutouts = false,
+                    showHomeScreen = false,
+                    hasEnteredStudio = true,
                     isBusy = false,
                 )
             }
@@ -2914,6 +2923,169 @@ class StudioViewModel : ViewModel() {
         if (hasCheckedStartupUpdate) return
         hasCheckedStartupUpdate = true
         checkForGitHubUpdates(manual = false)
+    }
+
+    // =========================================================================
+    // PANTALLA INICIAL PICSART + BIBLIOTECA GITHUB (SDI / DIS / PAT)
+    // =========================================================================
+
+    fun setShowHomeScreen(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showHomeScreen = show,
+                hasEnteredStudio = if (!show) true else it.hasEnteredStudio,
+            )
+        }
+    }
+
+    fun setLibraryCategory(category: LibraryCategory?) {
+        _uiState.update { it.copy(libraryCategory = category) }
+    }
+
+    fun loadGitHubLibraryIfNeeded(context: Context) {
+        if (hasLoadedLibraryOnce) return
+        hasLoadedLibraryOnce = true
+        fetchGitHubLibrary(context, forceRefresh = false)
+    }
+
+    fun refreshGitHubLibrary(context: Context) {
+        fetchGitHubLibrary(context, forceRefresh = true)
+    }
+
+    private fun fetchGitHubLibrary(context: Context, forceRefresh: Boolean) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _uiState.update { it.copy(libraryLoading = true, libraryError = null) }
+            val result = withContext(Dispatchers.IO) {
+                GitHubLibraryManager.fetchAllCategories(appContext, forceRefresh = forceRefresh)
+            }
+            _uiState.update {
+                it.copy(
+                    libraryItems = result.items,
+                    libraryLoading = false,
+                    libraryError = result.errorMessage,
+                )
+            }
+        }
+    }
+
+    /**
+     * Descarga (con caché local por SHA) y abre el archivo `.bmp` asociado a una tarjeta
+     * de las carpetas `SDI`, `DIS` o `PAT` de GitHub como lienzo principal 8-bit exacto.
+     */
+    fun openGitHubTemplateAsBase(context: Context, item: GitHubTemplateItem) {
+        if (_uiState.value.libraryOpeningItemId != null) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _uiState.update { it.copy(libraryOpeningItemId = item.id) }
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val rawBytes = GitHubLibraryManager.downloadBmpBytes(appContext, item)
+                        ?: return@withContext null
+                    val decoded = BmpCodec.decodeImageBytes(rawBytes) ?: return@withContext null
+                    val bmp = BmpCodec.indicesToBitmap(
+                        decoded.indices,
+                        decoded.width,
+                        decoded.height,
+                        decoded.palette,
+                    )
+                    decoded to bmp
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+
+            if (loaded == null) {
+                _uiState.update { it.copy(libraryOpeningItemId = null) }
+                showToast("No se pudo descargar o abrir ${item.bmpFileName}")
+                return@launch
+            }
+
+            val (decoded, bmp) = loaded
+            palette = decoded.palette
+            baseIdx = decoded.indices
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = bmp
+            backingProtectedBitmap = null
+            nextId = 1
+            history.clear()
+            historyPos = -1
+
+            _uiState.update {
+                it.copy(
+                    fileName = item.baseName,
+                    canvasWidth = decoded.width,
+                    canvasHeight = decoded.height,
+                    baseBitmap = bmp.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    showHomeScreen = false,
+                    hasEnteredStudio = true,
+                    libraryOpeningItemId = null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            pushHistory("Plantilla ${item.category.label}: ${item.baseName}", includeBase = true)
+            fitToScreen()
+            showToast("${item.category.label}: ${item.displayTitle} (${decoded.width}×${decoded.height})", 3200)
+        }
+    }
+
+    /**
+     * Descarga el `.bmp` de GitHub y lo abre en el diálogo «Importar Encima» como capa flotante.
+     */
+    fun importGitHubTemplateAsOverlay(context: Context, item: GitHubTemplateItem) {
+        if (_uiState.value.libraryOpeningItemId != null) return
+        val appContext = context.applicationContext
+        val palSnap = palette.copyOf()
+        viewModelScope.launch {
+            _uiState.update { it.copy(libraryOpeningItemId = item.id) }
+            val prepared = withContext(Dispatchers.IO) {
+                try {
+                    val rawBytes = GitHubLibraryManager.downloadBmpBytes(appContext, item)
+                        ?: return@withContext null
+                    val draft = ImageImportProcessor.prepareFromBytes(
+                        bytes = rawBytes,
+                        sourceName = item.baseName,
+                        maxColors = 8,
+                        enhance = false,
+                    ) ?: return@withContext null
+                    val preview = draft.buildPreviewBitmap(palSnap)
+                    draft to preview
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (prepared == null) {
+                _uiState.update { it.copy(libraryOpeningItemId = null) }
+                showToast("No se pudo importar ${item.bmpFileName}")
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    libraryOpeningItemId = null,
+                    showHomeScreen = false,
+                    hasEnteredStudio = true,
+                    importOverlayUi = ImportOverlayUiState(
+                        draft = prepared.first,
+                        previewBitmap = prepared.second.asImageBitmap(),
+                    ),
+                )
+            }
+        }
     }
 
     fun checkForGitHubUpdates(manual: Boolean = true) {

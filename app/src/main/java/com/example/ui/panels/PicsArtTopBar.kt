@@ -101,9 +101,11 @@ fun BoxScope.PicsArtTopBar(
                         contentDescription = stringResource(R.string.app_name),
                         modifier = Modifier
                             .padding(start = 2.dp, end = 1.dp)
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, StudioBorder, RoundedCornerShape(4.dp)),
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .border(1.dp, StudioBorder, RoundedCornerShape(5.dp))
+                            .clickable { viewModel.setShowHomeScreen(true) }
+                            .testTag("btn_open_home_templates"),
                     )
                     IconButton(
                         onClick = { viewModel.undo() },

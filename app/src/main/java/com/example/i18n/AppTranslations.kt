@@ -311,6 +311,28 @@ object AppTranslations {
         "Color a enderezar (H/V)" to p("Color to straighten (H/V)", "Couleur à redresser (H/V)", "Cor a endireitar (H/V)", "Colore da raddrizzare (H/V)", "Düzeltilecek renk (Y/D)", "اللون المراد تقويمه", "要拉直的颜色（水平/垂直）"),
         "Tolerancia de desvío" to p("Drift tolerance", "Tolérance d'écart", "Tolerância de desvio", "Tolleranza scarto", "Sapma toleransı", "سماحية الانحراف", "偏移容差"),
         "Largo mínimo" to p("Min length", "Long. min.", "Comp. mín.", "Lung. min.", "Min. uzunluk", "أقل طول", "最小长度"),
+
+        // === Pantalla inicial estilo PicsArt y Biblioteca GitHub (SDI / DIS / PAT) ===
+        "Biblioteca · SDI / DIS / PAT" to p("Library · SDI / DIS / PAT", "Bibliothèque · SDI / DIS / PAT", "Biblioteca · SDI / DIS / PAT", "Libreria · SDI / DIS / PAT", "Kitaplık · SDI / DIS / PAT", "المكتبة · SDI / DIS / PAT", "模板库 · SDI / DIS / PAT"),
+        "Lienzo" to p("Canvas", "Canevas", "Tela", "Tela", "Tuval", "اللوحة", "画布"),
+        "Actualizar biblioteca" to p("Refresh library", "Actualiser", "Atualizar biblioteca", "Aggiorna libreria", "Kitaplığı yenile", "تحديث المكتبة", "刷新模板库"),
+        "Cargando plantillas desde GitHub…" to p("Loading templates from GitHub…", "Chargement depuis GitHub…", "Carregando modelos do GitHub…", "Caricamento modelli da GitHub…", "GitHub'dan şablonlar yükleniyor…", "جارٍ تحميل القوالب من GitHub…", "正在从 GitHub 加载模板…"),
+        "Empezar nuevo diseño" to p("Start a new design", "Nouveau design", "Iniciar novo design", "Inizia nuovo design", "Yeni tasarıma başla", "ابدأ تصميماً جديداً", "开始新设计"),
+        "Lienzo limpio" to p("Blank canvas", "Canevas vierge", "Tela em branco", "Tela vuota", "Boş tuval", "لوحة فارغة", "空白画布"),
+        "Crear BMP nuevo (1440×4360, etc.)" to p("Create a new BMP (1440×4360, etc.)", "Créer un BMP neuf (1440×4360, etc.)", "Criar novo BMP (1440×4360, etc.)", "Crea un nuovo BMP (1440×4360, ecc.)", "Yeni BMP oluştur (1440×4360 vb.)", "إنشاء ملف BMP جديد (1440×4360 وغيرها)", "新建 BMP 画布（1440×4360 等）"),
+        "Abrir BMP o imagen" to p("Open BMP or image", "Ouvrir BMP ou image", "Abrir BMP ou imagem", "Apri BMP o immagine", "BMP veya görüntü aç", "فتح BMP أو صورة", "打开 BMP 或图片"),
+        "Seleccionar archivo desde el dispositivo" to p("Choose file from device", "Choisir un fichier", "Escolher arquivo do aparelho", "Scegli file dal dispositivo", "Cihazdan dosya seç", "اختر ملفاً من الجهاز", "从设备选择文件"),
+        "Galería (Convertir a BMP)" to p("Gallery (Convert to BMP)", "Galerie (Convertir en BMP)", "Galeria (Converter para BMP)", "Galleria (Converti in BMP)", "Galeri (BMP'ye dönüştür)", "المعرض (تحويل إلى BMP)", "相册（转换为 BMP）"),
+        "Fotos recientes del teléfono y carpeta SDI/DIS" to p("Recent device photos & SDI/DIS folder", "Photos récentes et dossier SDI/DIS", "Fotos recentes e pasta SDI/DIS", "Foto recenti e cartella SDI/DIS", "Son fotoğraflar ve SDI/DIS klasörü", "صور الجهاز الحديثة ومجلد SDI/DIS", "手机近期照片与 SDI/DIS 文件夹"),
+        "Importar logos y patterns a curvas limpias" to p("Trace logos & patterns to clean curves", "Vectoriser logos et motifs", "Vetorizar logos e padrões", "Vettorializza loghi e pattern", "Logo ve desenleri vektörize et", "تحويل الشعارات والأنماط إلى منحنيات", "将标志和图案矢量化为平滑曲线"),
+        "Abrir" to p("Open", "Ouvrir", "Abrir", "Apri", "Aç", "فتح", "打开"),
+        "Abriendo BMP…" to p("Opening BMP…", "Ouverture BMP…", "Abrindo BMP…", "Apertura BMP…", "BMP açılıyor…", "جارٍ فتح BMP…", "正在打开 BMP…"),
+        "Foto" to p("Photo", "Photo", "Foto", "Foto", "Foto", "صورة", "照片"),
+        "Importar como capa" to p("Import as layer", "Importer en calque", "Importar como camada", "Importa come livello", "Katman olarak aktar", "استيراد كطبقة", "作为图层导入"),
+        "Aún no hay archivos .bmp en" to p("No .bmp files yet in", "Aucun .bmp dans", "Ainda não há .bmp em", "Nessun file .bmp in", "Henüz .bmp dosyası yok:", "لا توجد ملفات .bmp بعد في", "暂无 .bmp 文件："),
+        "Aún no hay plantillas .bmp en SDI, DIS o PAT" to p("No .bmp templates yet in SDI, DIS or PAT", "Aucun modèle .bmp dans SDI, DIS ou PAT", "Ainda não há modelos .bmp em SDI, DIS ou PAT", "Nessun modello .bmp in SDI, DIS o PAT", "SDI, DIS veya PAT içinde henüz .bmp şablonu yok", "لا توجد قوالب .bmp بعد في SDI أو DIS أو PAT", "SDI、DIS 或 PAT 中暂无 .bmp 模板"),
+        "Toca + abajo para empezar un lienzo limpio o abrir un archivo del teléfono." to p("Tap + below to start a blank canvas or open a local file.", "Touchez + ci-dessous pour créer un canevas ou ouvrir un fichier.", "Toque em + abaixo para começar uma tela limpa ou abrir um arquivo.", "Tocca + in basso per iniziare una tela vuota o aprire un file.", "Boş tuval başlatmak veya dosya açmak için alttaki + düğmesine dokunun.", "اضغط + بالأسفل لبدء لوحة فارغة أو فتح ملف من الهاتف.", "点击下方 + 号新建空白画布或打开本地文件。"),
+        "Reintentar" to p("Retry", "Réessayer", "Tentar novamente", "Riprova", "Tekrar dene", "إعادة المحاولة", "重试"),
     )
 
     private val colorNames: Map<String, Pack> = linkedMapOf(

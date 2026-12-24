@@ -276,9 +276,13 @@ private fun PhotonTabletTopBars(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // Photon Brand Emblem + File Title
+            // Photon Brand Emblem + File Title (tocar abre pantalla de plantillas SDI/DIS/PAT)
             Row(
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { viewModel.setShowHomeScreen(true) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("btn_tablet_open_home"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {

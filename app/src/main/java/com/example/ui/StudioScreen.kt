@@ -52,6 +52,7 @@ import com.example.ui.panels.BmpConversionDialog
 import com.example.ui.panels.ConversionDialog
 import com.example.ui.panels.GalleryDialog
 import com.example.ui.panels.GitHubUpdateDialog
+import com.example.ui.panels.HomeTemplatesScreen
 import com.example.ui.panels.ImportOverlayDialog
 import com.example.ui.panels.LanguagePickerDialog
 import com.example.ui.panels.SaveHubDialog
@@ -227,6 +228,7 @@ fun StudioScreen(
         state.updateUi != null ||
         state.showLanguageDialog ||
         state.showNewDialog ||
+        (state.showHomeScreen && state.hasEnteredStudio) ||
         state.aligningOverlay != null ||
         openBottomCategory != null ||
         colorRailExpanded ||
@@ -254,6 +256,7 @@ fun StudioScreen(
             state.updateUi != null -> viewModel.dismissUpdateDialog()
             state.showLanguageDialog -> viewModel.setShowLanguageDialog(false)
             state.showNewDialog -> viewModel.setShowNewDialog(false)
+            state.showHomeScreen && state.hasEnteredStudio -> viewModel.setShowHomeScreen(false)
             state.aligningOverlay != null -> viewModel.finishAlignOverlay(bakeToBase = false)
             openBottomCategory != null -> openBottomCategory = null
             colorRailExpanded -> colorRailExpanded = false
@@ -395,6 +398,22 @@ fun StudioScreen(
             }
         }
 
+        // 7B. Pantalla inicial estilo PicsArt (Biblioteca GitHub SDI/DIS/PAT + botón central "+")
+        if (state.showHomeScreen) {
+            HomeTemplatesScreen(
+                state = state,
+                viewModel = viewModel,
+                isTablet = isTabletWorkspace,
+                onOpenBmpClick = openBmpAction,
+                onGalleryClick = { viewModel.setShowGallery(true) },
+            )
+            StudioToastOverlay(
+                message = state.toastMessage,
+                topDrawerOpen = false,
+            )
+            BusyOverlay(isBusy = state.isBusy)
+        }
+
         // 8. Studio Modals & Dialogs (shared cleanly across Phone & Tablet layouts)
         NewCanvasDialog(
             visible = state.showNewDialog,
@@ -407,6 +426,7 @@ fun StudioScreen(
                     name = "nuevo_${w}x${h}",
                     withStarterBands = false,
                 )
+                viewModel.setShowHomeScreen(false)
             },
         )
         ColorProtectionOptionsDialog(state = state, viewModel = viewModel)
