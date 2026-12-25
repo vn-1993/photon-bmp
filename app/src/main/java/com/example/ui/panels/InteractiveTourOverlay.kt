@@ -64,31 +64,31 @@ enum class GuidedTourStep(
     HAMBURGER_MENU(
         stepNumber = 1,
         titleEs = "1/5 · Menú Principal (☰)",
-        bodyEs = "Aquí viven TODAS las herramientas avanzadas sin estorbarte: Plantillas GitHub, Recortar Lienzo, Refinar Bordes (De-jag), Ortogonales H/V, Colisiones 8S, Vectorizado PowerTRACE, Temas, Idioma y Acerca de.",
+        bodyEs = "Aquí encuentras Inicio y Recientes, Nuevo lienzo, Abrir, Guardar, Compresión masiva, Temas, Idioma, Manual/Tutorial (cuando están activos) y Acerca de.",
         actionHintEs = "Toca el ícono iluminado arriba a la izquierda",
     ),
     FLOATING_TOOLS(
         stepNumber = 2,
-        titleEs = "2/5 · Menú Flotante de Herramientas",
-        bodyEs = "Tus herramientas de dibujo (Curva, Línea, Trazo, Formas, Bote de Pintura, Contorno, Patterns y Capas). Arrástralo a cualquiera de los 4 lados o a las 4 esquinas: ¡en las esquinas se abre en Modo Abanico!",
-        actionHintEs = "Toca el botón iluminado para probar el abanico",
+        titleEs = "2/5 · Herramientas (y ayuda al mantener presionado)",
+        bodyEs = "Incluye dibujo, formas, Perfección, Vectorizar, Recortar y Capas. Arrástralo a cualquier lado o esquina: en esquina se abre en Modo Abanico y cada anillo gira de forma independiente con el dedo. Mantén presionada cualquier herramienta para ver su explicación y demo.",
+        actionHintEs = "Toca el botón iluminado para probarlo",
     ),
     FLOATING_COLORS(
         stepNumber = 3,
-        titleEs = "3/5 · Menú Flotante de Colores (8-bit)",
-        bodyEs = "Paleta oficial Santoni TOP2 / EVO sin anti-aliasing. Toca un color para pintar o mantén presionado para protegerlo 🛡️. También se pega a los 4 lados y a las 4 esquinas en Modo Abanico.",
+        titleEs = "3/5 · Colores limpios (mantén presionado)",
+        bodyEs = "Toca un color para pintar. Mantén presionado cualquier color para abrir su menú con número de índice (IDX), selector TOP2/EVO, protección y bloqueo de capas. También se pega a los 4 lados y 4 esquinas con 3 anillos giratorios independientes.",
         actionHintEs = "Toca la paleta iluminada para continuar",
     ),
     ZOOM_AND_GRID(
         stepNumber = 4,
-        titleEs = "4/5 · Zoom y Cuadrícula de Píxeles",
-        bodyEs = "Pellizca la pantalla para acercar y ver cada aguja/pasada con líneas de píxeles (como Paint y Photoshop). Toca el porcentaje de zoom para centrar todo el diseño.",
+        titleEs = "4/5 · Zoom 80× y Cuadrícula de Píxeles",
+        bodyEs = "Pellizca la pantalla para acercar hasta 80× y ver cada píxel con líneas guía. Toca el porcentaje de zoom para encajar todo el diseño.",
         actionHintEs = "Toca el botón de Zoom iluminado",
     ),
     SAVE_EXPORT(
         stepNumber = 5,
-        titleEs = "5/5 · Guardar BMP / RLE8",
-        bodyEs = "Exporta tu archivo en BMP 8-bit exacto clásico, BMP comprimido sin pérdida (RLE8, hasta 85% más ligero), SDI o DIS. ¡Listo para diseñar!",
+        titleEs = "5/5 · Guardar / Exportar",
+        bodyEs = "Guarda tu trabajo en BMP 8-bit exacto o comprimido sin pérdida (RLE8, hasta 85% más ligero). ¡Listo para crear!",
         actionHintEs = "Toca el botón Guardar o «¡Empezar!»",
     );
 
@@ -98,7 +98,7 @@ enum class GuidedTourStep(
 object GuidedTourPreferences {
     private const val PREFS = "photon_guided_tour_prefs"
     private const val KEY_SEEN_VERSION = "tour_seen_version"
-    const val CURRENT_TOUR_VERSION = 25
+    const val CURRENT_TOUR_VERSION = 28
 
     fun shouldAutoShow(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

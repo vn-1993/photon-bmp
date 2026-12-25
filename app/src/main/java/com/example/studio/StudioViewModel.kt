@@ -69,6 +69,7 @@ import com.example.i18n.LanguagePreferences
 import com.example.library.GitHubLibraryManager
 import com.example.library.GitHubTemplateItem
 import com.example.library.LibraryCategory
+import com.example.library.RecentWorksManager
 import com.example.ui.theme.AppearancePreferences
 import com.example.ui.theme.StudioAppearanceConfig
 import com.example.update.GitHubUpdateManager
@@ -300,7 +301,7 @@ class StudioViewModel : ViewModel() {
         }
     }
 
-    fun loadImageFromUri(contentResolver: ContentResolver, uri: Uri) {
+    fun loadImageFromUri(contentResolver: ContentResolver, uri: Uri, appContext: Context? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
             val loaded = withContext(Dispatchers.IO) {
@@ -366,6 +367,19 @@ class StudioViewModel : ViewModel() {
             }
             oldBmp?.recycle()
             oldMask?.recycle()
+            if (appContext != null) {
+                val ctxCopy = appContext.applicationContext
+                viewModelScope.launch(Dispatchers.IO) {
+                    RecentWorksManager.record(
+                        context = ctxCopy,
+                        name = baseName,
+                        width = decoded.width,
+                        height = decoded.height,
+                        bitmap = bmp,
+                        uriString = uri.toString(),
+                    )
+                }
+            }
             pushHistory("Abrir BMP", includeBase = true)
             fitToScreen()
             val modeTag = if (decoded.isNative8Bit) "8-bit exacto" else "cuantizado TOP2/EVO"
@@ -3298,6 +3312,16 @@ class StudioViewModel : ViewModel() {
             }
             oldBmp?.recycle()
             oldMask?.recycle()
+            viewModelScope.launch(Dispatchers.IO) {
+                RecentWorksManager.record(
+                    context = appContext,
+                    name = item.displayTitle,
+                    width = decoded.width,
+                    height = decoded.height,
+                    bitmap = bmp,
+                    templateId = item.id,
+                )
+            }
             pushHistory("Plantilla ${item.category.label}: ${item.baseName}", includeBase = true)
             fitToScreen()
             showToast("${item.category.label}: ${item.displayTitle} (${decoded.width}×${decoded.height})", 3200)

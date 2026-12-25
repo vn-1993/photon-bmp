@@ -1,5 +1,6 @@
 package com.example.ui.panels
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,9 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,14 +40,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -83,6 +89,8 @@ import com.example.i18n.tr
 import com.example.library.GitHubLibraryManager
 import com.example.library.GitHubTemplateItem
 import com.example.library.LibraryCategory
+import com.example.library.RecentWorkItem
+import com.example.library.RecentWorksManager
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -105,13 +113,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Pantalla inicial estilo PicsArt para Photon BMP:
- * - Muestra las plantillas de las carpetas públicas de GitHub (`SDI`, `DIS`, `PAT`).
- * - Cada tarjeta muestra la foto/portada asociada (`.jpg`/`.png`/`.webp` con el mismo nombre base)
- *   o la vista previa directa del `.bmp`, con un botón para espiar el `.bmp` asociado en la tarjeta;
- *   al tocar la tarjeta siempre descarga y abre el `.bmp` exacto de 8 bits.
- * - En la parte inferior destaca el botón central `+` estilo PicsArt para crear un lienzo limpio,
- *   abrir un archivo BMP/imagen local, abrir la Galería o Vectorizar.
+ * Pantalla de inicio minimalista y universal de Photon BMP:
+ * - Muestra los **Últimos trabajos abiertos (Recientes)** con miniatura.
+ * - Accesos directos pro: **Perfección**, **Vectorizar** y **Comprimir**.
+ * - Catálogo de plantillas en la nube con etiquetas universales (sin jerga técnica innecesaria).
+ * - Sin botón de Galería; barra inferior limpia: `Abrir` · `+` · `Lienzo`.
  */
 @Composable
 fun HomeTemplatesScreen(
@@ -119,15 +125,17 @@ fun HomeTemplatesScreen(
     viewModel: StudioViewModel,
     isTablet: Boolean,
     onOpenBmpClick: () -> Unit,
-    onGalleryClick: () -> Unit,
+    onGalleryClick: () -> Unit = {},
     onPerfectionClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPlusMenu by remember { mutableStateOf(false) }
+    var recentWorks by remember { mutableStateOf<List<RecentWorkItem>>(emptyList()) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Unit, state.showHomeScreen) {
         viewModel.loadGitHubLibraryIfNeeded(context)
+        recentWorks = withContext(Dispatchers.IO) { RecentWorksManager.loadAll(context) }
     }
 
     val selectedCat = state.libraryCategory
@@ -136,6 +144,8 @@ fun HomeTemplatesScreen(
         else state.libraryItems.filter { it.category == selectedCat }
     }
 
+    val cols = if (isTablet) 4 else 2
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -143,32 +153,32 @@ fun HomeTemplatesScreen(
             .testTag("home_templates_screen"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Encabezado superior estilo PicsArt + Photon
+            // 1. Encabezado pro minimalista
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(CadPanelBrush)
+                    .background(StudioSurface)
                     .statusBarsPadding(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_photon_logo),
                             contentDescription = "Photon BMP",
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, StudioBorderAccent, RoundedCornerShape(8.dp)),
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, StudioBorderSubtle, RoundedCornerShape(10.dp)),
                         )
                         Column {
                             Text(
@@ -178,7 +188,7 @@ fun HomeTemplatesScreen(
                                 color = StudioOnSurface,
                             )
                             Text(
-                                text = tr("Biblioteca · SDI / DIS / PAT"),
+                                text = tr("Estudio 8-bit y Vectorial"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -189,54 +199,21 @@ fun HomeTemplatesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (state.hasEnteredStudio) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = PhotonCyan.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, PhotonCyan.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { viewModel.setShowHomeScreen(false) }
-                                    .testTag("btn_home_back_to_studio"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = null,
-                                        tint = PhotonCyan,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = tr("Lienzo"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = PhotonCyan,
-                                    )
-                                }
-                            }
-                        }
-
-                        // Selector de idioma
                         Surface(
-                            shape = RoundedCornerShape(7.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = StudioSurfaceElevated,
-                            border = BorderStroke(1.dp, StudioBorder),
+                            border = BorderStroke(1.dp, StudioBorderSubtle),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { viewModel.setShowLanguageDialog(true) },
                         ) {
                             Text(
                                 text = state.effectiveLanguage.flag,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             )
                         }
 
-                        // Refrescar catálogo de GitHub
                         IconButton(
                             onClick = { viewModel.refreshGitHubLibrary(context) },
                             enabled = !state.libraryLoading,
@@ -248,62 +225,30 @@ fun HomeTemplatesScreen(
                                 imageVector = Icons.Filled.Refresh,
                                 contentDescription = tr("Actualizar biblioteca"),
                                 tint = PhotonCyan,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }
                 }
 
-                // 2. Pestañas de carpetas GitHub: Todos | SDI | DIS | PAT
+                // 2. Accesos pro minimalistas: Perfección | Vectorizar | Comprimir
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val totalCount = state.libraryItems.size
-                    HomeCategoryChip(
-                        label = "${tr("Todos")} ($totalCount)",
-                        selected = selectedCat == null,
-                        accent = PhotonCyan,
-                        testTag = "home_cat_all",
-                        onClick = { viewModel.setLibraryCategory(null) },
-                    )
-                    for (cat in LibraryCategory.entries) {
-                        val cnt = state.libraryItems.count { it.category == cat }
-                        val catAccent = categoryAccentColor(cat)
-                        HomeCategoryChip(
-                            label = "${cat.label} ($cnt)",
-                            selected = selectedCat == cat,
-                            accent = catAccent,
-                            testTag = "home_cat_${cat.folderName.lowercase()}",
-                            onClick = { viewModel.setLibraryCategory(cat) },
-                        )
-                    }
-                }
-
-                // 2B. Accesos estrella: Perfección | Vectorizar | Comprimir Lote (RLE8)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    HomeProActionCard(
+                    HomeProActionChip(
                         title = tr("Perfección"),
-                        subtitle = tr("Auto + Capas"),
-                        badge = "✨",
+                        icon = Icons.Filled.AutoAwesome,
                         accent = PhotonFuchsia,
                         testTag = "btn_home_perfection",
                         modifier = Modifier.weight(1f),
                         onClick = onPerfectionClick,
                     )
-                    HomeProActionCard(
+                    HomeProActionChip(
                         title = tr("Vectorizar"),
-                        subtitle = "PowerTRACE",
-                        badge = "✒️",
+                        icon = Icons.Filled.AutoFixHigh,
                         accent = PhotonCyan,
                         testTag = "btn_home_vectorize",
                         modifier = Modifier.weight(1f),
@@ -312,15 +257,42 @@ fun HomeTemplatesScreen(
                             viewModel.setShowVectorizeSourcePicker(true)
                         },
                     )
-                    HomeProActionCard(
+                    HomeProActionChip(
                         title = tr("Comprimir"),
-                        subtitle = "RLE8 Lote",
-                        badge = "📦",
+                        icon = Icons.Filled.Compress,
                         accent = PhotonEmerald,
                         testTag = "btn_home_batch_compress",
                         modifier = Modifier.weight(1f),
                         onClick = onBatchCompressClick,
                     )
+                }
+
+                // 3. Filtros universales (sin extensiones técnicas!)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HomeCategoryChip(
+                        label = tr("Todos"),
+                        selected = selectedCat == null,
+                        accent = PhotonCyan,
+                        testTag = "home_cat_all",
+                        onClick = { viewModel.setLibraryCategory(null) },
+                    )
+                    for (cat in LibraryCategory.entries) {
+                        val catAccent = categoryAccentColor(cat)
+                        HomeCategoryChip(
+                            label = tr(universalCategoryLabel(cat)),
+                            selected = selectedCat == cat,
+                            accent = catAccent,
+                            testTag = "home_cat_${cat.folderName.lowercase()}",
+                            onClick = { viewModel.setLibraryCategory(cat) },
+                        )
+                    }
                 }
 
                 if (state.libraryLoading) {
@@ -329,73 +301,139 @@ fun HomeTemplatesScreen(
                         color = PhotonCyan,
                     )
                 }
-                HorizontalDivider(color = StudioBorder)
+                HorizontalDivider(color = StudioBorderSubtle)
             }
 
-            // 3. Grid visual de plantillas (scroll suave con fotos portadas + BMP asociados)
-            Box(
+            // 4. Contenido principal: Recientes + Plantillas
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(cols),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 12.dp,
+                    bottom = 104.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                when {
-                    state.libraryLoading && visibleItems.isEmpty() -> {
+                // Sección de últimos trabajos abiertos
+                if (recentWorks.isNotEmpty()) {
+                    item(span = { GridItemSpan(cols) }) {
                         Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(bottom = 4.dp),
                         ) {
-                            CircularProgressIndicator(color = PhotonCyan)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.History,
+                                    contentDescription = null,
+                                    tint = PhotonCyan,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = tr("Recientes"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StudioOnSurface,
+                                )
+                            }
+                            val refreshToOpenMsg = tr("Actualiza la biblioteca para abrir esta plantilla")
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(recentWorks, key = { it.id }) { recent ->
+                                    RecentWorkCard(
+                                        item = recent,
+                                        onClick = {
+                                            if (recent.templateId.isNotBlank()) {
+                                                val match = state.libraryItems.firstOrNull { it.id == recent.templateId }
+                                                if (match != null) {
+                                                    viewModel.openGitHubTemplateAsBase(context, match)
+                                                } else {
+                                                    viewModel.showToast(refreshToOpenMsg)
+                                                }
+                                            } else if (recent.uriString.isNotBlank()) {
+                                                runCatching {
+                                                    viewModel.loadImageFromUri(
+                                                        context.contentResolver,
+                                                        Uri.parse(recent.uriString),
+                                                        context.applicationContext,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                             Text(
-                                text = tr("Cargando plantillas desde GitHub…"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = StudioOnSurfaceMuted,
+                                text = tr("Explorar plantillas"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StudioOnSurface,
+                                modifier = Modifier.padding(top = 6.dp),
                             )
                         }
                     }
-                    visibleItems.isEmpty() -> {
-                        EmptyLibraryState(
-                            errorMessage = state.libraryError,
-                            selectedCategory = selectedCat,
-                            onRetry = { viewModel.refreshGitHubLibrary(context) },
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(if (isTablet) 4 else 2),
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 12.dp,
-                                bottom = 104.dp, // Espacio libre para la barra inferior con el +
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(visibleItems, key = { it.id }) { item ->
-                                TemplateLibraryCard(
-                                    item = item,
-                                    canImportAsOverlay = state.hasEnteredStudio,
-                                    isOpening = state.libraryOpeningItemId == item.id,
-                                    onOpenBmp = {
-                                        showPlusMenu = false
-                                        viewModel.openGitHubTemplateAsBase(context, item)
-                                    },
-                                    onImportAsOverlay = {
-                                        showPlusMenu = false
-                                        viewModel.importGitHubTemplateAsOverlay(context, item)
-                                    },
+                }
+
+                when {
+                    state.libraryLoading && visibleItems.isEmpty() -> {
+                        item(span = { GridItemSpan(cols) }) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(color = PhotonCyan)
+                                Text(
+                                    text = tr("Cargando plantillas…"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StudioOnSurfaceMuted,
                                 )
                             }
+                        }
+                    }
+                    visibleItems.isEmpty() -> {
+                        item(span = { GridItemSpan(cols) }) {
+                            EmptyLibraryState(
+                                errorMessage = state.libraryError,
+                                onRetry = { viewModel.refreshGitHubLibrary(context) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 36.dp),
+                            )
+                        }
+                    }
+                    else -> {
+                        items(visibleItems, key = { it.id }) { item ->
+                            TemplateLibraryCard(
+                                item = item,
+                                canImportAsOverlay = state.hasEnteredStudio,
+                                isOpening = state.libraryOpeningItemId == item.id,
+                                onOpenBmp = {
+                                    showPlusMenu = false
+                                    viewModel.openGitHubTemplateAsBase(context, item)
+                                },
+                                onImportAsOverlay = {
+                                    showPlusMenu = false
+                                    viewModel.importGitHubTemplateAsOverlay(context, item)
+                                },
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 4. Scrim + Menú desplegable del botón "+" estilo PicsArt
+        // 5. Scrim + Menú desplegable del botón "+"
         AnimatedVisibility(
             visible = showPlusMenu,
             enter = fadeIn(),
@@ -458,7 +496,7 @@ fun HomeTemplatesScreen(
 
                     PlusMenuActionRow(
                         title = tr("Lienzo limpio"),
-                        subtitle = tr("Crear BMP nuevo (1440×4360, etc.)"),
+                        subtitle = tr("Crear un diseño nuevo con medidas exactas"),
                         icon = Icons.Filled.AddBox,
                         accent = PhotonEmerald,
                         testTag = "btn_plus_new_canvas",
@@ -468,8 +506,8 @@ fun HomeTemplatesScreen(
                         },
                     )
                     PlusMenuActionRow(
-                        title = tr("Abrir BMP o imagen"),
-                        subtitle = tr("Seleccionar archivo desde el dispositivo"),
+                        title = tr("Abrir archivo"),
+                        subtitle = tr("Seleccionar BMP o imagen desde el dispositivo"),
                         icon = Icons.Filled.FolderOpen,
                         accent = PhotonCyan,
                         testTag = "btn_plus_open_bmp",
@@ -479,19 +517,8 @@ fun HomeTemplatesScreen(
                         },
                     )
                     PlusMenuActionRow(
-                        title = tr("Galería (Convertir a BMP)"),
-                        subtitle = tr("Fotos recientes del teléfono y carpeta SDI/DIS"),
-                        icon = Icons.Filled.PhotoLibrary,
-                        accent = PhotonAmber,
-                        testTag = "btn_plus_gallery",
-                        onClick = {
-                            showPlusMenu = false
-                            onGalleryClick()
-                        },
-                    )
-                    PlusMenuActionRow(
-                        title = tr("Vectorizar (Corel)"),
-                        subtitle = tr("Importar logos y patterns a curvas limpias"),
+                        title = tr("Vectorizar (PowerTRACE)"),
+                        subtitle = tr("Importar logos y dibujos a curvas limpias"),
                         icon = Icons.Filled.AutoFixHigh,
                         accent = PhotonFuchsia,
                         testTag = "btn_plus_vectorize",
@@ -505,7 +532,7 @@ fun HomeTemplatesScreen(
             }
         }
 
-        // 5. Barra inferior flotante estilo PicsArt con botón central "+"
+        // 6. Barra inferior minimalista: Abrir · + · Lienzo (sin Galería)
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -519,11 +546,11 @@ fun HomeTemplatesScreen(
                     .background(CadPanelBrush)
                     .navigationBarsPadding(),
             ) {
-                HorizontalDivider(color = StudioBorder)
+                HorizontalDivider(color = StudioBorderSubtle)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -537,10 +564,9 @@ fun HomeTemplatesScreen(
                         },
                     )
 
-                    // Botón "+" central destacado estilo PicsArt
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(54.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
@@ -556,18 +582,93 @@ fun HomeTemplatesScreen(
                             imageVector = if (showPlusMenu) Icons.Filled.Close else Icons.Filled.Add,
                             contentDescription = tr("Empezar nuevo diseño"),
                             tint = Color.White,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
 
                     BottomShortcutItem(
-                        label = tr("Galería"),
-                        icon = Icons.Filled.PhotoLibrary,
-                        accent = PhotonAmber,
+                        label = tr("Lienzo"),
+                        icon = Icons.Filled.Edit,
+                        accent = PhotonEmerald,
                         onClick = {
                             showPlusMenu = false
-                            onGalleryClick()
+                            viewModel.setShowHomeScreen(false)
                         },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentWorkCard(
+    item: RecentWorkItem,
+    onClick: () -> Unit,
+) {
+    var thumb by remember(item.id, item.thumbPath) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(item.id, item.thumbPath) {
+        thumb = withContext(Dispatchers.IO) {
+            RecentWorksManager.loadThumbBitmap(item)?.asImageBitmap()
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = StudioSurface,
+        border = BorderStroke(1.dp, StudioBorderSubtle),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .width(118.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(88.dp)
+                    .background(StudioSurfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                val img = thumb
+                if (img != null) {
+                    Image(
+                        bitmap = img,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Image,
+                        contentDescription = null,
+                        tint = StudioOnSurfaceMuted,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StudioSurfaceElevated)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.width > 0 && item.height > 0) {
+                    Text(
+                        text = "${item.width}×${item.height}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioOnSurfaceMuted,
+                        maxLines = 1,
                     )
                 }
             }
@@ -607,8 +708,8 @@ private fun TemplateLibraryCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = StudioSurface,
-        border = BorderStroke(1.dp, if (isOpening) PhotonCyan else StudioBorder),
-        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, if (isOpening) PhotonCyan else StudioBorderSubtle),
+        shadowElevation = 3.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -616,11 +717,10 @@ private fun TemplateLibraryCard(
             .testTag("template_card_${item.id}"),
     ) {
         Column {
-            // Portada visual (foto asociada .jpg/.png/.webp o vista del .bmp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.86f)
+                    .aspectRatio(0.88f)
                     .background(StudioSurfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -637,18 +737,17 @@ private fun TemplateLibraryCard(
                     CircularProgressIndicator(
                         color = catAccent,
                         strokeWidth = 2.dp,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Image,
                         contentDescription = null,
                         tint = StudioOnSurfaceMuted,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
 
-                // Overlay de carga cuando el usuario tocó la tarjeta para descargar el BMP
                 if (isOpening) {
                     Box(
                         modifier = Modifier
@@ -656,82 +755,36 @@ private fun TemplateLibraryCard(
                             .background(Color.Black.copy(alpha = 0.5f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(26.dp),
-                            )
-                            Text(
-                                text = tr("Abriendo BMP…"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(26.dp),
+                        )
                     }
                 }
 
-                // Badge de carpeta (SDI / DIS / PAT) arriba a la izquierda
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Black.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, catAccent.copy(alpha = 0.85f)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(7.dp),
-                ) {
-                    Text(
-                        text = item.category.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = catAccent,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-
-                // Chip arriba a la derecha: si tiene foto asociada, permite alternar foto <-> vista del BMP
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (showingBmp) PhotonCyan.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(7.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = item.hasCompanionPhoto) { peekBmp = !peekBmp },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                if (item.hasCompanionPhoto) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (showingBmp) PhotonCyan.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(7.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { peekBmp = !peekBmp },
                     ) {
-                        if (item.hasCompanionPhoto) {
-                            Icon(
-                                imageVector = Icons.Filled.Visibility,
-                                contentDescription = null,
-                                tint = if (showingBmp) StudioOnPrimary else Color.White,
-                                modifier = Modifier.size(11.dp),
-                            )
-                        }
-                        Text(
-                            text = when {
-                                !item.hasCompanionPhoto -> "BMP"
-                                peekBmp -> tr("Foto")
-                                else -> "BMP"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (showingBmp) StudioOnPrimary else Color.White,
+                        Icon(
+                            imageVector = Icons.Filled.Visibility,
+                            contentDescription = null,
+                            tint = if (showingBmp) StudioOnPrimary else Color.White,
+                            modifier = Modifier
+                                .padding(5.dp)
+                                .size(13.dp),
                         )
                     }
                 }
             }
 
-            // Pie de tarjeta: nombre del diseño + archivo .bmp + botón opcional "+ Capa"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -749,14 +802,11 @@ private fun TemplateLibraryCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val sizeText = GitHubLibraryManager.formatSize(item.bmpSizeBytes)
-                    val sub = if (sizeText.isNotEmpty()) "${item.bmpFileName} · $sizeText" else item.bmpFileName
                     Text(
-                        text = sub,
+                        text = tr(universalCategoryLabel(item.category)),
                         style = MaterialTheme.typography.labelSmall,
-                        color = StudioOnSurfaceMuted,
+                        color = catAccent,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -789,7 +839,7 @@ private fun HomeCategoryChip(
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) accent.copy(alpha = 0.20f) else StudioSurfaceVariant,
+        color = if (selected) accent.copy(alpha = 0.18f) else StudioSurfaceVariant,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) accent else StudioBorderSubtle,
@@ -804,8 +854,49 @@ private fun HomeCategoryChip(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) accent else StudioOnSurface,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
         )
+    }
+}
+
+@Composable
+private fun HomeProActionChip(
+    title: String,
+    icon: ImageVector,
+    accent: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier
+            .testTag(testTag)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = StudioOnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -823,7 +914,7 @@ private fun PlusMenuActionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(StudioSurfaceVariant)
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
@@ -871,7 +962,7 @@ private fun BottomShortcutItem(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -879,7 +970,7 @@ private fun BottomShortcutItem(
             imageVector = icon,
             contentDescription = label,
             tint = accent,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
         Text(
             text = label,
@@ -892,12 +983,11 @@ private fun BottomShortcutItem(
 @Composable
 private fun EmptyLibraryState(
     errorMessage: String?,
-    selectedCategory: LibraryCategory?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 28.dp),
+        modifier = modifier.padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -905,14 +995,10 @@ private fun EmptyLibraryState(
             imageVector = if (errorMessage != null) Icons.Filled.CloudOff else Icons.Filled.AddPhotoAlternate,
             contentDescription = null,
             tint = StudioOnSurfaceMuted,
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier.size(42.dp),
         )
         Text(
-            text = when {
-                errorMessage != null -> errorMessage
-                selectedCategory != null -> "${tr("Aún no hay archivos .bmp en")} ${selectedCategory.folderName}/"
-                else -> tr("Aún no hay plantillas .bmp en SDI, DIS o PAT")
-            },
+            text = errorMessage ?: tr("Aún no hay plantillas disponibles"),
             style = MaterialTheme.typography.bodyMedium,
             color = StudioOnSurface,
         )
@@ -935,54 +1021,14 @@ private fun EmptyLibraryState(
     }
 }
 
+private fun universalCategoryLabel(cat: LibraryCategory): String = when (cat) {
+    LibraryCategory.SDI -> "Plantillas"
+    LibraryCategory.DIS -> "Diseños"
+    LibraryCategory.PAT -> "Patrones"
+}
+
 private fun categoryAccentColor(cat: LibraryCategory): Color = when (cat) {
     LibraryCategory.SDI -> PhotonCyan
     LibraryCategory.DIS -> PhotonAmber
     LibraryCategory.PAT -> PhotonEmerald
-}
-
-@Composable
-private fun HomeProActionCard(
-    title: String,
-    subtitle: String,
-    badge: String,
-    accent: Color,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .testTag(testTag)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(text = badge, style = MaterialTheme.typography.titleMedium)
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = StudioOnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
 }

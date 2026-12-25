@@ -64,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -801,8 +802,9 @@ fun BoxScope.BusyOverlay(isBusy: Boolean) {
 }
 
 /**
- * Opened by holding any color swatch in the Right Palette for 2 seconds!
- * Unifies Color Protection and Object Locking in a single clean modal.
+ * Modal rediseñado de Color y Protección:
+ * Muestra el índice del color (oculto en la barra y el abanico para estética limpia),
+ * selector segmentado de paleta (TOP2 / EVO), tarjeta de Protección y tarjeta de Acciones.
  */
 @Composable
 fun ColorProtectionOptionsDialog(
@@ -812,185 +814,265 @@ fun ColorProtectionOptionsDialog(
     val idx = state.colorOptionsTargetIdx ?: return
     val color = PhotonPalette.colorForIndex(idx)
     val isProtected = idx in state.protectedColors
+    val isTop2 = state.paletteMode == PaletteMode.TOP2
 
     AlertDialog(
         onDismissRequest = { viewModel.dismissColorOptions() },
         containerColor = StudioSurfaceElevated,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(18.dp),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(color.composeColor)
-                        .border(1.5.dp, StudioOnSurface.copy(alpha = 0.75f), RoundedCornerShape(6.dp)),
+                        .border(1.5.dp, StudioOnSurface.copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "${tr(color.name)} · IDX ${color.idx}",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = tr(color.name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = StudioOnSurface,
                     )
-                    Text(
-                        text = if (isProtected) tr("ESTADO: PROTEGIDO") else tr("ESTADO: EDITABLE"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isProtected) PhotonAmber else PhotonEmerald,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = StudioSurfaceVariant,
+                            border = BorderStroke(1.dp, StudioBorder),
+                        ) {
+                            Text(
+                                text = "IDX #${color.idx}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StudioOnSurface,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isProtected) PhotonAmberContainer else PhotonEmeraldContainer,
+                            border = BorderStroke(1.dp, if (isProtected) PhotonAmber else PhotonEmerald),
+                        ) {
+                            Text(
+                                text = if (isProtected) tr("PROTEGIDO") else tr("EDITABLE"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isProtected) PhotonAmber else PhotonEmerald,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Selector de paleta TOP2 / EVO (antes vivía en el riel de colores)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val isTop2 = state.paletteMode == PaletteMode.TOP2
-                    Button(
-                        onClick = { viewModel.setPaletteMode(PaletteMode.TOP2) },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isTop2) PhotonCyan else StudioSurfaceVariant,
-                            contentColor = if (isTop2) StudioOnPrimary else StudioOnSurface,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_palette_top2"),
-                    ) {
-                        Text(tr("Paleta TOP2"))
-                    }
-                    Button(
-                        onClick = { viewModel.setPaletteMode(PaletteMode.EVO) },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (!isTop2) PhotonFuchsia else StudioSurfaceVariant,
-                            contentColor = if (!isTop2) StudioOnPrimary else StudioOnSurface,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_palette_evo"),
-                    ) {
-                        Text(tr("Paleta EVO"))
-                    }
-                }
-
-                Button(
-                    onClick = { viewModel.toggleProtectColor(idx) },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isProtected) StudioSurfaceVariant else PhotonAmber,
-                        contentColor = if (isProtected) StudioOnSurface else StudioOnPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_toggle_protect_color"),
-                ) {
-                    Icon(
-                        imageVector = if (isProtected) Icons.Filled.LockOpen else Icons.Filled.Shield,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isProtected) tr("Quitar protección a este color") else tr("Proteger este color"))
-                }
-
-                Button(
-                    onClick = { viewModel.protectAllActiveColors() },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PhotonAmberContainer,
-                        contentColor = StudioOnSurface,
-                    ),
-                    border = BorderStroke(1.dp, PhotonAmber),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_dialog_protect_all_active"),
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, tint = PhotonAmber, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.action_protect_all_active))
-                }
-
-                Button(
-                    onClick = { viewModel.protectAllExcept(idx) },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PhotonCyan,
-                        contentColor = StudioOnPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_protect_all_except"),
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(tr("Proteger TODO menos este color"))
-                }
-
-                // Contorno de este color (v6): abre el modal con preview y protección por color
-                Button(
-                    onClick = { viewModel.openContourDialog(idx) },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PhotonEmerald,
-                        contentColor = StudioOnPrimary,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_open_contour"),
-                ) {
-                    Icon(Icons.Filled.CropSquare, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(tr("Contorno de este color…"))
-                }
-
-                OutlinedButton(
-                    onClick = { viewModel.setSecondaryColor(idx) },
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, PhotonFuchsia.copy(alpha = 0.8f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_set_secondary_color"),
-                ) {
-                    Icon(Icons.Filled.Palette, contentDescription = null, tint = PhotonFuchsia, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(tr("Usar como Color 2 (secundario / pattern)"), color = StudioOnSurface)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        viewModel.toggleLockObjectsByColor(idx)
-                        viewModel.dismissColorOptions()
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, StudioBorder),
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Selector segmentado de paleta (TOP2 · 21 | EVO · 57)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = StudioSurfaceVariant,
+                    border = BorderStroke(1.dp, StudioBorderSubtle),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = PhotonAmber, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(tr("Bloquear / desbloquear objetos de este color"), color = StudioOnSurface)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Button(
+                            onClick = { viewModel.setPaletteMode(PaletteMode.TOP2) },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isTop2) PhotonCyan else Color.Transparent,
+                                contentColor = if (isTop2) StudioOnPrimary else StudioOnSurfaceMuted,
+                            ),
+                            elevation = null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_palette_top2"),
+                        ) {
+                            Text("TOP2 · ${PhotonPalette.TOP2_COLORS.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { viewModel.setPaletteMode(PaletteMode.EVO) },
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (!isTop2) PhotonFuchsia else Color.Transparent,
+                                contentColor = if (!isTop2) StudioOnPrimary else StudioOnSurfaceMuted,
+                            ),
+                            elevation = null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_palette_evo"),
+                        ) {
+                            Text("EVO · ${PhotonPalette.ALL_COLORS.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
 
-                if (state.protectedColors.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { viewModel.clearProtectedColors() },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, PhotonRose),
-                        modifier = Modifier.fillMaxWidth(),
+                // Tarjeta de Protección
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StudioSurfaceVariant,
+                    border = BorderStroke(1.dp, StudioBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Text(tr("Desproteger todos los colores (${state.protectedColors.size})"), color = PhotonRose)
+                        Text(
+                            text = tr("PROTECCIÓN"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PhotonAmber,
+                        )
+                        Button(
+                            onClick = { viewModel.toggleProtectColor(idx) },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isProtected) StudioSurfaceElevated else PhotonAmber,
+                                contentColor = if (isProtected) StudioOnSurface else StudioOnPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_toggle_protect_color"),
+                        ) {
+                            Icon(
+                                imageVector = if (isProtected) Icons.Filled.LockOpen else Icons.Filled.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isProtected) tr("Quitar protección") else tr("Proteger este color"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.protectAllActiveColors() },
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, PhotonAmber.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_dialog_protect_all_active"),
+                            ) {
+                                Text(
+                                    text = tr("Activos"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StudioOnSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.protectAllExcept(idx) },
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, PhotonCyan.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_protect_all_except"),
+                            ) {
+                                Text(
+                                    text = tr("Solo este libre"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PhotonCyan,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (state.protectedColors.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { viewModel.clearProtectedColors() },
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, PhotonRose.copy(alpha = 0.8f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tr("Desproteger todos (${state.protectedColors.size})"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PhotonRose,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Tarjeta de Acciones del color
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StudioSurfaceVariant,
+                    border = BorderStroke(1.dp, StudioBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            text = tr("ACCIONES"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PhotonCyan,
+                        )
+                        Button(
+                            onClick = { viewModel.openContourDialog(idx) },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PhotonEmerald,
+                                contentColor = StudioOnPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_open_contour"),
+                        ) {
+                            Icon(Icons.Filled.CropSquare, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("Contorno de este color…"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.setSecondaryColor(idx) },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, PhotonFuchsia.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_set_secondary_color"),
+                        ) {
+                            Icon(Icons.Filled.Palette, contentDescription = null, tint = PhotonFuchsia, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("Usar como Color 2 (secundario)"), style = MaterialTheme.typography.labelSmall, color = StudioOnSurface)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.toggleLockObjectsByColor(idx)
+                                viewModel.dismissColorOptions()
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, StudioBorder),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = PhotonAmber, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("Bloquear / desbloquear capas de este color"), style = MaterialTheme.typography.labelSmall, color = StudioOnSurface)
+                        }
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { viewModel.dismissColorOptions() }) {
-                Text(tr("Cerrar"), color = StudioOnSurfaceMuted)
+                Text(tr("Cerrar"), color = PhotonCyan, fontWeight = FontWeight.Bold)
             }
         },
     )

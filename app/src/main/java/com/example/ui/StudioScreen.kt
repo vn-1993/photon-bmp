@@ -161,7 +161,13 @@ fun StudioScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            viewModel.loadImageFromUri(context.contentResolver, uri)
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.loadImageFromUri(context.contentResolver, uri, context.applicationContext)
         }
     }
 
@@ -440,6 +446,10 @@ fun StudioScreen(
                     onShowLayersSheetChange = { showLayersSheet = it },
                     onToolsAnchorBounds = { tourToolsRect = it },
                     onColorsAnchorBounds = { tourColorsRect = it },
+                    onPerfectionClick = { showPerfectionStudio = true },
+                    onVectorizeClick = { viewModel.setShowVectorizeSourcePicker(true) },
+                    onCropClick = { viewModel.openCropDialog() },
+                    onEdgeCleanupClick = { viewModel.openEdgeCleanupDialog(com.example.engine.EdgeCleanupMode.DEJAG) },
                 )
 
                 // 5. Precision Pixel-by-Pixel Alignment Panel (replaces bottom dock while aligning)

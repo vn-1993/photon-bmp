@@ -66,7 +66,8 @@ private val EmeraldOk = Color(0xFF16A34A)
 private val VioletAi = Color(0xFF7C3AED)
 
 /**
- * Multi-color crisp CAD tool icon faithfully modeled after the Santoni Photon SM8-832 left toolbar.
+ * Ultra-minimalist thin-stroke CAD tool icons inspired by sleek radial/linear studio docks.
+ * Automatically adapts to Light and Dark themes via [tint].
  */
 @Composable
 fun PhotonDrawToolIcon(
@@ -74,9 +75,11 @@ fun PhotonDrawToolIcon(
     contentDescription: String? = null,
     size: Dp = 20.dp,
     enabled: Boolean = true,
+    tint: Color = StudioOnSurface,
     modifier: Modifier = Modifier,
 ) {
     val alpha = if (enabled) 1f else 0.35f
+    val fg = tint.copy(alpha = alpha)
     val semanticsMod = if (contentDescription != null) {
         Modifier.semantics {
             this.contentDescription = contentDescription
@@ -94,221 +97,197 @@ fun PhotonDrawToolIcon(
         val w = this.size.width
         val h = this.size.height
         val s = minOf(w, h)
-        val strokeThin = (s * 0.085f).coerceAtLeast(1.3f)
-        val strokeMed = (s * 0.11f).coerceAtLeast(1.7f)
+        val sw = (s * 0.082f).coerceIn(1.4f, 2.8f)
 
         when (tool) {
             DrawTool.AREA_SELECT -> {
-                val pad = s * 0.16f
+                val pad = s * 0.18f
                 val box = s - pad * 2f
-                val dash = PathEffect.dashPathEffect(floatArrayOf(s * 0.13f, s * 0.09f))
-                drawRect(
-                    color = InkBlack.copy(alpha = alpha),
+                val dash = PathEffect.dashPathEffect(floatArrayOf(s * 0.12f, s * 0.09f))
+                drawRoundRect(
+                    color = fg,
                     topLeft = Offset(pad, pad),
                     size = Size(box, box),
-                    style = Stroke(width = strokeThin, pathEffect = dash),
+                    cornerRadius = CornerRadius(s * 0.08f, s * 0.08f),
+                    style = Stroke(width = sw, cap = StrokeCap.Round, pathEffect = dash),
                 )
-                // Tiny blue corner ticks
-                val c = s * 0.12f
-                drawRect(CobaltBlue.copy(alpha = alpha), Offset(pad - c * 0.3f, pad - c * 0.3f), Size(c, c))
-                drawRect(CobaltBlue.copy(alpha = alpha), Offset(w - pad - c * 0.7f, h - pad - c * 0.7f), Size(c, c))
             }
 
             DrawTool.SELECT -> {
                 val p = Path().apply {
-                    moveTo(s * 0.22f, s * 0.12f)
-                    lineTo(s * 0.22f, s * 0.80f)
-                    lineTo(s * 0.42f, s * 0.63f)
-                    lineTo(s * 0.56f, s * 0.88f)
-                    lineTo(s * 0.67f, s * 0.82f)
-                    lineTo(s * 0.53f, s * 0.58f)
-                    lineTo(s * 0.78f, s * 0.56f)
+                    moveTo(s * 0.24f, s * 0.14f)
+                    lineTo(s * 0.24f, s * 0.78f)
+                    lineTo(s * 0.43f, s * 0.61f)
+                    lineTo(s * 0.56f, s * 0.86f)
+                    lineTo(s * 0.66f, s * 0.80f)
+                    lineTo(s * 0.53f, s * 0.56f)
+                    lineTo(s * 0.77f, s * 0.54f)
                     close()
                 }
-                drawPath(p, Color.White.copy(alpha = alpha), style = Fill)
                 drawPath(
                     p,
-                    InkBlack.copy(alpha = alpha),
-                    style = Stroke(width = strokeThin, join = StrokeJoin.Miter),
+                    fg,
+                    style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
 
             DrawTool.PAN -> {
-                // Classic 4-way CAD crosshair arrows (Photon left rail)
                 val cx = w * 0.5f
                 val cy = h * 0.5f
-                val m = s * 0.14f
-                val ah = s * 0.14f
-                val col = InkNavy.copy(alpha = alpha)
-                drawLine(col, Offset(m, cy), Offset(w - m, cy), strokeMed, StrokeCap.Square)
-                drawLine(col, Offset(cx, m), Offset(cx, h - m), strokeMed, StrokeCap.Square)
-                // Arrowheads
-                val arrows = Path().apply {
-                    moveTo(cx, m * 0.6f); lineTo(cx - ah, m + ah * 0.7f); lineTo(cx + ah, m + ah * 0.7f); close()
-                    moveTo(cx, h - m * 0.6f); lineTo(cx - ah, h - m - ah * 0.7f); lineTo(cx + ah, h - m - ah * 0.7f); close()
-                    moveTo(m * 0.6f, cy); lineTo(m + ah * 0.7f, cy - ah); lineTo(m + ah * 0.7f, cy + ah); close()
-                    moveTo(w - m * 0.6f, cy); lineTo(w - m - ah * 0.7f, cy - ah); lineTo(w - m - ah * 0.7f, cy + ah); close()
+                val m = s * 0.16f
+                val ah = s * 0.12f
+                drawLine(fg, Offset(m, cy), Offset(w - m, cy), sw, StrokeCap.Round)
+                drawLine(fg, Offset(cx, m), Offset(cx, h - m), sw, StrokeCap.Round)
+                // Minimalist open chevron arrowheads
+                val chev = Path().apply {
+                    moveTo(cx - ah, m + ah); lineTo(cx, m); lineTo(cx + ah, m + ah)
+                    moveTo(cx - ah, h - m - ah); lineTo(cx, h - m); lineTo(cx + ah, h - m - ah)
+                    moveTo(m + ah, cy - ah); lineTo(m, cy); lineTo(m + ah, cy + ah)
+                    moveTo(w - m - ah, cy - ah); lineTo(w - m, cy); lineTo(w - m - ah, cy + ah)
                 }
-                drawPath(arrows, CobaltBlue.copy(alpha = alpha), style = Fill)
+                drawPath(chev, fg, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
 
             DrawTool.LINE -> {
-                // Crisp diagonal navy CAD line with subtle pixel endpoints
                 drawLine(
-                    color = InkNavy.copy(alpha = alpha),
-                    start = Offset(s * 0.17f, s * 0.83f),
-                    end = Offset(s * 0.83f, s * 0.17f),
-                    strokeWidth = strokeMed * 1.1f,
-                    cap = StrokeCap.Square,
+                    color = fg,
+                    start = Offset(s * 0.20f, s * 0.80f),
+                    end = Offset(s * 0.80f, s * 0.20f),
+                    strokeWidth = sw * 1.08f,
+                    cap = StrokeCap.Round,
                 )
-                val node = s * 0.13f
-                drawRect(CobaltBlue.copy(alpha = alpha), Offset(s * 0.12f, s * 0.76f), Size(node, node))
-                drawRect(CobaltBlue.copy(alpha = alpha), Offset(s * 0.76f, s * 0.12f), Size(node, node))
             }
 
             DrawTool.CURVE -> {
-                // Classic smooth cobalt Bezier S-curve wave
                 val p = Path().apply {
-                    moveTo(s * 0.15f, s * 0.78f)
-                    cubicTo(s * 0.18f, s * 0.16f, s * 0.56f, s * 0.18f, s * 0.52f, s * 0.52f)
-                    cubicTo(s * 0.48f, s * 0.84f, s * 0.82f, s * 0.84f, s * 0.86f, s * 0.22f)
+                    moveTo(s * 0.18f, s * 0.74f)
+                    cubicTo(s * 0.20f, s * 0.16f, s * 0.54f, s * 0.18f, s * 0.50f, s * 0.50f)
+                    cubicTo(s * 0.46f, s * 0.82f, s * 0.80f, s * 0.84f, s * 0.82f, s * 0.26f)
                 }
                 drawPath(
                     path = p,
-                    color = CobaltBlue.copy(alpha = alpha),
-                    style = Stroke(width = strokeMed, cap = StrokeCap.Round),
+                    color = fg,
+                    style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
-                val r = s * 0.08f
-                drawCircle(PencilRed.copy(alpha = alpha), r, Offset(s * 0.15f, s * 0.78f))
-                drawCircle(PencilRed.copy(alpha = alpha), r, Offset(s * 0.86f, s * 0.22f))
+                drawCircle(fg, s * 0.07f, Offset(s * 0.18f, s * 0.74f), style = Stroke(sw * 0.9f))
+                drawCircle(fg, s * 0.07f, Offset(s * 0.82f, s * 0.26f), style = Stroke(sw * 0.9f))
             }
 
             DrawTool.RECT -> {
-                val pad = s * 0.16f
-                drawRect(
-                    color = Color.White.copy(alpha = 0.65f * alpha),
+                val pad = s * 0.19f
+                drawRoundRect(
+                    color = fg,
                     topLeft = Offset(pad, pad),
                     size = Size(s - pad * 2f, s - pad * 2f),
-                )
-                drawRect(
-                    color = CobaltBlue.copy(alpha = alpha),
-                    topLeft = Offset(pad, pad),
-                    size = Size(s - pad * 2f, s - pad * 2f),
-                    style = Stroke(width = strokeMed),
+                    cornerRadius = CornerRadius(s * 0.06f, s * 0.06f),
+                    style = Stroke(width = sw, join = StrokeJoin.Round),
                 )
             }
 
             DrawTool.ELLIPSE -> {
-                val padX = s * 0.14f
-                val padY = s * 0.18f
+                val pad = s * 0.17f
                 drawOval(
-                    color = Color.White.copy(alpha = 0.65f * alpha),
-                    topLeft = Offset(padX, padY),
-                    size = Size(s - padX * 2f, s - padY * 2f),
-                )
-                drawOval(
-                    color = CobaltBlue.copy(alpha = alpha),
-                    topLeft = Offset(padX, padY),
-                    size = Size(s - padX * 2f, s - padY * 2f),
-                    style = Stroke(width = strokeMed),
+                    color = fg,
+                    topLeft = Offset(pad, pad),
+                    size = Size(s - pad * 2f, s - pad * 2f),
+                    style = Stroke(width = sw),
                 )
             }
 
             DrawTool.TRIANGLE -> {
                 val p = Path().apply {
-                    moveTo(s * 0.5f, s * 0.15f)
-                    lineTo(s * 0.86f, s * 0.83f)
-                    lineTo(s * 0.14f, s * 0.83f)
+                    moveTo(s * 0.50f, s * 0.17f)
+                    lineTo(s * 0.84f, s * 0.80f)
+                    lineTo(s * 0.16f, s * 0.80f)
                     close()
                 }
-                drawPath(p, Color.White.copy(alpha = 0.65f * alpha), style = Fill)
-                drawPath(p, CobaltBlue.copy(alpha = alpha), style = Stroke(width = strokeMed, join = StrokeJoin.Miter))
+                drawPath(p, fg, style = Stroke(width = sw, join = StrokeJoin.Round))
             }
 
             DrawTool.FREEHAND -> {
-                // Signature Photon tilted Red / Yellow / Blue pixel-style pencil!
+                // Sleek minimalist diagonal outline pencil
                 val body = Path().apply {
-                    moveTo(s * 0.25f, s * 0.16f)
-                    lineTo(s * 0.72f, s * 0.63f)
-                    lineTo(s * 0.59f, s * 0.76f)
-                    lineTo(s * 0.12f, s * 0.29f)
+                    moveTo(s * 0.20f, s * 0.80f)
+                    lineTo(s * 0.26f, s * 0.60f)
+                    lineTo(s * 0.68f, s * 0.18f)
+                    lineTo(s * 0.82f, s * 0.32f)
+                    lineTo(s * 0.40f, s * 0.74f)
                     close()
                 }
-                drawPath(body, PencilRed.copy(alpha = alpha), style = Fill)
-                val shade = Path().apply {
-                    moveTo(s * 0.12f, s * 0.29f)
-                    lineTo(s * 0.59f, s * 0.76f)
-                    lineTo(s * 0.54f, s * 0.81f)
-                    lineTo(s * 0.09f, s * 0.35f)
-                    close()
-                }
-                drawPath(shade, PencilDarkRed.copy(alpha = alpha), style = Fill)
-                val tip = Path().apply {
-                    moveTo(s * 0.72f, s * 0.63f)
-                    lineTo(s * 0.87f, s * 0.87f)
-                    lineTo(s * 0.59f, s * 0.76f)
-                    close()
-                }
-                drawPath(tip, PencilYellow.copy(alpha = alpha), style = Fill)
-                val lead = Path().apply {
-                    moveTo(s * 0.80f, s * 0.76f)
-                    lineTo(s * 0.89f, s * 0.89f)
-                    lineTo(s * 0.74f, s * 0.83f)
-                    close()
-                }
-                drawPath(lead, CobaltBlue.copy(alpha = alpha), style = Fill)
-                drawPath(body, InkBlack.copy(alpha = 0.65f * alpha), style = Stroke(width = strokeThin * 0.75f))
+                drawPath(body, fg, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawLine(fg, Offset(s * 0.59f, s * 0.27f), Offset(s * 0.73f, s * 0.41f), sw, StrokeCap.Round)
             }
 
             DrawTool.FILL -> {
-                drawPhotonPaintBucket(s = s, alpha = alpha, splashColor = CobaltBlue, showSecondDrop = false)
+                // Clean minimalist paint bucket + droplet
+                val bucket = Path().apply {
+                    moveTo(s * 0.18f, s * 0.48f)
+                    lineTo(s * 0.49f, s * 0.19f)
+                    lineTo(s * 0.74f, s * 0.44f)
+                    lineTo(s * 0.43f, s * 0.73f)
+                    close()
+                }
+                drawPath(bucket, fg, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawLine(fg, Offset(s * 0.34f, s * 0.32f), Offset(s * 0.48f, s * 0.14f), sw * 0.9f, StrokeCap.Round)
+                val drop = Path().apply {
+                    moveTo(s * 0.77f, s * 0.55f)
+                    cubicTo(s * 0.88f, s * 0.68f, s * 0.85f, s * 0.84f, s * 0.77f, s * 0.84f)
+                    cubicTo(s * 0.69f, s * 0.84f, s * 0.66f, s * 0.68f, s * 0.77f, s * 0.55f)
+                    close()
+                }
+                drawPath(drop, fg, style = Fill)
             }
 
             DrawTool.CONTOUR -> {
-                // Cuadro interior con su borde en OTRO color (el concepto v7):
-                // región azul rodeada por un contorno rojo grueso hacia afuera.
-                val pad = s * 0.30f
-                drawRect(
-                    color = CobaltBlue.copy(alpha = alpha),
-                    topLeft = Offset(pad, pad),
-                    size = Size(s - pad * 2f, s - pad * 2f),
-                )
-                val outPad = s * 0.10f
-                drawRect(
-                    color = PencilRed.copy(alpha = alpha),
+                // Minimalist bold outer frame (matching reference dock)
+                val outPad = s * 0.16f
+                drawRoundRect(
+                    color = fg,
                     topLeft = Offset(outPad, outPad),
                     size = Size(s - outPad * 2f, s - outPad * 2f),
-                    style = Stroke(width = strokeMed * 1.5f),
+                    cornerRadius = CornerRadius(s * 0.08f, s * 0.08f),
+                    style = Stroke(width = sw * 1.55f, join = StrokeJoin.Round),
                 )
             }
 
             DrawTool.FILL_COLOR -> {
-                drawPhotonPaintBucket(s = s, alpha = alpha, splashColor = PencilRed, showSecondDrop = true)
+                // Minimalist bucket + tiny swap arrows
+                val bucket = Path().apply {
+                    moveTo(s * 0.16f, s * 0.44f)
+                    lineTo(s * 0.43f, s * 0.18f)
+                    lineTo(s * 0.64f, s * 0.39f)
+                    lineTo(s * 0.37f, s * 0.65f)
+                    close()
+                }
+                drawPath(bucket, fg, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                // Swap arrows bottom-right
+                drawLine(fg, Offset(s * 0.52f, s * 0.64f), Offset(s * 0.84f, s * 0.64f), sw * 0.9f, StrokeCap.Round)
+                drawLine(fg, Offset(s * 0.75f, s * 0.56f), Offset(s * 0.84f, s * 0.64f), sw * 0.9f, StrokeCap.Round)
+                drawLine(fg, Offset(s * 0.52f, s * 0.80f), Offset(s * 0.84f, s * 0.80f), sw * 0.9f, StrokeCap.Round)
+                drawLine(fg, Offset(s * 0.61f, s * 0.88f), Offset(s * 0.52f, s * 0.80f), sw * 0.9f, StrokeCap.Round)
             }
 
             DrawTool.EYEDROPPER -> {
-                // Classic diagonal CAD pipette dropper
+                // Clean minimalist pipette
+                val p = Path().apply {
+                    moveTo(s * 0.20f, s * 0.80f)
+                    lineTo(s * 0.25f, s * 0.65f)
+                    lineTo(s * 0.61f, s * 0.29f)
+                    lineTo(s * 0.71f, s * 0.39f)
+                    lineTo(s * 0.35f, s * 0.75f)
+                    close()
+                }
+                drawPath(p, fg, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawLine(fg, Offset(s * 0.54f, s * 0.22f), Offset(s * 0.78f, s * 0.46f), sw, StrokeCap.Round)
                 val bulb = Path().apply {
-                    moveTo(s * 0.64f, s * 0.15f)
-                    lineTo(s * 0.85f, s * 0.36f)
-                    lineTo(s * 0.71f, s * 0.50f)
-                    lineTo(s * 0.50f, s * 0.29f)
+                    moveTo(s * 0.61f, s * 0.29f)
+                    lineTo(s * 0.71f, s * 0.19f)
+                    quadraticTo(s * 0.81f, s * 0.12f, s * 0.86f, s * 0.19f)
+                    quadraticTo(s * 0.90f, s * 0.26f, s * 0.81f, s * 0.34f)
+                    lineTo(s * 0.71f, s * 0.39f)
                     close()
                 }
-                drawPath(bulb, InkNavy.copy(alpha = alpha), style = Fill)
-                val tube = Path().apply {
-                    moveTo(s * 0.53f, s * 0.34f)
-                    lineTo(s * 0.66f, s * 0.47f)
-                    lineTo(s * 0.34f, s * 0.79f)
-                    lineTo(s * 0.17f, s * 0.83f)
-                    lineTo(s * 0.21f, s * 0.66f)
-                    close()
-                }
-                drawPath(tube, Color.White.copy(alpha = alpha), style = Fill)
-                drawPath(tube, InkBlack.copy(alpha = alpha), style = Stroke(width = strokeThin))
-                // Color drop at pipette tip
-                drawCircle(PencilYellow.copy(alpha = alpha), s * 0.09f, Offset(s * 0.18f, s * 0.85f))
-                drawCircle(InkBlack.copy(alpha = 0.7f * alpha), s * 0.09f, Offset(s * 0.18f, s * 0.85f), style = Stroke(strokeThin * 0.65f))
+                drawPath(bulb, fg, style = Fill)
             }
         }
     }

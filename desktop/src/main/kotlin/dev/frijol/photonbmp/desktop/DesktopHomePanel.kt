@@ -71,7 +71,7 @@ class DesktopHomePanel(
             add(JLabel("Photon BMP · Windows Studio").apply {
                 foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 17)
             })
-            add(JLabel("Plantillas en la nube · SDI / DIS / PAT (asocia fotos con su .bmp)").apply {
+            add(JLabel("Estudio de diseño 8-bit exacto y trazado vectorial (sin anti-aliasing)").apply {
                 foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 12)
             })
         }
@@ -176,9 +176,9 @@ class DesktopHomePanel(
             catBar.add(btn)
         }
         addTab("Todos (${allItems.size})", null, Color(56, 189, 248))
-        addTab("SDI (${allItems.count { it.category == DesktopLibCategory.SDI }})", DesktopLibCategory.SDI, Color(56, 189, 248))
-        addTab("DIS (${allItems.count { it.category == DesktopLibCategory.DIS }})", DesktopLibCategory.DIS, Color(251, 191, 36))
-        addTab("PAT (${allItems.count { it.category == DesktopLibCategory.PAT }})", DesktopLibCategory.PAT, Color(52, 211, 153))
+        addTab("Plantillas (${allItems.count { it.category == DesktopLibCategory.SDI }})", DesktopLibCategory.SDI, Color(56, 189, 248))
+        addTab("Diseños (${allItems.count { it.category == DesktopLibCategory.DIS }})", DesktopLibCategory.DIS, Color(251, 191, 36))
+        addTab("Patrones (${allItems.count { it.category == DesktopLibCategory.PAT }})", DesktopLibCategory.PAT, Color(52, 211, 153))
         catBar.revalidate(); catBar.repaint()
     }
 
@@ -236,7 +236,12 @@ class DesktopHomePanel(
             DesktopLibCategory.DIS -> Color(251, 191, 36)
             DesktopLibCategory.PAT -> Color(52, 211, 153)
         }
-        topOverlay.add(JLabel(item.category.folderName).apply { foreground = catColor; font = Font("Segoe UI", Font.BOLD, 11) }, BorderLayout.WEST)
+        val catLabel = when (item.category) {
+            DesktopLibCategory.SDI -> "Plantilla"
+            DesktopLibCategory.DIS -> "Diseño"
+            DesktopLibCategory.PAT -> "Patrón"
+        }
+        topOverlay.add(JLabel(catLabel).apply { foreground = catColor; font = Font("Segoe UI", Font.BOLD, 11) }, BorderLayout.WEST)
         if (item.hasCompanionPhoto) {
             val toggleBtn = FlatButton("Ver BMP", bg = Color(44, 56, 76), cornerRadius = 6).apply {
                 font = Font("Segoe UI", Font.BOLD, 10)

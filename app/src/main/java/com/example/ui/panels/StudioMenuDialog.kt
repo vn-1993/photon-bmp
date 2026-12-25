@@ -19,20 +19,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.BorderOuter
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Flip
@@ -42,12 +37,11 @@ import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,9 +70,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
-import com.example.engine.EdgeCleanupMode
 import com.example.engine.MirrorMode
 import com.example.i18n.tr
+import com.example.library.RemoteDocsManager
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -95,9 +90,10 @@ import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceVariant
 
 /**
- * Menú organizado del estudio (se abre al tocar el ícono del lápiz Photon en la esquina superior izquierda).
- * Agrupa todas las funciones con nombres técnicos estándar (Photoshop / CorelDRAW / CAD textil)
- * e incluye un botón `ℹ️` en cada opción explicando para qué sirve.
+ * Menú principal minimalista (reducido y limpio):
+ * Las herramientas de dibujo y edición pro viven en el menú flotante en pantalla.
+ * `Manual de usuario` y `Video tutorial` aparecen automáticamente solo cuando
+ * tienen un enlace configurado en `docs/links.json` en GitHub.
  */
 @Composable
 fun StudioMenuDialog(
@@ -106,7 +102,7 @@ fun StudioMenuDialog(
     onOpenBmpClick: () -> Unit,
     onImportOverlayClick: () -> Unit,
     onSaveHubClick: () -> Unit,
-    onGalleryClick: () -> Unit,
+    onGalleryClick: () -> Unit = {},
     onStartGuidedTour: () -> Unit = {},
     onPerfectionClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
@@ -114,6 +110,11 @@ fun StudioMenuDialog(
     if (!state.showStudioMenu) return
     val context = LocalContext.current
     var expandedInfoId by remember { mutableStateOf<String?>(null) }
+    var docLinks by remember { mutableStateOf(RemoteDocsManager.getCachedLinks(context)) }
+
+    LaunchedEffect(state.showStudioMenu) {
+        docLinks = RemoteDocsManager.fetchLinks(context)
+    }
 
     Dialog(
         onDismissRequest = { viewModel.setShowStudioMenu(false) },
@@ -121,21 +122,21 @@ fun StudioMenuDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.92f)
+                .fillMaxWidth(0.90f)
+                .fillMaxHeight(0.88f)
                 .testTag("studio_menu_dialog"),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             color = StudioSurface,
             border = BorderStroke(1.dp, StudioBorderAccent),
-            shadowElevation = 22.dp,
+            shadowElevation = 24.dp,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Encabezado con marca + versión + análisis rápido de colores/pasada
+                // Encabezado compacto con nuevo ícono del lápiz
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(StudioSurfaceElevated)
-                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -160,7 +161,7 @@ fun StudioMenuDialog(
                                 color = StudioOnSurface,
                             )
                             Text(
-                                text = "${state.canvasWidth}×${state.canvasHeight} px · ${tr("Toca ℹ️ para ver qué hace cada función")}",
+                                text = "${state.canvasWidth}×${state.canvasHeight} px",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -171,14 +172,13 @@ fun StudioMenuDialog(
                     }
                 }
 
-                // Tarjeta de análisis rápido de colores por pasada (muy útil para calcetín / Jacquard!)
                 state.courseColorStats?.let { stats ->
                     Surface(
-                        color = PhotonCyan.copy(alpha = 0.10f),
+                        color = PhotonCyan.copy(alpha = 0.08f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "${tr("Colores en diseño")}: ${stats.totalUniqueColors} · ${tr("Máx. por pasada (fila)")}: ${stats.maxColorsInSingleRow} (Y=${stats.busiestRowY})",
+                            text = "${tr("Colores en diseño")}: ${stats.totalUniqueColors} · ${tr("Máx. por fila")}: ${stats.maxColorsInSingleRow} (Y=${stats.busiestRowY})",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = PhotonCyan,
@@ -194,13 +194,13 @@ fun StudioMenuDialog(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    MenuSectionTitle(tr("ARCHIVO Y PLANTILLAS"))
+                    MenuSectionTitle(tr("ARCHIVO"))
                     MenuOptionCard(
                         id = "home",
-                        title = tr("Inicio · Plantillas (SDI / DIS / PAT)"),
-                        info = tr("Abre el catálogo visual conectado a GitHub donde se ven tus fotos asociadas a cada BMP."),
+                        title = tr("Inicio · Recientes y Plantillas"),
+                        info = tr("Vuelve a la pantalla principal con tus últimos trabajos abiertos y el catálogo de plantillas."),
                         icon = Icons.Filled.Home,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -212,8 +212,8 @@ fun StudioMenuDialog(
                     )
                     MenuOptionCard(
                         id = "new",
-                        title = tr("Nuevo Lienzo (Santoni / Calcetín)"),
-                        info = tr("Crea un BMP indexado desde cero eligiendo agujas × pasadas (1440×4360, 168×220 calcetín, etc.)."),
+                        title = tr("Nuevo Lienzo"),
+                        info = tr("Crea un BMP 8-bit exacto desde cero eligiendo el ancho y alto en píxeles."),
                         icon = Icons.Filled.AddBox,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -226,7 +226,7 @@ fun StudioMenuDialog(
                     MenuOptionCard(
                         id = "open",
                         title = tr("Abrir BMP / Imagen"),
-                        info = tr("Abre cualquier BMP 8-bit sin pérdida (estándar o comprimido RLE8) o convierte PNG/JPG a paleta Photon."),
+                        info = tr("Abre cualquier BMP 8-bit sin pérdida (estándar o RLE8) o convierte una imagen JPG/PNG a paleta exacta."),
                         icon = Icons.Filled.FolderOpen,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -239,7 +239,7 @@ fun StudioMenuDialog(
                     MenuOptionCard(
                         id = "import",
                         title = tr("Importar Capa Encima"),
-                        info = tr("Coloca un logo, dibujo técnico o motivo sobre tu BMP actual con alineación píxel a píxel."),
+                        info = tr("Coloca un logo, dibujo o motivo sobre tu diseño actual con alineación píxel a píxel."),
                         icon = Icons.Filled.AddPhotoAlternate,
                         accent = PhotonMagenta,
                         expandedId = expandedInfoId,
@@ -250,22 +250,9 @@ fun StudioMenuDialog(
                         },
                     )
                     MenuOptionCard(
-                        id = "gallery",
-                        title = tr("Galería (Convertir a BMP)"),
-                        info = tr("Explora las fotos recientes del teléfono y tu carpeta SDI/DIS para cuantizarlas a paleta exacta."),
-                        icon = Icons.Filled.PhotoLibrary,
-                        accent = PhotonAmber,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            onGalleryClick()
-                        },
-                    )
-                    MenuOptionCard(
                         id = "save",
-                        title = tr("Guardar / Exportar BMP (Estándar o RLE8)"),
-                        info = tr("Guarda tu archivo en BMP 8-bit clásico, BMP comprimido sin pérdida (RLE8, hasta 85% menos peso), SDI o DIS."),
+                        title = tr("Guardar / Exportar"),
+                        info = tr("Guarda en BMP 8-bit clásico, comprimido sin pérdida (RLE8, hasta 85% menos peso) u otros formatos compatibles."),
                         icon = Icons.Filled.Save,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -275,26 +262,10 @@ fun StudioMenuDialog(
                             onSaveHubClick()
                         },
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    MenuSectionTitle(tr("EDICIÓN Y LIMPIEZA PRO (1:1)"))
-                    MenuOptionCard(
-                        id = "perfection",
-                        title = tr("Perfección (Auto + Capas)"),
-                        info = tr("Ejecuta toda la limpieza en automático y te permite separar el diseño en capas por color con opacidad y cambio de fondo."),
-                        icon = Icons.Filled.AutoAwesome,
-                        accent = PhotonFuchsia,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            onPerfectionClick()
-                        },
-                    )
                     MenuOptionCard(
                         id = "batch_compress",
                         title = tr("Compresión Masiva (RLE8)"),
-                        info = tr("Comprime todos los archivos .bmp de una carpeta a RLE8 sin pérdida dentro de RLE8_Comprimidos sin tocar los originales."),
+                        info = tr("Comprime todos los archivos .bmp de una carpeta a RLE8 sin pérdida sin modificar los originales."),
                         icon = Icons.Filled.Compress,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -304,78 +275,13 @@ fun StudioMenuDialog(
                             onBatchCompressClick()
                         },
                     )
-                    MenuOptionCard(
-                        id = "crop",
-                        title = tr("Recortar Lienzo (Crop)"),
-                        info = tr("Recorta visualmente los 4 bordes del BMP o escribe las medidas exactas en píxeles (agujas × pasadas)."),
-                        icon = Icons.Filled.Crop,
-                        accent = PhotonCyan,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            viewModel.openCropDialog()
-                        },
-                    )
-                    MenuOptionCard(
-                        id = "dejag",
-                        title = tr("Refinar Bordes (De-jag)"),
-                        info = tr("Elimina escalones irregulares (dientes de sierra) en diagonales y curvas a 1:1 sin anti-aliasing ni romper líneas finas."),
-                        icon = Icons.Filled.AutoFixHigh,
-                        accent = PhotonCyan,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG)
-                        },
-                    )
-                    MenuOptionCard(
-                        id = "ortho",
-                        title = tr("Alinear Ortogonales (H/V)"),
-                        info = tr("Endereza rayas horizontales y verticales con desvíos largos de 1–4 px dejando intactas las diagonales y curvas."),
-                        icon = Icons.Filled.Straighten,
-                        accent = PhotonEmerald,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            viewModel.openEdgeCleanupDialog(EdgeCleanupMode.STRAIGHTEN_HV)
-                        },
-                    )
-                    MenuOptionCard(
-                        id = "clash",
-                        title = tr("Colisiones 8S"),
-                        info = tr("Cierra automáticamente bloques conectados de un color cuando chocan con una frontera (8 sistemas Santoni)."),
-                        icon = Icons.Filled.AutoFixHigh,
-                        accent = PhotonMagenta,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            viewModel.openEdgeCleanupDialog(EdgeCleanupMode.CLASH)
-                        },
-                    )
-                    MenuOptionCard(
-                        id = "trace",
-                        title = tr("Trazado Vectorial (PowerTRACE)"),
-                        info = tr("Convierte logos o ilustraciones a curvas Bézier editables (estilo CorelDRAW / Illustrator Image Trace) y exporta SVG."),
-                        icon = Icons.Filled.BorderOuter,
-                        accent = PhotonFuchsia,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = {
-                            viewModel.setShowStudioMenu(false)
-                            viewModel.setShowVectorizeSourcePicker(true)
-                        },
-                    )
 
                     Spacer(modifier = Modifier.height(4.dp))
-                    MenuSectionTitle(tr("VISTA, APARIENCIA E IDIOMA"))
+                    MenuSectionTitle(tr("VISTA Y APARIENCIA"))
                     MenuOptionCard(
                         id = "pixelgrid",
                         title = if (state.appearance.showPixelGrid) "${tr("Cuadrícula de Píxeles")}: ON" else "${tr("Cuadrícula de Píxeles")}: OFF",
-                        info = tr("Muestra líneas divisorias entre cada píxel (aguja/pasada) al acercar el zoom, igual que MS Paint y Photoshop."),
+                        info = tr("Muestra líneas divisorias entre cada píxel al hacer zoom, igual que MS Paint y Photoshop."),
                         icon = Icons.Filled.GridOn,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -386,8 +292,8 @@ fun StudioMenuDialog(
                     )
                     MenuOptionCard(
                         id = "guides",
-                        title = if (state.showGuides) "${tr("Guías Santoni")}: ON" else "${tr("Guías Santoni")}: OFF",
-                        info = tr("Muestra el eje central (50%) y los cuartos (25% / 75%) del cilindro sobre el lienzo."),
+                        title = if (state.showGuides) "${tr("Guías de Simetría")}: ON" else "${tr("Guías de Simetría")}: OFF",
+                        info = tr("Muestra el eje central (50%) y los cuartos (25% / 75%) sobre el lienzo."),
                         icon = Icons.Filled.ViewColumn,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -396,13 +302,13 @@ fun StudioMenuDialog(
                     )
                     val mirrorText = when (state.mirrorMode) {
                         MirrorMode.NONE -> tr("Sin espejo")
-                        MirrorMode.FACE -> tr("Cara 360|360")
-                        MirrorMode.CYLINDER -> tr("Cilindro 720|720")
+                        MirrorMode.FACE -> tr("Mitad")
+                        MirrorMode.CYLINDER -> tr("Completo")
                     }
                     MenuOptionCard(
                         id = "mirror",
                         title = "${tr("Espejo")}: $mirrorText",
-                        info = tr("Dibuja en espejo simultáneo por cara (360|360) o cilindro completo (720|720)."),
+                        info = tr("Dibuja simultáneamente en simetría sobre el eje vertical."),
                         icon = Icons.Filled.Flip,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -417,19 +323,9 @@ fun StudioMenuDialog(
                         },
                     )
                     MenuOptionCard(
-                        id = "loupe",
-                        title = if (state.loupeEnabled) "${tr("Lupa")}: ON (${state.loupeMag}×)" else "${tr("Lupa")}: OFF",
-                        info = tr("Activa la lupa de precisión al dibujar o rellenar para ver exactamente qué píxel estás tocando."),
-                        icon = Icons.Filled.Search,
-                        accent = PhotonAmber,
-                        expandedId = expandedInfoId,
-                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
-                        onClick = { viewModel.toggleLoupe() },
-                    )
-                    MenuOptionCard(
                         id = "theme",
                         title = tr("Apariencia y Tema"),
-                        info = tr("Personaliza el tema visual (Claro CAD, Oscuro Photoshop, Gris Neutro) y el color de fondo del lienzo."),
+                        info = tr("Personaliza el tema visual de toda la aplicación y el fondo del lienzo."),
                         icon = Icons.Filled.Palette,
                         accent = PhotonAmber,
                         expandedId = expandedInfoId,
@@ -442,7 +338,7 @@ fun StudioMenuDialog(
                     MenuOptionCard(
                         id = "lang",
                         title = "${tr("Idioma")}: ${state.effectiveLanguage.flag} ${state.effectiveLanguage.nativeName}",
-                        info = tr("Cambia al instante entre 9 idiomas (Español, English, اردو Urdu, Français, Português, Italiano, Türkçe, العربية, 中文)."),
+                        info = tr("Cambia entre 9 idiomas en tiempo real (Español, English, اردو, Français, Português, Italiano, Türkçe, العربية, 中文)."),
                         icon = Icons.Filled.Language,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -452,10 +348,13 @@ fun StudioMenuDialog(
                             viewModel.setShowLanguageDialog(true)
                         },
                     )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    MenuSectionTitle(tr("AYUDA Y ENLACES"))
                     MenuOptionCard(
                         id = "guided_tour",
                         title = tr("Visita guiada interactiva"),
-                        info = tr("Recorrido paso a paso que señala cada botón y te explica cómo usar los menús flotantes y el modo abanico."),
+                        info = tr("Recorrido paso a paso que te enseña los menús flotantes, el abanico giratorio y los gestos de pulsación larga."),
                         icon = Icons.Filled.HelpOutline,
                         accent = PhotonMagenta,
                         expandedId = expandedInfoId,
@@ -465,13 +364,50 @@ fun StudioMenuDialog(
                             onStartGuidedTour()
                         },
                     )
+
+                    // Enlaces condicionales: solo visibles cuando existe URL en docs/links.json!
+                    if (docLinks.manualUrl.isNotBlank()) {
+                        MenuOptionCard(
+                            id = "manual_url",
+                            title = tr("Manual de usuario"),
+                            info = tr("Abre la guía completa oficial de Photon BMP."),
+                            icon = Icons.Filled.MenuBook,
+                            accent = PhotonFuchsia,
+                            expandedId = expandedInfoId,
+                            onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                            onClick = {
+                                viewModel.setShowStudioMenu(false)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(docLinks.manualUrl)))
+                                }
+                            },
+                        )
+                    }
+                    if (docLinks.videoTutorialUrl.isNotBlank()) {
+                        MenuOptionCard(
+                            id = "video_tutorial",
+                            title = tr("Video tutorial"),
+                            info = tr("Abre el video tutorial oficial paso a paso."),
+                            icon = Icons.Filled.PlayCircle,
+                            accent = PhotonAmber,
+                            expandedId = expandedInfoId,
+                            onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                            onClick = {
+                                viewModel.setShowStudioMenu(false)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(docLinks.videoTutorialUrl)))
+                                }
+                            },
+                        )
+                    }
+
                     val sharePcTitle = tr("Enviar versión PC (Windows .exe)")
                     val sharePcLead = tr("Descarga Photon BMP para PC (Windows .exe portátil)")
                     val sharePcAll = tr("Todas las versiones")
                     MenuOptionCard(
                         id = "share_pc",
                         title = sharePcTitle,
-                        info = tr("Te envía por WhatsApp, correo o portapapeles el enlace directo para descargar Photon BMP en tu computadora Windows."),
+                        info = tr("Comparte el enlace directo para descargar Photon BMP en Windows."),
                         icon = Icons.Filled.DesktopWindows,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
@@ -494,7 +430,7 @@ fun StudioMenuDialog(
                     MenuOptionCard(
                         id = "update",
                         title = tr("Buscar actualizaciones"),
-                        info = tr("Comprueba si hay una versión más reciente en GitHub Releases y la descarga e instala directo en el teléfono."),
+                        info = tr("Comprueba si hay una versión nueva en GitHub Releases y la instala directamente."),
                         icon = Icons.Filled.SystemUpdate,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -524,7 +460,7 @@ fun StudioMenuDialog(
                                 color = StudioOnSurface,
                             )
                             Text(
-                                text = tr("Estudio CAD 8-bit exacto para tejido circular Santoni, calcetería y Jacquard. Sin anti-aliasing."),
+                                text = tr("Estudio de diseño pixel-exacto 8-bit y trazado vectorial sin anti-aliasing. Ideal para creadores digitales y perfecto para el rubro textil."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -558,7 +494,7 @@ fun StudioMenuDialog(
                                 icon = Icons.Filled.Chat,
                                 accent = PhotonEmerald,
                                 title = "WhatsApp · +52 445 122 9267",
-                                subtitle = tr("Solo soporte técnico y diseño textil (no ventas ni spam)"),
+                                subtitle = tr("Solo soporte técnico (no ventas ni spam)"),
                                 onClick = {
                                     runCatching {
                                         context.startActivity(
