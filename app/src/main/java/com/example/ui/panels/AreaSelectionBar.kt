@@ -195,6 +195,14 @@ fun InlineAreaSelectionBar(
                         color = StudioOnSurfaceMuted,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    AreaActionChip(
+                        label = tr("Cerrar"),
+                        icon = Icons.Filled.Close,
+                        accent = PhotonRose,
+                        selected = false,
+                        testTag = "btn_area_exit_tool",
+                        onClick = { viewModel.setTool(DrawTool.SELECT) },
+                    )
                 }
             }
 

@@ -21,10 +21,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -39,18 +37,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,9 +57,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Rect
@@ -97,16 +95,11 @@ import com.example.ui.theme.PhotonDrawToolIcon
 import com.example.ui.theme.PhotonEmerald
 import com.example.ui.theme.PhotonEmeraldContainer
 import com.example.ui.theme.PhotonFuchsia
-import com.example.ui.theme.PhotonGold
-import com.example.ui.theme.PhotonLime
 import com.example.ui.theme.PhotonMagenta
-import com.example.ui.theme.PhotonOrange
-import com.example.ui.theme.PhotonPink
 import com.example.ui.theme.PhotonRose
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioBorderAccent
-import com.example.ui.theme.StudioBorderSubtle
 import com.example.ui.theme.StudioOnPrimary
 import com.example.ui.theme.StudioOnSurface
 import com.example.ui.theme.StudioOnSurfaceMuted
@@ -123,7 +116,7 @@ import kotlin.math.sin
 /**
  * 8 posiciones magnéticas de anclaje para los 2 menús flotantes (Herramientas y Colores):
  * - 4 lados: se despliegan como barra compacta vertical u horizontal.
- * - 4 esquinas: se despliegan en **Modo Abanico Radial** hacia el centro de la pantalla.
+ * - 4 esquinas: se despliegan en **Modo Abanico Radial** en 3 arcos bien espaciados sin encimarse.
  */
 enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
     LEFT("left", false),
@@ -151,11 +144,9 @@ enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
         fun fromId(id: String?, fallback: MagneticAnchor): MagneticAnchor =
             entries.firstOrNull { it.id == id } ?: fallback
 
-        /**
-         * Calcula el imán más cercano (4 esquinas con zona del 26%, o el borde más cercano).
-         */
+        /** Calcula el imán más cercano (4 esquinas con zona del 26%, o el borde más cercano). */
         fun snapTo(x: Float, y: Float, width: Float, height: Float): MagneticAnchor {
-            if (width <= 1f || height <= 1f) return BOTTOM_LEFT
+            if (width <= 1f || height <= 1f) return LEFT
             val nx = (x / width).coerceIn(0f, 1f)
             val ny = (y / height).coerceIn(0f, 1f)
             val cornerZone = 0.26f
@@ -183,18 +174,37 @@ enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
                 }
             }
         }
+
+        /**
+         * Calcula posiciones (dx, dy) en dp para [count] elementos en un arco de radio [radiusDp],
+         * garantizando distribución uniforme y amplia separación en cualquier esquina.
+         */
+        fun computeArcOffsetsDp(
+            anchor: MagneticAnchor,
+            radiusDp: Float,
+            count: Int,
+        ): List<Pair<Float, Float>> {
+            if (count <= 0) return emptyList()
+            val (startDeg, endDeg) = anchor.fanAngleRangeDeg()
+            return List(count) { idx ->
+                val t = if (count > 1) idx.toFloat() / (count - 1) else 0.5f
+                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
+                (cos(rad) * radiusDp).toFloat() to (sin(rad) * radiusDp).toFloat()
+            }
+        }
     }
 }
 
 object MagneticDockPreferences {
-    private const val PREFS = "photon_magnetic_docks_v25"
+    private const val PREFS = "photon_magnetic_docks_v26"
     private const val KEY_TOOLS = "tools_anchor"
     private const val KEY_COLORS = "colors_anchor"
 
+    // Por defecto: Herramientas en el borde izquierdo y Colores en el derecho (ambos arrastrables a los 4 lados y 4 esquinas!)
     fun loadToolsAnchor(context: Context): MagneticAnchor =
         MagneticAnchor.fromId(
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TOOLS, null),
-            MagneticAnchor.BOTTOM_LEFT,
+            MagneticAnchor.LEFT,
         )
 
     fun loadColorsAnchor(context: Context): MagneticAnchor =
@@ -218,16 +228,36 @@ private data class CanvasToolEntry(
     val tag: String,
 )
 
-// Exclusivamente herramientas de dibujo/selección/edición directa sobre el lienzo (cero duplicados del menú hamburguesa).
-private val INNER_FAN_TOOLS = listOf(
+// 3 arcos radiales bien espaciados (3 + 5 + 6 = 14 espacios de 46dp con >= 54dp entre centros: CERO amontonamiento!)
+private val FAN_ARC_1_TOOLS = listOf(
     CanvasToolEntry(DrawTool.SELECT, "Selec.", "fab_tool_select"),
-    CanvasToolEntry(DrawTool.AREA_SELECT, "Área", "fab_tool_area"),
     CanvasToolEntry(DrawTool.CURVE, "Curva", "fab_tool_curve"),
-    CanvasToolEntry(DrawTool.LINE, "Línea", "fab_tool_line"),
     CanvasToolEntry(DrawTool.FREEHAND, "Trazo", "fab_tool_brush"),
 )
 
-private val OUTER_FAN_TOOLS = listOf(
+private val FAN_ARC_2_TOOLS = listOf(
+    CanvasToolEntry(DrawTool.AREA_SELECT, "Área", "fab_tool_area"),
+    CanvasToolEntry(DrawTool.LINE, "Línea", "fab_tool_line"),
+    CanvasToolEntry(DrawTool.RECT, "Cuadro", "fab_tool_rect"),
+    CanvasToolEntry(DrawTool.FILL, "Bote de Pintura", "fab_tool_flood_fill"),
+    CanvasToolEntry(DrawTool.PAN, "Mover", "fab_tool_pan"),
+)
+
+private val FAN_ARC_3_TOOLS = listOf(
+    CanvasToolEntry(DrawTool.ELLIPSE, "Elipse", "fab_tool_ellipse"),
+    CanvasToolEntry(DrawTool.TRIANGLE, "Triángulo", "fab_tool_triangle"),
+    CanvasToolEntry(DrawTool.FILL_COLOR, "Reemplazar Color", "fab_tool_fill_color"),
+    CanvasToolEntry(DrawTool.EYEDROPPER, "Gotero", "fab_tool_eyedropper"),
+    CanvasToolEntry(DrawTool.CONTOUR, "Contorno", "fab_tool_contour"),
+)
+
+private val ALL_DOCK_TOOLS = listOf(
+    CanvasToolEntry(DrawTool.SELECT, "Selec.", "fab_tool_select"),
+    CanvasToolEntry(DrawTool.AREA_SELECT, "Área", "fab_tool_area"),
+    CanvasToolEntry(DrawTool.PAN, "Mover", "fab_tool_pan"),
+    CanvasToolEntry(DrawTool.CURVE, "Curva", "fab_tool_curve"),
+    CanvasToolEntry(DrawTool.LINE, "Línea", "fab_tool_line"),
+    CanvasToolEntry(DrawTool.FREEHAND, "Trazo", "fab_tool_brush"),
     CanvasToolEntry(DrawTool.RECT, "Cuadro", "fab_tool_rect"),
     CanvasToolEntry(DrawTool.ELLIPSE, "Elipse", "fab_tool_ellipse"),
     CanvasToolEntry(DrawTool.TRIANGLE, "Triángulo", "fab_tool_triangle"),
@@ -235,10 +265,7 @@ private val OUTER_FAN_TOOLS = listOf(
     CanvasToolEntry(DrawTool.FILL_COLOR, "Reemplazar Color", "fab_tool_fill_color"),
     CanvasToolEntry(DrawTool.EYEDROPPER, "Gotero", "fab_tool_eyedropper"),
     CanvasToolEntry(DrawTool.CONTOUR, "Contorno", "fab_tool_contour"),
-    CanvasToolEntry(DrawTool.PAN, "Mover", "fab_tool_pan"),
 )
-
-private val ALL_DOCK_TOOLS = INNER_FAN_TOOLS + OUTER_FAN_TOOLS
 
 private val STROKE_PRESETS = listOf(1, 2, 4, 8, 12, 20)
 
@@ -247,7 +274,8 @@ private val STROKE_PRESETS = listOf(1, 2, 4, 8, 12, 20)
  * 1) Menú de Herramientas (dibujo, formas, relleno, gotero, contorno, patterns, capas, grosor).
  * 2) Menú de Colores (paleta Santoni TOP2 / EVO con protección 🛡️).
  *
- * Ambos se pueden arrastrar y pegar a los **4 lados** (barra lineal) o a las **4 esquinas** (**Modo Abanico**).
+ * Ambos se arrastran suavemente sin perder el gesto y se pegan a los **4 lados** (barra lineal)
+ * o a las **4 esquinas** (**Modo Abanico** en 3 arcos amplios con cero amontonamiento).
  */
 @Composable
 fun BoxScope.MagneticFloatingMenusOverlay(
@@ -300,6 +328,32 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             MagneticAnchor.BOTTOM -> ((screenWpx - itemSizePx) * 0.5f) to (screenHpx - itemSizePx - botSafePx)
         }
 
+        // 0) Barras contextuales (Área / Objeto seleccionado) — siempre DEBAJO en Z-order y con margen
+        // para que NUNCA tapen ninguno de los 2 menús flotantes!
+        val bottomClearance = if (
+            toolsAnchor == MagneticAnchor.BOTTOM ||
+            colorsAnchor == MagneticAnchor.BOTTOM ||
+            toolsAnchor == MagneticAnchor.BOTTOM_LEFT ||
+            toolsAnchor == MagneticAnchor.BOTTOM_RIGHT ||
+            colorsAnchor == MagneticAnchor.BOTTOM_LEFT ||
+            colorsAnchor == MagneticAnchor.BOTTOM_RIGHT
+        ) 74.dp else 10.dp
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = bottomClearance),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                InlineAreaSelectionBar(state = state, viewModel = viewModel)
+                InlineSelectionQuickBar(state = state, viewModel = viewModel)
+            }
+        }
+
         // Vista previa visual de los 8 imanes mientras el usuario arrastra cualquiera de los 2 menús
         AnimatedVisibility(
             visible = draggingWhich != null,
@@ -312,15 +366,13 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             )
         }
 
-        // 1) MENÚ FLOTANTE DE COLORES (4 lados = riel / 4 esquinas = Modo Abanico)
+        // 1) MENÚ FLOTANTE DE COLORES (siempre vivo en el árbol durante el drag para NO cortar pointerInput!)
         FloatingColorsDock(
             state = state,
             viewModel = viewModel,
             anchor = colorsAnchor,
             expanded = colorsExpanded,
             isDragging = draggingWhich == "colors",
-            dragX = dragPosX,
-            dragY = dragPosY,
             screenWpx = screenWpx,
             screenHpx = screenHpx,
             topSafePx = topSafePx,
@@ -332,7 +384,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 if (next && toolsAnchor.isCorner) onToolsExpandedChange(false)
             },
             onStartDrag = {
-                val sizePx = with(density) { 54.dp.toPx() }
+                val sizePx = with(density) { 56.dp.toPx() }
                 val (ox, oy) = anchorOriginPx(colorsAnchor, sizePx)
                 dragPosX = ox
                 dragPosY = oy
@@ -342,9 +394,9 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
             onDragDelta = { dx, dy ->
-                dragPosX = (dragPosX + dx).coerceIn(0f, screenWpx - 40f)
-                dragPosY = (dragPosY + dy).coerceIn(topSafePx * 0.5f, screenHpx - 40f)
-                dragPreviewAnchor = MagneticAnchor.snapTo(dragPosX + 26f, dragPosY + 26f, screenWpx, screenHpx)
+                dragPosX = (dragPosX + dx).coerceIn(0f, screenWpx - 56f)
+                dragPosY = (dragPosY + dy).coerceIn(topSafePx * 0.4f, screenHpx - 56f)
+                dragPreviewAnchor = MagneticAnchor.snapTo(dragPosX + 28f, dragPosY + 28f, screenWpx, screenHpx)
             },
             onEndDrag = {
                 val target = dragPreviewAnchor ?: colorsAnchor
@@ -357,15 +409,13 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             onAnchorBounds = onColorsAnchorBounds,
         )
 
-        // 2) MENÚ FLOTANTE DE HERRAMIENTAS (4 lados = barra / 4 esquinas = Modo Abanico)
+        // 2) MENÚ FLOTANTE DE HERRAMIENTAS (siempre vivo en el árbol durante el drag para NO cortar pointerInput!)
         FloatingToolsDock(
             state = state,
             viewModel = viewModel,
             anchor = toolsAnchor,
             expanded = toolsExpanded,
             isDragging = draggingWhich == "tools",
-            dragX = dragPosX,
-            dragY = dragPosY,
             screenWpx = screenWpx,
             screenHpx = screenHpx,
             topSafePx = topSafePx,
@@ -383,7 +433,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 if (next && colorsAnchor.isCorner) onColorsExpandedChange(false)
             },
             onStartDrag = {
-                val sizePx = with(density) { 54.dp.toPx() }
+                val sizePx = with(density) { 56.dp.toPx() }
                 val (ox, oy) = anchorOriginPx(toolsAnchor, sizePx)
                 dragPosX = ox
                 dragPosY = oy
@@ -394,9 +444,9 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
             onDragDelta = { dx, dy ->
-                dragPosX = (dragPosX + dx).coerceIn(0f, screenWpx - 40f)
-                dragPosY = (dragPosY + dy).coerceIn(topSafePx * 0.5f, screenHpx - 40f)
-                dragPreviewAnchor = MagneticAnchor.snapTo(dragPosX + 26f, dragPosY + 26f, screenWpx, screenHpx)
+                dragPosX = (dragPosX + dx).coerceIn(0f, screenWpx - 56f)
+                dragPosY = (dragPosY + dy).coerceIn(topSafePx * 0.4f, screenHpx - 56f)
+                dragPreviewAnchor = MagneticAnchor.snapTo(dragPosX + 28f, dragPosY + 28f, screenWpx, screenHpx)
             },
             onEndDrag = {
                 val target = dragPreviewAnchor ?: toolsAnchor
@@ -409,7 +459,48 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             onAnchorBounds = onToolsAnchorBounds,
         )
 
-        // Micro-panel contextual de Grosor / Relleno (solo cuando se toca el botón de grosor)
+        // Fantasma flotante visible bajo el dedo mientras arrastras (hermano: NO destruye el pointerInput!)
+        if (draggingWhich == "tools") {
+            Surface(
+                modifier = Modifier
+                    .offset { IntOffset(dragPosX.roundToInt(), dragPosY.roundToInt()) }
+                    .size(56.dp),
+                shape = CircleShape,
+                color = PhotonCyanContainer,
+                border = BorderStroke(2.5.dp, PhotonCyan),
+                shadowElevation = 16.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    PhotonDrawToolIcon(tool = state.tool, size = 26.dp)
+                }
+            }
+        } else if (draggingWhich == "colors") {
+            val activeColor = PhotonPalette.colorForIndex(state.colorIdx)
+            Surface(
+                modifier = Modifier
+                    .offset { IntOffset(dragPosX.roundToInt(), dragPosY.roundToInt()) }
+                    .size(56.dp),
+                shape = CircleShape,
+                color = activeColor.composeColor,
+                border = BorderStroke(2.5.dp, PhotonCyan),
+                shadowElevation = 16.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "#${activeColor.idx}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+
+        // Micro-panel contextual de Grosor / Relleno
         if (showStrokePopover) {
             StrokeQuickPopover(
                 state = state,
@@ -417,11 +508,11 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 onDismiss = { showStrokePopover = false },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 72.dp),
+                    .padding(horizontal = 16.dp, vertical = 82.dp),
             )
         }
 
-        // Micro-panel contextual de Capas activas (solo cuando el usuario toca Capas)
+        // Micro-panel contextual de Capas activas
         if (showLayersSheet) {
             CompactLayersPopover(
                 state = state,
@@ -429,24 +520,8 @@ fun BoxScope.MagneticFloatingMenusOverlay(
                 onDismiss = { onShowLayersSheetChange(false) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 10.dp, vertical = 72.dp),
+                    .padding(horizontal = 10.dp, vertical = 82.dp),
             )
-        }
-
-        // Barras contextuales existentes cuando hay selección de objeto o área
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(bottom = if (toolsAnchor == MagneticAnchor.BOTTOM || colorsAnchor == MagneticAnchor.BOTTOM) 68.dp else 8.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                InlineAreaSelectionBar(state = state, viewModel = viewModel)
-                InlineSelectionQuickBar(state = state, viewModel = viewModel)
-            }
         }
     }
 }
@@ -459,38 +534,39 @@ private fun MagneticZonesPreviewOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = topMarginDp, bottom = 8.dp, start = 6.dp, end = 6.dp),
+            .padding(top = topMarginDp, bottom = 10.dp, start = 8.dp, end = 8.dp),
     ) {
         @Composable
         fun ZonePill(anchor: MagneticAnchor, label: String, alignment: Alignment) {
             val active = highlighted == anchor
             Surface(
                 modifier = Modifier.align(alignment),
-                shape = RoundedCornerShape(if (anchor.isCorner) 18.dp else 10.dp),
-                color = if (active) PhotonCyan.copy(alpha = 0.28f) else StudioSurface.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(if (anchor.isCorner) 20.dp else 10.dp),
+                color = if (active) PhotonCyan.copy(alpha = 0.32f) else StudioSurface.copy(alpha = 0.85f),
                 border = BorderStroke(
-                    width = if (active) 2.dp else 1.dp,
+                    width = if (active) 2.5.dp else 1.dp,
                     color = if (active) PhotonCyan else StudioBorder,
                 ),
+                shadowElevation = if (active) 8.dp else 2.dp,
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     color = if (active) PhotonCyan else StudioOnSurfaceMuted,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                 )
             }
         }
 
         val fanTxt = tr("Abanico")
         ZonePill(MagneticAnchor.TOP_LEFT, "◤ $fanTxt", Alignment.TopStart)
-        ZonePill(MagneticAnchor.TOP, "▲", Alignment.TopCenter)
+        ZonePill(MagneticAnchor.TOP, "▲ ${tr("Arr")}", Alignment.TopCenter)
         ZonePill(MagneticAnchor.TOP_RIGHT, "$fanTxt ◥", Alignment.TopEnd)
-        ZonePill(MagneticAnchor.LEFT, "◀", Alignment.CenterStart)
-        ZonePill(MagneticAnchor.RIGHT, "▶", Alignment.CenterEnd)
+        ZonePill(MagneticAnchor.LEFT, "◀ ${tr("Izq")}", Alignment.CenterStart)
+        ZonePill(MagneticAnchor.RIGHT, "${tr("Der")} ▶", Alignment.CenterEnd)
         ZonePill(MagneticAnchor.BOTTOM_LEFT, "◣ $fanTxt", Alignment.BottomStart)
-        ZonePill(MagneticAnchor.BOTTOM, "▼", Alignment.BottomCenter)
+        ZonePill(MagneticAnchor.BOTTOM, "▼ ${tr("Abj")}", Alignment.BottomCenter)
         ZonePill(MagneticAnchor.BOTTOM_RIGHT, "$fanTxt ◢", Alignment.BottomEnd)
     }
 }
@@ -502,8 +578,6 @@ private fun BoxScope.FloatingToolsDock(
     anchor: MagneticAnchor,
     expanded: Boolean,
     isDragging: Boolean,
-    dragX: Float,
-    dragY: Float,
     screenWpx: Float,
     screenHpx: Float,
     topSafePx: Float,
@@ -519,32 +593,18 @@ private fun BoxScope.FloatingToolsDock(
     onAnchorBounds: (Rect) -> Unit,
 ) {
     val density = LocalDensity.current
+    val curStartDrag by rememberUpdatedState(onStartDrag)
+    val curDragDelta by rememberUpdatedState(onDragDelta)
+    val curEndDrag by rememberUpdatedState(onEndDrag)
+
     val fanProgress by animateFloatAsState(
         targetValue = if (expanded && anchor.isCorner && !isDragging) 1f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "tools_fan_progress",
     )
 
-    if (isDragging) {
-        // Fantasma arrastrable ligero
-        Surface(
-            modifier = Modifier
-                .offset { IntOffset(dragX.roundToInt(), dragY.roundToInt()) }
-                .size(54.dp),
-            shape = CircleShape,
-            color = PhotonCyanContainer,
-            border = BorderStroke(2.dp, PhotonCyan),
-            shadowElevation = 14.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                PhotonDrawToolIcon(tool = state.tool, size = 24.dp)
-            }
-        }
-        return
-    }
-
     if (anchor.isCorner) {
-        val fabSizeDp = 54.dp
+        val fabSizeDp = 56.dp
         val fabSizePx = with(density) { fabSizeDp.toPx() }
         val (originX, originY) = when (anchor) {
             MagneticAnchor.TOP_LEFT -> sidePadPx to topSafePx
@@ -554,108 +614,134 @@ private fun BoxScope.FloatingToolsDock(
         }
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
-        val (startDeg, endDeg) = anchor.fanAngleRangeDeg()
 
-        // ARCOS RADIALES (MODO ABANICO)
+        // 3 ARCOS RADIALES AMPLIOS (radios 82 / 146 / 210 dp -> separación >= 54dp, CERO solapamiento!)
         if (fanProgress > 0.02f) {
-            val innerR = with(density) { 78.dp.toPx() } * fanProgress
-            val outerR = with(density) { 142.dp.toPx() } * fanProgress
-            val itemPx = with(density) { 42.dp.toPx() }
+            val orbWpx = with(density) { 52.dp.toPx() }
+            val orbHpx = with(density) { 56.dp.toPx() }
 
-            // Arco interior: 5 herramientas principales
-            INNER_FAN_TOOLS.forEachIndexed { idx, entry ->
-                val t = if (INNER_FAN_TOOLS.size > 1) idx.toFloat() / (INNER_FAN_TOOLS.size - 1) else 0.5f
-                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
-                val px = centerX + (cos(rad) * innerR).toFloat() - itemPx / 2f
-                val py = centerY + (sin(rad) * innerR).toFloat() - itemPx / 2f
-                FanToolOrb(
+            // Arco 1 (r = 82dp, 3 herramientas core)
+            val arc1Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 82f * fanProgress, FAN_ARC_1_TOOLS.size)
+            FAN_ARC_1_TOOLS.forEachIndexed { i, entry ->
+                val (dxDp, dyDp) = arc1Offsets[i]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
+                FanLabeledToolOrb(
                     tool = entry.tool,
                     label = tr(entry.label),
                     selected = state.tool == entry.tool,
                     scale = fanProgress,
                     tag = entry.tag,
                     modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
-                    onClick = {
-                        viewModel.setTool(entry.tool)
-                        onToggleExpanded()
-                    },
+                    onClick = { viewModel.setTool(entry.tool); onToggleExpanded() },
                 )
             }
 
-            // Arco exterior: resto de herramientas + Patterns + Capas + Grosor
-            val outerCount = OUTER_FAN_TOOLS.size + 3
-            OUTER_FAN_TOOLS.forEachIndexed { idx, entry ->
-                val t = idx.toFloat() / (outerCount - 1)
-                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
-                val px = centerX + (cos(rad) * outerR).toFloat() - itemPx / 2f
-                val py = centerY + (sin(rad) * outerR).toFloat() - itemPx / 2f
-                FanToolOrb(
+            // Arco 2 (r = 148dp, 5 herramientas)
+            val arc2Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 148f * fanProgress, FAN_ARC_2_TOOLS.size)
+            FAN_ARC_2_TOOLS.forEachIndexed { i, entry ->
+                val (dxDp, dyDp) = arc2Offsets[i]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
+                FanLabeledToolOrb(
                     tool = entry.tool,
                     label = tr(entry.label),
                     selected = state.tool == entry.tool,
                     scale = fanProgress,
                     tag = entry.tag,
                     modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
-                    onClick = {
-                        viewModel.setTool(entry.tool)
-                        onToggleExpanded()
-                    },
+                    onClick = { viewModel.setTool(entry.tool); onToggleExpanded() },
                 )
             }
 
-            // 3 acciones extra en el arco exterior: Patterns, Capas, Grosor
+            // Arco 3 (r = 216dp, 5 herramientas + Patterns + Capas + Grosor = 8 espacios en arco de 340dp -> 48dp c/u)
+            val totalArc3 = FAN_ARC_3_TOOLS.size + 3
+            val arc3Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 216f * fanProgress, totalArc3)
+            FAN_ARC_3_TOOLS.forEachIndexed { i, entry ->
+                val (dxDp, dyDp) = arc3Offsets[i]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
+                FanLabeledToolOrb(
+                    tool = entry.tool,
+                    label = tr(entry.label),
+                    selected = state.tool == entry.tool,
+                    scale = fanProgress,
+                    tag = entry.tag,
+                    modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
+                    onClick = { viewModel.setTool(entry.tool); onToggleExpanded() },
+                )
+            }
+
             val extraSpecs = listOf(
-                Triple(Icons.Filled.GridView, PhotonEmerald, "fab_tool_patterns") to {
+                Triple(Icons.Filled.GridView, PhotonEmerald, tr("Patterns")) to {
                     onToggleExpanded(); viewModel.setShowPatternLibrary(true)
                 },
-                Triple(Icons.Filled.Layers, PhotonMagenta, "fab_tool_layers") to {
+                Triple(Icons.Filled.Layers, PhotonMagenta, tr("Capas")) to {
                     onToggleLayers()
                 },
-                Triple(Icons.Filled.Tune, PhotonAmber, "fab_tool_stroke") to {
+                Triple(Icons.Filled.Tune, PhotonAmber, tr("Grosor")) to {
                     onToggleExpanded(); onToggleStrokePopover()
                 },
             )
             extraSpecs.forEachIndexed { eIdx, (spec, action) ->
-                val idx = OUTER_FAN_TOOLS.size + eIdx
-                val t = idx.toFloat() / (outerCount - 1)
-                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
-                val px = centerX + (cos(rad) * outerR).toFloat() - itemPx / 2f
-                val py = centerY + (sin(rad) * outerR).toFloat() - itemPx / 2f
-                Surface(
+                val (dxDp, dyDp) = arc3Offsets[FAN_ARC_3_TOOLS.size + eIdx]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
+                Column(
                     modifier = Modifier
                         .offset { IntOffset(px.roundToInt(), py.roundToInt()) }
                         .scale(fanProgress)
-                        .size(42.dp)
-                        .testTag(spec.third)
-                        .clip(CircleShape)
-                        .clickable(onClick = action),
-                    shape = CircleShape,
-                    color = StudioSurfaceElevated,
-                    border = BorderStroke(1.3.dp, spec.second),
-                    shadowElevation = 8.dp,
+                        .width(52.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(spec.first, contentDescription = null, tint = spec.second, modifier = Modifier.size(20.dp))
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = action),
+                        shape = CircleShape,
+                        color = StudioSurfaceElevated,
+                        border = BorderStroke(1.5.dp, spec.second),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(spec.first, contentDescription = spec.third, tint = spec.second, modifier = Modifier.size(21.dp))
+                        }
                     }
+                    Text(
+                        text = spec.third,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioOnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(StudioSurfaceElevated.copy(alpha = 0.88f))
+                            .padding(horizontal = 3.dp),
+                    )
                 }
             }
         }
 
-        // Botón ancla en esquina (arrastrable a cualquier lado o esquina!)
+        // Botón ancla en esquina (permanece en el árbol durante el drag con alpha 0.25f para NO cancelar el gesto!)
         Surface(
             modifier = Modifier
                 .offset { IntOffset(originX.roundToInt(), originY.roundToInt()) }
                 .size(fabSizeDp)
+                .alpha(if (isDragging) 0.2f else 1f)
                 .onGloballyPositioned { onAnchorBounds(it.boundsInRoot()) }
                 .testTag("btn_floating_tools_anchor")
-                .pointerInput(anchor) {
+                .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { onStartDrag() },
-                        onDragEnd = { onEndDrag() },
-                        onDragCancel = { onEndDrag() },
+                        onDragStart = { curStartDrag() },
+                        onDragEnd = { curEndDrag() },
+                        onDragCancel = { curEndDrag() },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            onDragDelta(dragAmount.x, dragAmount.y)
+                            curDragDelta(dragAmount.x, dragAmount.y)
                         },
                     )
                 }
@@ -670,7 +756,7 @@ private fun BoxScope.FloatingToolsDock(
                 if (expanded) {
                     Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = StudioOnPrimary, modifier = Modifier.size(24.dp))
                 } else {
-                    PhotonDrawToolIcon(tool = state.tool, size = 24.dp)
+                    PhotonDrawToolIcon(tool = state.tool, size = 25.dp)
                 }
             }
         }
@@ -685,14 +771,15 @@ private fun BoxScope.FloatingToolsDock(
         val padModifier = when (anchor) {
             MagneticAnchor.TOP -> Modifier.padding(top = 84.dp, start = 8.dp, end = 8.dp)
             MagneticAnchor.BOTTOM -> Modifier.padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
-            MagneticAnchor.LEFT -> Modifier.padding(start = 6.dp, top = 88.dp, bottom = 68.dp)
-            else -> Modifier.padding(end = 6.dp, top = 88.dp, bottom = 68.dp)
+            MagneticAnchor.LEFT -> Modifier.padding(start = 6.dp, top = 88.dp, bottom = 78.dp)
+            else -> Modifier.padding(end = 6.dp, top = 88.dp, bottom = 78.dp)
         }
         val barShape = RoundedCornerShape(12.dp)
         Surface(
             modifier = Modifier
                 .align(alignment)
                 .then(padModifier)
+                .alpha(if (isDragging) 0.25f else 1f)
                 .onGloballyPositioned { onAnchorBounds(it.boundsInRoot()) }
                 .testTag("btn_floating_tools_anchor"),
             shape = barShape,
@@ -719,7 +806,7 @@ private fun BoxScope.FloatingToolsDock(
             } else {
                 Column(
                     modifier = contentMod
-                        .heightIn(max = 410.dp)
+                        .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -755,7 +842,6 @@ private fun SideDockToolsItems(
             PhotonDrawToolIcon(tool = entry.tool, size = 21.dp)
         }
     }
-    // Patterns
     Box(
         modifier = Modifier
             .size(38.dp)
@@ -767,7 +853,6 @@ private fun SideDockToolsItems(
     ) {
         Icon(Icons.Filled.GridView, contentDescription = tr("Patterns"), tint = PhotonEmerald, modifier = Modifier.size(20.dp))
     }
-    // Capas
     Box(
         modifier = Modifier
             .size(38.dp)
@@ -790,7 +875,6 @@ private fun SideDockToolsItems(
             }
         }
     }
-    // Grosor / Relleno
     Box(
         modifier = Modifier
             .size(38.dp)
@@ -805,7 +889,7 @@ private fun SideDockToolsItems(
 }
 
 @Composable
-private fun FanToolOrb(
+private fun FanLabeledToolOrb(
     tool: DrawTool,
     label: String,
     selected: Boolean,
@@ -814,21 +898,41 @@ private fun FanToolOrb(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    Surface(
+    Column(
         modifier = modifier
             .scale(scale)
-            .size(42.dp)
-            .testTag(tag)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        shape = CircleShape,
-        color = if (selected) PhotonCyanContainer else StudioSurfaceElevated,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) PhotonCyan else StudioBorder),
-        shadowElevation = 8.dp,
+            .width(52.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            PhotonDrawToolIcon(tool = tool, contentDescription = label, size = 20.dp)
+        Surface(
+            modifier = Modifier
+                .size(44.dp)
+                .testTag(tag)
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            shape = CircleShape,
+            color = if (selected) PhotonCyanContainer else StudioSurfaceElevated,
+            border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) PhotonCyan else StudioBorder),
+            shadowElevation = 8.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                PhotonDrawToolIcon(tool = tool, contentDescription = label, size = 21.dp)
+            }
         }
+        Text(
+            text = label,
+            fontSize = 8.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (selected) PhotonCyan else StudioOnSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(StudioSurfaceElevated.copy(alpha = 0.88f))
+                .padding(horizontal = 3.dp),
+        )
     }
 }
 
@@ -840,8 +944,6 @@ private fun BoxScope.FloatingColorsDock(
     anchor: MagneticAnchor,
     expanded: Boolean,
     isDragging: Boolean,
-    dragX: Float,
-    dragY: Float,
     screenWpx: Float,
     screenHpx: Float,
     topSafePx: Float,
@@ -855,6 +957,10 @@ private fun BoxScope.FloatingColorsDock(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val curStartDrag by rememberUpdatedState(onStartDrag)
+    val curDragDelta by rememberUpdatedState(onDragDelta)
+    val curEndDrag by rememberUpdatedState(onEndDrag)
+
     val activeColor = PhotonPalette.colorForIndex(state.colorIdx)
     val paletteColors = if (state.paletteMode == PaletteMode.EVO) PhotonPalette.ALL_COLORS else PhotonPalette.TOP2_COLORS
 
@@ -864,25 +970,8 @@ private fun BoxScope.FloatingColorsDock(
         label = "colors_fan_progress",
     )
 
-    if (isDragging) {
-        Surface(
-            modifier = Modifier
-                .offset { IntOffset(dragX.roundToInt(), dragY.roundToInt()) }
-                .size(54.dp),
-            shape = CircleShape,
-            color = activeColor.composeColor,
-            border = BorderStroke(2.5.dp, PhotonCyan),
-            shadowElevation = 14.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text("#${activeColor.idx}", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 3.dp))
-            }
-        }
-        return
-    }
-
     if (anchor.isCorner) {
-        val fabSizeDp = 54.dp
+        val fabSizeDp = 56.dp
         val fabSizePx = with(density) { fabSizeDp.toPx() }
         val (originX, originY) = when (anchor) {
             MagneticAnchor.TOP_LEFT -> sidePadPx to topSafePx
@@ -892,21 +981,19 @@ private fun BoxScope.FloatingColorsDock(
         }
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
-        val (startDeg, endDeg) = anchor.fanAngleRangeDeg()
 
-        // MODO ABANICO RADIAL DE COLORES
+        // 3 ARCOS RADIALES AMPLIOS DE COLORES (3 + 5 + 7 = 15 elementos de 42dp con CERO solapamiento!)
         if (fanProgress > 0.02f) {
-            val innerColors = paletteColors.take(6)
-            val outerColors = paletteColors.drop(6).take(11)
-            val innerR = with(density) { 78.dp.toPx() } * fanProgress
-            val outerR = with(density) { 142.dp.toPx() } * fanProgress
-            val itemPx = with(density) { 38.dp.toPx() }
+            val arc1Colors = paletteColors.take(3)
+            val arc2Colors = paletteColors.drop(3).take(5)
+            val arc3Colors = paletteColors.drop(8).take(6)
+            val orbPx = with(density) { 42.dp.toPx() }
 
-            innerColors.forEachIndexed { idx, pc ->
-                val t = if (innerColors.size > 1) idx.toFloat() / (innerColors.size - 1) else 0.5f
-                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
-                val px = centerX + (cos(rad) * innerR).toFloat() - itemPx / 2f
-                val py = centerY + (sin(rad) * innerR).toFloat() - itemPx / 2f
+            val o1 = MagneticAnchor.computeArcOffsetsDp(anchor, 82f * fanProgress, arc1Colors.size)
+            arc1Colors.forEachIndexed { idx, pc ->
+                val (dxDp, dyDp) = o1[idx]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbPx / 2f
                 FanColorOrb(
                     idx = pc.idx,
                     color = pc.composeColor,
@@ -922,12 +1009,11 @@ private fun BoxScope.FloatingColorsDock(
                 )
             }
 
-            val outerTotal = outerColors.size + 1
-            outerColors.forEachIndexed { idx, pc ->
-                val t = idx.toFloat() / (outerTotal - 1)
-                val rad = (startDeg + (endDeg - startDeg) * t) * (PI / 180.0)
-                val px = centerX + (cos(rad) * outerR).toFloat() - itemPx / 2f
-                val py = centerY + (sin(rad) * outerR).toFloat() - itemPx / 2f
+            val o2 = MagneticAnchor.computeArcOffsetsDp(anchor, 144f * fanProgress, arc2Colors.size)
+            arc2Colors.forEachIndexed { idx, pc ->
+                val (dxDp, dyDp) = o2[idx]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbPx / 2f
                 FanColorOrb(
                     idx = pc.idx,
                     color = pc.composeColor,
@@ -943,15 +1029,35 @@ private fun BoxScope.FloatingColorsDock(
                 )
             }
 
-            // Último espacio del arco exterior: abrir opciones / TOP2-EVO
-            val lastRad = endDeg * (PI / 180.0)
-            val lpx = centerX + (cos(lastRad) * outerR).toFloat() - itemPx / 2f
-            val lpy = centerY + (sin(lastRad) * outerR).toFloat() - itemPx / 2f
+            val o3 = MagneticAnchor.computeArcOffsetsDp(anchor, 206f * fanProgress, arc3Colors.size + 1)
+            arc3Colors.forEachIndexed { idx, pc ->
+                val (dxDp, dyDp) = o3[idx]
+                val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
+                val py = centerY + with(density) { dyDp.dp.toPx() } - orbPx / 2f
+                FanColorOrb(
+                    idx = pc.idx,
+                    color = pc.composeColor,
+                    selected = pc.idx == state.colorIdx,
+                    isProtected = pc.idx in state.protectedColors,
+                    scale = fanProgress,
+                    modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
+                    onClick = { viewModel.setActiveColor(pc.idx, applyToSelected = true); onToggleExpanded() },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.openColorOptions(pc.idx)
+                    },
+                )
+            }
+
+            // Último espacio del arco 3: opciones / protección / paleta completa
+            val (ldx, ldy) = o3.last()
+            val lpx = centerX + with(density) { ldx.dp.toPx() } - orbPx / 2f
+            val lpy = centerY + with(density) { ldy.dp.toPx() } - orbPx / 2f
             Surface(
                 modifier = Modifier
                     .offset { IntOffset(lpx.roundToInt(), lpy.roundToInt()) }
                     .scale(fanProgress)
-                    .size(38.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .clickable { viewModel.openColorOptions(state.colorIdx) },
                 shape = CircleShape,
@@ -960,26 +1066,27 @@ private fun BoxScope.FloatingColorsDock(
                 shadowElevation = 8.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Shield, contentDescription = tr("Proteger"), tint = PhotonAmber, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Shield, contentDescription = tr("Proteger"), tint = PhotonAmber, modifier = Modifier.size(20.dp))
                 }
             }
         }
 
-        // Botón circular de color en la esquina (arrastrable a cualquier lado o esquina!)
+        // Botón circular de color en la esquina (permanece vivo durante drag!)
         Surface(
             modifier = Modifier
                 .offset { IntOffset(originX.roundToInt(), originY.roundToInt()) }
                 .size(fabSizeDp)
+                .alpha(if (isDragging) 0.2f else 1f)
                 .onGloballyPositioned { onAnchorBounds(it.boundsInRoot()) }
                 .testTag("btn_floating_colors_anchor")
-                .pointerInput(anchor) {
+                .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { onStartDrag() },
-                        onDragEnd = { onEndDrag() },
-                        onDragCancel = { onEndDrag() },
+                        onDragStart = { curStartDrag() },
+                        onDragEnd = { curEndDrag() },
+                        onDragCancel = { curEndDrag() },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            onDragDelta(dragAmount.x, dragAmount.y)
+                            curDragDelta(dragAmount.x, dragAmount.y)
                         },
                     )
                 }
@@ -998,7 +1105,7 @@ private fun BoxScope.FloatingColorsDock(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (expanded) {
-                    Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = PhotonCyan, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = PhotonCyan, modifier = Modifier.size(24.dp))
                 } else {
                     Text(
                         text = "${activeColor.idx}",
@@ -1036,14 +1143,15 @@ private fun BoxScope.FloatingColorsDock(
         val padModifier = when (anchor) {
             MagneticAnchor.TOP -> Modifier.padding(top = 84.dp, start = 8.dp, end = 8.dp)
             MagneticAnchor.BOTTOM -> Modifier.padding(bottom = 8.dp, start = 8.dp, end = 8.dp)
-            MagneticAnchor.LEFT -> Modifier.padding(start = 6.dp, top = 88.dp, bottom = 68.dp)
-            else -> Modifier.padding(end = 6.dp, top = 88.dp, bottom = 68.dp)
+            MagneticAnchor.LEFT -> Modifier.padding(start = 6.dp, top = 88.dp, bottom = 78.dp)
+            else -> Modifier.padding(end = 6.dp, top = 88.dp, bottom = 78.dp)
         }
         val railShape = RoundedCornerShape(10.dp)
         Surface(
             modifier = Modifier
                 .align(alignment)
                 .then(padModifier)
+                .alpha(if (isDragging) 0.25f else 1f)
                 .onGloballyPositioned { onAnchorBounds(it.boundsInRoot()) }
                 .testTag("btn_floating_colors_anchor"),
             shape = railShape,
@@ -1200,7 +1308,7 @@ private fun FanColorOrb(
     Surface(
         modifier = modifier
             .scale(scale)
-            .size(38.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = CircleShape,
@@ -1218,13 +1326,13 @@ private fun FanColorOrb(
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = "$idx",
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier
                     .clip(RoundedCornerShape(3.dp))
-                    .background(Color.Black.copy(alpha = 0.58f))
-                    .padding(horizontal = 2.5.dp),
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 3.dp),
             )
         }
     }
@@ -1236,19 +1344,23 @@ private fun DragGripChip(
     onDragDelta: (Float, Float) -> Unit,
     onEndDrag: () -> Unit,
 ) {
+    val curStart by rememberUpdatedState(onStartDrag)
+    val curDelta by rememberUpdatedState(onDragDelta)
+    val curEnd by rememberUpdatedState(onEndDrag)
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(36.dp)
+            .clip(RoundedCornerShape(7.dp))
             .background(StudioSurfaceVariant)
+            .border(1.dp, PhotonCyan.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { onStartDrag() },
-                    onDragEnd = { onEndDrag() },
-                    onDragCancel = { onEndDrag() },
+                    onDragStart = { curStart() },
+                    onDragEnd = { curEnd() },
+                    onDragCancel = { curEnd() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        onDragDelta(dragAmount.x, dragAmount.y)
+                        curDelta(dragAmount.x, dragAmount.y)
                     },
                 )
             },
@@ -1258,7 +1370,7 @@ private fun DragGripChip(
             imageVector = Icons.Filled.DragIndicator,
             contentDescription = tr("Arrastra a un lado o esquina"),
             tint = PhotonCyan,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(19.dp),
         )
     }
 }

@@ -91,5 +91,18 @@ class CanvasToolsEngineTest {
         assertTrue(MagneticAnchor.BOTTOM_LEFT.isCorner)
         assertTrue(MagneticAnchor.RIGHT.isVerticalSide)
         assertTrue(MagneticAnchor.TOP.isHorizontalSide)
+
+        // Verificar que los 3 arcos del Modo Abanico tienen amplia separación (sin solaparse!)
+        val arc1 = MagneticAnchor.computeArcOffsetsDp(MagneticAnchor.BOTTOM_LEFT, 82f, 3)
+        val arc2 = MagneticAnchor.computeArcOffsetsDp(MagneticAnchor.BOTTOM_LEFT, 148f, 5)
+        val arc3 = MagneticAnchor.computeArcOffsetsDp(MagneticAnchor.BOTTOM_LEFT, 216f, 8)
+        for (arc in listOf(arc1, arc2, arc3)) {
+            for (i in 0 until arc.size - 1) {
+                val dx = arc[i + 1].first - arc[i].first
+                val dy = arc[i + 1].second - arc[i].second
+                val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
+                assertTrue("Arc orbs must be >= 44dp apart, got $dist", dist >= 44.0)
+            }
+        }
     }
 }

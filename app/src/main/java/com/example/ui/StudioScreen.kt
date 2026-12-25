@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.engine.DrawTool
 import com.example.engine.SdiDisFolders
 import com.example.engine.StitchPattern
 import com.example.i18n.LanguagePreferences
@@ -302,6 +303,7 @@ fun StudioScreen(
         toolsMenuExpanded ||
         colorsMenuExpanded ||
         state.areaSelection != null ||
+        state.tool == DrawTool.AREA_SELECT ||
         state.pendingConfirmObjectId != null ||
         state.selectedId != null
 
@@ -338,6 +340,7 @@ fun StudioScreen(
             toolsMenuExpanded -> toolsMenuExpanded = false
             colorsMenuExpanded -> colorsMenuExpanded = false
             state.areaSelection != null -> viewModel.clearAreaSelection()
+            state.tool == DrawTool.AREA_SELECT -> viewModel.setTool(DrawTool.SELECT)
             state.pendingConfirmObjectId != null -> viewModel.confirmPendingObject()
             state.selectedId != null -> viewModel.selectObjectById(null)
         }
