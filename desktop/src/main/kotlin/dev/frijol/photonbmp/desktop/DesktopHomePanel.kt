@@ -32,6 +32,7 @@ class DesktopHomePanel(
     private val onNewCanvas: () -> Unit,
     private val onOpenLocalFile: () -> Unit,
     private val onBackToStudio: () -> Unit,
+    private val onShowAndroidQr: () -> Unit = {},
 ) : JPanel(BorderLayout()) {
 
     private var allItems: List<DesktopTemplateItem> = emptyList()
@@ -75,10 +76,14 @@ class DesktopHomePanel(
         brand.add(titleStack)
 
         val rightActions = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0)).apply { isOpaque = false }
+        val qrBtn = FlatButton("App Android (QR)", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153)).apply {
+            toolTipText = "Escanea el código QR para descargar el .apk en tu celular"
+            addActionListener { onShowAndroidQr() }
+        }
         val refreshBtn = FlatButton("Actualizar", bg = Color(44, 56, 76)).apply {
             addActionListener { loadLibrary(forceRefresh = true) }
         }
-        rightActions.add(backBtn); rightActions.add(refreshBtn)
+        rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
         titleRow.add(brand, BorderLayout.WEST)
         titleRow.add(rightActions, BorderLayout.EAST)
 

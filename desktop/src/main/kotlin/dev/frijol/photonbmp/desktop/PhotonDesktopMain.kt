@@ -88,6 +88,15 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
     private var filled = true
     private var mirrorMode = DesktopMirrorMode.NONE
     private var showGuides = true
+    private var showPixelGrid = true
+    private var canvasBgPresetIdx = 0
+    private val canvasBgPresets = arrayOf(
+        "Fondo: Oscuro CAD" to Color(30, 38, 52),
+        "Fondo: Gris 50%" to Color(112, 118, 128),
+        "Fondo: Carbón" to Color(22, 24, 28),
+        "Fondo: Negro puro" to Color(8, 10, 14),
+        "Fondo: Claro" to Color(216, 224, 236),
+    )
     private val protectedColors = LinkedHashSet<Int>()
 
     private val history = ArrayList<Pair<String, ByteArray>>()
@@ -119,6 +128,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             onNewCanvas = { showNewCanvasDialog() },
             onOpenLocalFile = { showOpenFileDialog() },
             onBackToStudio = { cards.show(rootCards, "STUDIO") },
+            onShowAndroidQr = { DesktopQrDialog(this).isVisible = true },
         )
 
         val studioPanel = buildStudioPanel()
@@ -147,17 +157,19 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         topBar.add(logoBtn)
         topBar.add(barBtn("Nuevo") { showNewCanvasDialog() })
         topBar.add(barBtn("Abrir") { showOpenFileDialog() })
-        topBar.add(barBtn("Guardar BMP", Color(5, 150, 105), Color(16, 185, 129)) { showSaveBmpDialog() })
+        topBar.add(barBtn("Guardar BMP", Color(5, 150, 105), Color(16, 185, 129)) { showSaveBmpDialog(compressedRle8 = false) })
+        topBar.add(barBtn("Guardar RLE8", Color(15, 118, 110), Color(45, 212, 191)) { showSaveBmpDialog(compressedRle8 = true) })
         topBar.add(Box.createHorizontalStrut(4))
         topBar.add(barBtn("Deshacer") { undo() })
         topBar.add(barBtn("Rehacer") { redo() })
         topBar.add(barBtn("Ajustar") { canvasView.fitToScreen() })
+        topBar.add(barBtn("Recortar", Color(2, 132, 199), Color(56, 189, 248)) { openCropDialog() })
         topBar.add(Box.createHorizontalStrut(4))
 
-        // Botones estrella: Limpieza 1:1 (Dentado, Rectas H/V, Choques 8S) y Contorno
-        topBar.add(barBtn("Limpiar Dentado", Color(2, 132, 199), Color(56, 189, 248)) { openCleanupDialog(DesktopCleanupMode.DEJAG) })
-        topBar.add(barBtn("Rectas H/V", Color(5, 150, 105), Color(52, 211, 153)) { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) })
-        topBar.add(barBtn("Choques 8S", Color(162, 28, 175), Color(232, 121, 249)) { openCleanupDialog(DesktopCleanupMode.CLASH) })
+        // Botones estrella: Limpieza 1:1 (Refinar Bordes, Ortogonales H/V, Colisiones 8S) y Contorno
+        topBar.add(barBtn("Refinar Bordes", Color(2, 132, 199), Color(56, 189, 248)) { openCleanupDialog(DesktopCleanupMode.DEJAG) })
+        topBar.add(barBtn("Ortogonales H/V", Color(5, 150, 105), Color(52, 211, 153)) { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) })
+        topBar.add(barBtn("Colisiones 8S", Color(162, 28, 175), Color(232, 121, 249)) { openCleanupDialog(DesktopCleanupMode.CLASH) })
         topBar.add(barBtn("Contorno", Color(180, 83, 9), Color(251, 191, 36)) { openContourDialog() })
 
         val mirrorBtn = barBtn("Espejo: Off") {}
@@ -177,11 +189,31 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         }
         topBar.add(mirrorBtn)
 
+        val bgBtn = barBtn(canvasBgPresets[0].first) {}
+        bgBtn.addActionListener {
+            canvasBgPresetIdx = (canvasBgPresetIdx + 1) % canvasBgPresets.size
+            bgBtn.text = canvasBgPresets[canvasBgPresetIdx].first
+            canvasView.background = canvasBgPresets[canvasBgPresetIdx].second
+            canvasView.repaint()
+        }
+        topBar.add(bgBtn)
+
         val guidesChk = JCheckBox("Guías", showGuides).apply {
             isOpaque = false; foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 12)
             addActionListener { showGuides = isSelected; canvasView.repaint() }
         }
         topBar.add(guidesChk)
+
+        val gridChk = JCheckBox("Píxeles", showPixelGrid).apply {
+            isOpaque = false; foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 12)
+            toolTipText = "Muestra líneas divisorias entre píxeles al acercar (como MS Paint / Photoshop)"
+            addActionListener { showPixelGrid = isSelected; canvasView.repaint() }
+        }
+        topBar.add(gridChk)
+
+        topBar.add(barBtn("App Android (QR)", Color(5, 150, 105), Color(52, 211, 153)) {
+            DesktopQrDialog(this).isVisible = true
+        })
         studio.add(topBar, BorderLayout.NORTH)
 
         // 2. Barra izquierda de herramientas CAD + grosor + relleno
@@ -375,21 +407,40 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
         history.clear(); historyPos = -1
         pushHistory(status)
+        val stats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
         title = "Photon BMP · $fileName ($canvasW×$canvasH)"
-        statusLabel.text = "$status · ${if (dec.isNative8Bit) "BMP 8-bit exacto" else "Cuantizado Photon"}"
+        statusLabel.text = "$status · ${if (dec.isNative8Bit) "BMP 8-bit exacto" else "Cuantizado Photon"} · ${stats.uniqueColors} colores (máx. ${stats.maxPerRow}/pasada)"
         homePanel.setStudioOpen(true)
         cards.show(rootCards, "STUDIO")
         SwingUtilities.invokeLater { canvasView.fitToScreen() }
     }
 
     private fun showNewCanvasDialog() {
-        val presets = arrayOf("1440×4360 (Santoni estándar)", "1440×5040", "1440×6360", "720×1200", "288×360", "Personalizado")
+        val presets = arrayOf(
+            "1440×4360 (Santoni estándar)",
+            "1440×5040 (Santoni largo)",
+            "1440×6360 (Santoni extra)",
+            "720×1200",
+            "288×360",
+            "144×200 (Calcetín 144 agujas)",
+            "168×220 (Calcetín 168 agujas)",
+            "200×260 (Calcetín 200 agujas)",
+            "Personalizado",
+        )
         val combo = JComboBox(presets)
-        val wSpin = JSpinner(SpinnerNumberModel(1440, 16, 8192, 16))
-        val hSpin = JSpinner(SpinnerNumberModel(4360, 16, 16384, 16))
+        val wSpin = JSpinner(SpinnerNumberModel(1440, 16, 8192, 8))
+        val hSpin = JSpinner(SpinnerNumberModel(4360, 16, 16384, 8))
         combo.addActionListener {
             val dims = when (combo.selectedIndex) {
-                0 -> 1440 to 4360; 1 -> 1440 to 5040; 2 -> 1440 to 6360; 3 -> 720 to 1200; 4 -> 288 to 360; else -> null
+                0 -> 1440 to 4360
+                1 -> 1440 to 5040
+                2 -> 1440 to 6360
+                3 -> 720 to 1200
+                4 -> 288 to 360
+                5 -> 144 to 200
+                6 -> 168 to 220
+                7 -> 200 to 260
+                else -> null
             }
             if (dims != null) { wSpin.value = dims.first; hSpin.value = dims.second }
         }
@@ -417,10 +468,12 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         loadFile(File(dir, name))
     }
 
-    private fun showSaveBmpDialog() {
-        val fd = FileDialog(this, "Guardar BMP 8-bit Photon", FileDialog.SAVE).apply {
+    private fun showSaveBmpDialog(compressedRle8: Boolean = false) {
+        val dlgTitle = if (compressedRle8) "Guardar BMP Comprimido RLE8 (sin pérdida)" else "Guardar BMP 8-bit Photon"
+        val defaultName = if (compressedRle8) "${fileName}_rle8.bmp" else "$fileName.bmp"
+        val fd = FileDialog(this, dlgTitle, FileDialog.SAVE).apply {
             lastDir?.let { directory = it.absolutePath }
-            file = "$fileName.bmp"
+            file = defaultName
         }
         fd.isVisible = true
         val dir = fd.directory ?: return
@@ -428,9 +481,29 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         var target = File(dir, name)
         if (!target.name.endsWith(".bmp", ignoreCase = true)) target = File(target.parentFile, "${target.name}.bmp")
         lastDir = target.parentFile
-        val bytes = DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, baseIdx, palette)
+        val bytes = if (compressedRle8) {
+            DesktopBmpCodec.encode8BitBmpRle8(canvasW, canvasH, baseIdx, palette)
+        } else {
+            DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, baseIdx, palette)
+        }
         target.writeBytes(bytes)
-        statusLabel.text = "Guardado BMP 8-bit exacto: ${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
+        val kind = if (compressedRle8) "BMP RLE8 sin pérdida" else "BMP 8-bit exacto"
+        statusLabel.text = "Guardado $kind: ${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
+    }
+
+    private fun openCropDialog() {
+        DesktopCropDialog(this, baseIdx, canvasW, canvasH, palette) { cropped, bounds ->
+            canvasW = bounds.width
+            canvasH = bounds.height
+            baseIdx = cropped
+            backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
+            history.clear(); historyPos = -1
+            pushHistory("Recortar ${canvasW}×${canvasH}")
+            val stats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
+            title = "Photon BMP · $fileName ($canvasW×$canvasH)"
+            statusLabel.text = "Lienzo recortado a ${canvasW}×${canvasH} px · ${stats.uniqueColors} colores (máx. ${stats.maxPerRow}/pasada)"
+            SwingUtilities.invokeLater { canvasView.fitToScreen() }
+        }.isVisible = true
     }
 
     private fun openCleanupDialog(initialMode: DesktopCleanupMode) {
@@ -662,9 +735,9 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             g2.fillRect(x0 - 2, y0 - 2, dw + 4, dh + 4)
             g2.drawImage(backingImage, x0, y0, dw, dh, null)
 
-            // Cuadrícula de píxeles en zoom >= 700%
-            if (zoom >= 7.0) {
-                g2.color = Color(255, 255, 255, 42)
+            // Cuadrícula de píxeles estilo Paint / Photoshop en zoom >= 550%
+            if (showPixelGrid && zoom >= 5.5) {
+                g2.color = Color(148, 163, 184, 72)
                 val visX0 = max(0, floor(-panX / zoom).toInt())
                 val visX1 = min(canvasW, floor((width - panX) / zoom).toInt() + 1)
                 val visY0 = max(0, floor(-panY / zoom).toInt())

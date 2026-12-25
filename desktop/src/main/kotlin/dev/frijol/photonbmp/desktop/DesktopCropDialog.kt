@@ -336,16 +336,18 @@ class DesktopCropDialog(
             val nearR = abs(mx - x2) <= tol
             val nearT = abs(my - y1) <= tol
             val nearB = abs(my - y2) <= tol
+            val mxD = mx.toDouble()
+            val myD = my.toDouble()
             return when {
                 nearL && nearT -> DragHandle.TL
                 nearR && nearT -> DragHandle.TR
                 nearL && nearB -> DragHandle.BL
                 nearR && nearB -> DragHandle.BR
-                nearL && my in (y1 - tol)..(y2 + tol) -> DragHandle.LEFT
-                nearR && my in (y1 - tol)..(y2 + tol) -> DragHandle.RIGHT
-                nearT && mx in (x1 - tol)..(x2 + tol) -> DragHandle.TOP
-                nearB && mx in (x1 - tol)..(x2 + tol) -> DragHandle.BOTTOM
-                mx in x1..x2 && my in y1..y2 -> DragHandle.MOVE
+                nearL && myD in (y1 - tol)..(y2 + tol) -> DragHandle.LEFT
+                nearR && myD in (y1 - tol)..(y2 + tol) -> DragHandle.RIGHT
+                nearT && mxD in (x1 - tol)..(x2 + tol) -> DragHandle.TOP
+                nearB && mxD in (x1 - tol)..(x2 + tol) -> DragHandle.BOTTOM
+                mxD in x1..x2 && myD in y1..y2 -> DragHandle.MOVE
                 else -> DragHandle.NONE
             }
         }

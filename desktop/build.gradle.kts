@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.frijol.photonbmp"
-version = "23.0.14"
+version = "24.0.15"
 
 kotlin {
     jvmToolchain(21)
@@ -15,6 +15,7 @@ application {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
 }
 
