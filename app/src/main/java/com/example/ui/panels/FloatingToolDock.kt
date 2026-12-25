@@ -409,7 +409,7 @@ fun BoxScope.FloatingToolDock(
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
                                         Text(
-                                            text = tr("Dentado"),
+                                            text = tr("Refinar Bordes"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = StudioOnSurface,
                                             maxLines = 1,
@@ -439,7 +439,7 @@ fun BoxScope.FloatingToolDock(
                                         )
                                         Spacer(modifier = Modifier.width(3.dp))
                                         Text(
-                                            text = tr("Choques 8S"),
+                                            text = tr("Colisiones 8S"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = StudioOnSurface,
                                             maxLines = 1,
@@ -471,7 +471,7 @@ fun BoxScope.FloatingToolDock(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = tr("Vectorizar (Corel)"),
+                                        text = tr("Trazado Vectorial"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = StudioOnSurface,
                                     )

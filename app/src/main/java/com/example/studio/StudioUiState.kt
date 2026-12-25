@@ -4,10 +4,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.example.engine.AreaSelectionRect
 import com.example.engine.ClashCloseOptions
 import com.example.engine.CleanupViewMode
+import com.example.engine.CropBounds
 import com.example.engine.DejagOptions
 import com.example.engine.DrawTool
 import com.example.engine.EdgeCleanupMode
 import com.example.engine.ImageOverlayObj
+import com.example.engine.KnitCourseColorStats
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
 import com.example.engine.PatternContainer
@@ -23,6 +25,7 @@ import com.example.engine.VectorTraceResult
 import com.example.i18n.AppLanguage
 import com.example.library.GitHubTemplateItem
 import com.example.library.LibraryCategory
+import com.example.ui.theme.StudioAppearanceConfig
 import com.example.update.GitHubReleaseInfo
 
 data class LoupeState(
@@ -248,8 +251,15 @@ data class StudioUiState(
 
     // Contorno de un color (v6)
     val contourUi: ContourUiState? = null,
-    // Limpieza nativa 1:1 (Limpiar Dentado + Cierre Choques 8S)
+    // Limpieza nativa 1:1 (Refinar Bordes + Alinear Ortogonales + Colisiones 8S)
     val edgeCleanupUi: EdgeCleanupUiState? = null,
+    // Recorte de lienzo visual + numérico (Crop Canvas)
+    val cropBounds: CropBounds? = null,
+    // Apariencia / Tema / Cuadrícula de píxeles + Menú organizado del estudio
+    val appearance: StudioAppearanceConfig = StudioAppearanceConfig(),
+    val showAppearanceDialog: Boolean = false,
+    val showStudioMenu: Boolean = false,
+    val courseColorStats: KnitCourseColorStats? = null,
     // Vectorización estilo CorelDRAW PowerTRACE
     val vectorizeUi: VectorizeUiState? = null,
     val showVectorizeSourcePicker: Boolean = false,

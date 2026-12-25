@@ -18,15 +18,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,8 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.engine.CropBounds
 import com.example.engine.DrawTool
 import com.example.engine.PhotonPalette
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -73,6 +81,7 @@ fun InlineAreaSelectionBar(
     if (state.aligningOverlay != null) return
     val area = state.areaSelection
     if (area == null && state.tool != DrawTool.AREA_SELECT) return
+    var showPrecisionEditor by remember { mutableStateOf(false) }
 
     val barShape = RoundedCornerShape(12.dp)
     Surface(
@@ -105,7 +114,7 @@ fun InlineAreaSelectionBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 AreaActionChip(
-                    label = "Área entera",
+                    label = tr("Área entera"),
                     photonKind = PhotonActionIconKind.FULL_AREA,
                     accent = PhotonEmerald,
                     selected = area != null && area.width == state.canvasWidth && area.height == state.canvasHeight,
@@ -115,7 +124,32 @@ fun InlineAreaSelectionBar(
 
                 if (area != null) {
                     AreaActionChip(
-                        label = if (area.cutOriginal) "CORTE (transp.)" else "COPIA (mantiene)",
+                        label = "${area.width}×${area.height} px",
+                        icon = Icons.Filled.Tune,
+                        accent = PhotonCyan,
+                        selected = showPrecisionEditor,
+                        testTag = "btn_area_precision_toggle",
+                        onClick = { showPrecisionEditor = !showPrecisionEditor },
+                    )
+                    AreaActionChip(
+                        label = tr("Recortar"),
+                        icon = Icons.Filled.Crop,
+                        accent = PhotonEmerald,
+                        selected = false,
+                        testTag = "btn_area_crop_canvas",
+                        onClick = {
+                            viewModel.openCropDialog(
+                                initialBounds = CropBounds(
+                                    left = area.x,
+                                    top = area.y,
+                                    right = area.x + area.width,
+                                    bottom = area.y + area.height,
+                                )
+                            )
+                        },
+                    )
+                    AreaActionChip(
+                        label = if (area.cutOriginal) tr("CORTE (transp.)") else tr("COPIA (mantiene)"),
                         icon = if (area.cutOriginal) Icons.Filled.ContentCut else Icons.Filled.ContentCopy,
                         accent = if (area.cutOriginal) PhotonAmber else PhotonCyan,
                         selected = true,
@@ -123,7 +157,7 @@ fun InlineAreaSelectionBar(
                         onClick = { viewModel.toggleAreaCutMode() },
                     )
                     AreaActionChip(
-                        label = "Espejo H",
+                        label = tr("Espejo H"),
                         photonKind = PhotonActionIconKind.MIRROR_H,
                         accent = PhotonEmerald,
                         selected = false,
@@ -131,7 +165,7 @@ fun InlineAreaSelectionBar(
                         onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.FLIP_H) },
                     )
                     AreaActionChip(
-                        label = "Espejo V",
+                        label = tr("Espejo V"),
                         photonKind = PhotonActionIconKind.MIRROR_V,
                         accent = PhotonEmerald,
                         selected = false,
@@ -139,7 +173,7 @@ fun InlineAreaSelectionBar(
                         onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.FLIP_V) },
                     )
                     AreaActionChip(
-                        label = "Rotar 90°",
+                        label = tr("Rotar 90°"),
                         photonKind = PhotonActionIconKind.ROTATE_90,
                         accent = PhotonCyan,
                         selected = false,
@@ -147,7 +181,7 @@ fun InlineAreaSelectionBar(
                         onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.ROTATE_90) },
                     )
                     AreaActionChip(
-                        label = "Quitar",
+                        label = tr("Quitar"),
                         icon = Icons.Filled.Close,
                         accent = PhotonRose,
                         selected = false,
@@ -156,10 +190,46 @@ fun InlineAreaSelectionBar(
                     )
                 } else {
                     Text(
-                        text = "Arrastra en el lienzo o pulsa Área entera",
+                        text = tr("Arrastra en el lienzo o pulsa Área entera"),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                         modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+
+            // Row 1B: Ajuste numérico exacto al píxel de los 4 lados de la selección (evita saltos al soltar el dedo)
+            if (area != null && showPrecisionEditor) {
+                val left = area.x
+                val top = area.y
+                val right = (area.x + area.width).coerceAtMost(state.canvasWidth)
+                val bottom = (area.y + area.height).coerceAtMost(state.canvasHeight)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CropEdgeNumericRow(
+                        label = tr("Izquierda (X1)"),
+                        value = left,
+                        maxValue = right - 1,
+                        onChange = { nl -> viewModel.setExactAreaSelectionBounds(nl, top, right, bottom) },
+                    )
+                    CropEdgeNumericRow(
+                        label = tr("Arriba (Y1)"),
+                        value = top,
+                        maxValue = bottom - 1,
+                        onChange = { nt -> viewModel.setExactAreaSelectionBounds(left, nt, right, bottom) },
+                    )
+                    CropEdgeNumericRow(
+                        label = tr("Derecha (X2)"),
+                        value = right,
+                        minValue = left + 1,
+                        maxValue = state.canvasWidth,
+                        onChange = { nr -> viewModel.setExactAreaSelectionBounds(left, top, nr, bottom) },
+                    )
+                    CropEdgeNumericRow(
+                        label = tr("Abajo (Y2)"),
+                        value = bottom,
+                        minValue = top + 1,
+                        maxValue = state.canvasHeight,
+                        onChange = { nb -> viewModel.setExactAreaSelectionBounds(left, top, right, nb) },
                     )
                 }
             }
@@ -178,13 +248,13 @@ fun InlineAreaSelectionBar(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "VISIBLE:",
+                        text = tr("VISIBLE:"),
                         style = MaterialTheme.typography.labelSmall,
                         color = PhotonCyan,
                         modifier = Modifier.padding(end = 2.dp),
                     )
                     FilterColorPill(
-                        label = "Todos",
+                        label = tr("Todos"),
                         swatch = null,
                         selected = area.keepOnlyColorIdx == null,
                         testTag = "btn_area_filter_all",
@@ -194,7 +264,7 @@ fun InlineAreaSelectionBar(
                         val swatchColor = PhotonPalette.rgbColorFromPalette(viewModel.palette, ci)
                         val isActive = ci == state.colorIdx
                         FilterColorPill(
-                            label = if (isActive) "Solo #$ci ★" else "Solo #$ci",
+                            label = if (isActive) "${tr("Solo")} #$ci ★" else "${tr("Solo")} #$ci",
                             swatch = swatchColor,
                             selected = area.keepOnlyColorIdx == ci,
                             testTag = "btn_area_filter_$ci",

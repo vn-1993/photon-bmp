@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Photon"
 include(":app")
+include(":desktop")

@@ -1,0 +1,77 @@
+package com.example
+
+import com.example.engine.BmpCodec
+import com.example.engine.CanvasCropEngine
+import com.example.engine.CropBounds
+import com.example.engine.PhotonPalette
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+
+class CanvasToolsEngineTest {
+
+    @Test
+    fun bmpRle8_compressesSignificantlyAndDecodesLosslessly() {
+        val w = 168
+        val h = 220
+        val pal = PhotonPalette.buildMasterPalette(null)
+        val src = ByteArray(w * h) { 11.toByte() }
+        // Dibujar bloques sólidos + patrón alternado (caso real calcetín/Santoni)
+        for (y in 20..180) {
+            for (x in 30..130) {
+                src[y * w + x] = when {
+                    y % 20 < 4 -> 1.toByte()
+                    (x + y) % 12 == 0 -> 50.toByte()
+                    else -> 4.toByte()
+                }
+            }
+        }
+
+        val rawOut = ByteArrayOutputStream()
+        BmpCodec.writeBmp8Bit(src, w, h, pal, rawOut)
+        val rawSize = rawOut.size()
+
+        val rleOut = ByteArrayOutputStream()
+        val rleSize = BmpCodec.writeBmp8BitRle8(src, w, h, pal, rleOut)
+        val rleBytes = rleOut.toByteArray()
+
+        assertEquals(rleBytes.size, rleSize)
+        assertTrue("RLE8 ($rleSize B) debe comprimir significativamente vs BMP crudo ($rawSize B)", rleSize < rawSize / 2)
+
+        val decoded = BmpCodec.tryDecodeNativeBmp(rleBytes)!!
+        assertEquals(w, decoded.width)
+        assertEquals(h, decoded.height)
+        assertTrue(decoded.isNative8Bit)
+        assertArrayEquals("RLE8 debe ser 100% sin pérdida al píxel", src, decoded.indices)
+    }
+
+    @Test
+    fun cropAndAutoTrim_trimsExactBoundsAndAnalyzesRowColors() {
+        val w = 40
+        val h = 60
+        val src = ByteArray(w * h) { 11.toByte() }
+        for (y in 10..29) {
+            for (x in 8..27) {
+                src[y * w + x] = 1.toByte()
+            }
+        }
+        // Fila 15 usa 4 colores distintos (#11, #1, #3, #4)
+        src[15 * w + 10] = 3.toByte()
+        src[15 * w + 12] = 4.toByte()
+
+        val auto = CanvasCropEngine.detectAutoTrimBounds(src, w, h)
+        assertEquals(CropBounds(8, 10, 28, 30), auto)
+
+        val (cropped, _) = CanvasCropEngine.cropIndexBuffer(src, w, h, auto)
+        assertEquals(20 * 20, cropped.size)
+        assertEquals(3, cropped[(15 - 10) * 20 + (10 - 8)].toInt() and 0xFF)
+        assertEquals(4, cropped[(15 - 10) * 20 + (12 - 8)].toInt() and 0xFF)
+
+        val stats = CanvasCropEngine.analyzeCourseColors(src, w, h)
+        assertEquals(4, stats.totalUniqueColors)
+        assertEquals(4, stats.maxColorsInSingleRow)
+        assertEquals(15, stats.busiestRowY)
+    }
+}

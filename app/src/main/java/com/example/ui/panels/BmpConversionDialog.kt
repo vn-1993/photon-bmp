@@ -212,7 +212,7 @@ fun BmpConversionDialog(
                             Text(tr("Abrir directo (BMP nativo, sin reconvertir)"))
                         }
                         Text(
-                            text = "O ajusta grupos/limpieza abajo y usa «Usar como lienzo» para guardar una copia reconvertida.",
+                            text = tr("O ajusta grupos/limpieza abajo y usa «Usar como lienzo» para guardar una copia reconvertida."),
                             style = MaterialTheme.typography.labelSmall,
                             color = StudioOnSurfaceMuted,
                         )
@@ -373,7 +373,7 @@ fun BmpConversionDialog(
                                 )
                             }
                             Text(
-                                text = "Las motas absorben solo píxeles aislados; la textura (canalé, malla, puntillismo) no se toca.",
+                                text = tr("Las motas absorben solo píxeles aislados; la textura (canalé, malla, puntillismo) no se toca."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -424,7 +424,7 @@ fun BmpConversionDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "GRUPOS DE COLOR (${draft.slots.size})",
+                            text = "${tr("GRUPOS DE COLOR")} (${draft.slots.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = PhotonCyan,
                         )
@@ -443,7 +443,7 @@ fun BmpConversionDialog(
                         }
                     }
                     Text(
-                        text = "Marca la casilla de 2 o más grupos parecidos y únelos en uno solo; toca el color Photon para cambiar su índice destino.",
+                        text = tr("Marca la casilla de 2 o más grupos parecidos y únelos en uno solo; toca el color Photon para cambiar su índice destino."),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )
@@ -508,12 +508,12 @@ fun BmpConversionDialog(
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "${mappedColor.name} · idx ${mappedColor.idx}",
+                                                    text = "${tr(mappedColor.name)} · idx ${mappedColor.idx}",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )
                                                 Text(
-                                                    text = "${slot.pixelPercent.roundToInt()}% del área",
+                                                    text = "${slot.pixelPercent.roundToInt()}% ${tr("del área")}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )

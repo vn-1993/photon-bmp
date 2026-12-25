@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.i18n.tr
 import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioBorder
@@ -112,7 +113,7 @@ fun ZoomableBitmapPreview(
                 .padding(6.dp),
         ) {
             Text(
-                text = "${(scale * 100).roundToInt()}% · doble toque = restablecer",
+                text = "${(scale * 100).roundToInt()}% · ${tr("doble toque = restablecer")}",
                 style = MaterialTheme.typography.labelSmall,
                 color = PhotonCyan,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -213,7 +214,7 @@ fun ZoomableBitmapFullscreenDialog(
                     .padding(10.dp),
             ) {
                 Text(
-                    text = "${(scale * 100).roundToInt()}% · pellizca para zoom · doble toque = restablecer",
+                    text = "${(scale * 100).roundToInt()}% · ${tr("pellizca para zoom · doble toque = restablecer")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = PhotonCyan,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),

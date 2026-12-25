@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -92,18 +93,18 @@ fun BoxScope.ShapeConfirmOverlay(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Confirmar ${pendingObj.displayName}",
+                    contentDescription = "${tr("Confirmar")} ${tr(pendingObj.displayName)}",
                     tint = StudioOnPrimary,
                     modifier = Modifier.size(18.dp),
                 )
                 Column {
                     Text(
-                        text = "Confirmar",
+                        text = tr("Confirmar"),
                         style = MaterialTheme.typography.labelLarge,
                         color = StudioOnPrimary,
                     )
                     Text(
-                        text = "${pendingObj.displayName} #${pendingObj.id}",
+                        text = "${tr(pendingObj.displayName)} #${pendingObj.id}",
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnPrimary.copy(alpha = 0.88f),
                     )
@@ -131,12 +132,12 @@ fun BoxScope.ShapeConfirmOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Lock,
-                        contentDescription = "Unión fija",
+                        contentDescription = tr("Unión fija"),
                         tint = PhotonCyan,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "Unión fija · Anular",
+                        text = tr("Unión fija · Anular"),
                         style = MaterialTheme.typography.labelSmall,
                         color = PhotonCyan,
                     )
@@ -174,12 +175,12 @@ fun BoxScope.ShapeConfirmOverlay(
                     )
                     Column {
                         Text(
-                            text = "Unión con trazo #${join.targetObjId}",
+                            text = tr("Unión con trazo #${join.targetObjId}"),
                             style = MaterialTheme.typography.labelMedium,
                             color = StudioOnSurface,
                         )
                         Text(
-                            text = "¿Fijar este punto de unión?",
+                            text = tr("¿Fijar este punto de unión?"),
                             style = MaterialTheme.typography.labelSmall,
                             color = StudioOnSurfaceMuted,
                         )
@@ -201,13 +202,13 @@ fun BoxScope.ShapeConfirmOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Check,
-                                contentDescription = "Confirmar unión",
+                                contentDescription = tr("Confirmar unión"),
                                 tint = StudioOnPrimary,
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Confirmar unión",
+                                text = tr("Confirmar unión"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnPrimary,
                             )
@@ -229,13 +230,13 @@ fun BoxScope.ShapeConfirmOverlay(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.LinkOff,
-                                contentDescription = "Anular unión",
+                                contentDescription = tr("Anular unión"),
                                 tint = PhotonRose,
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Anular",
+                                text = tr("Anular"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhotonRose,
                             )

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -73,6 +74,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.engine.PatternContainer
 import com.example.engine.PatternViewMode
 import com.example.engine.PhotonPalette
+import com.example.i18n.tr
 import com.example.engine.StitchPattern
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
@@ -99,6 +101,7 @@ import com.example.ui.theme.StudioSurfaceVariant
 fun PatternLibraryDialog(
     state: StudioUiState,
     viewModel: StudioViewModel,
+    onExportPatternBmp: (StitchPattern, Int, Int) -> Unit = { _, _, _ -> },
 ) {
     if (!state.showPatternLibrary) return
 
@@ -237,7 +240,7 @@ fun PatternLibraryDialog(
                                     )
                                 }
                                 PatternColorSlotChip(
-                                    label = "Color 2",
+                                    label = tr("Color 2"),
                                     colorIdx = color2Idx,
                                     selected = pickingSlot == 2,
                                     onClick = { pickingSlot = if (pickingSlot == 2) 0 else 2 },
@@ -269,7 +272,7 @@ fun PatternLibraryDialog(
                                         colors = CheckboxDefaults.colors(checkedColor = PhotonCyan),
                                     )
                                     Text(
-                                        text = "Color 2 transparente",
+                                        text = tr("Color 2 transparente"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -285,7 +288,7 @@ fun PatternLibraryDialog(
                                         border = BorderStroke(1.dp, PhotonCyan),
                                     ) {
                                         Text(
-                                            text = "Usar color guardado",
+                                            text = tr("Usar color guardado"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = PhotonCyan,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -319,7 +322,7 @@ fun PatternLibraryDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "CARPETAS (${state.containers.size})",
+                            text = "${tr("CARPETAS")} (${state.containers.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = PhotonCyan,
                         )
@@ -335,7 +338,7 @@ fun PatternLibraryDialog(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Nuevo contenedor", color = PhotonCyan, style = MaterialTheme.typography.labelLarge)
+                            Text(tr("Nuevo contenedor"), color = PhotonCyan, style = MaterialTheme.typography.labelLarge)
                         }
                     }
 
@@ -353,7 +356,7 @@ fun PatternLibraryDialog(
                                     OutlinedTextField(
                                         value = newWText,
                                         onValueChange = { newWText = it.filter(Char::isDigit).take(3) },
-                                        label = { Text("Ancho") },
+                                        label = { Text(tr("Ancho")) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f),
@@ -361,7 +364,7 @@ fun PatternLibraryDialog(
                                     OutlinedTextField(
                                         value = newHText,
                                         onValueChange = { newHText = it.filter(Char::isDigit).take(3) },
-                                        label = { Text("Alto") },
+                                        label = { Text(tr("Alto")) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f),
@@ -370,7 +373,7 @@ fun PatternLibraryDialog(
                                 OutlinedTextField(
                                     value = newNameText,
                                     onValueChange = { newNameText = it },
-                                    label = { Text("Nombre (opcional, ej. Jacquard 10×14)") },
+                                    label = { Text(tr("Nombre (opcional, ej. Jacquard 10×14)")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -389,7 +392,7 @@ fun PatternLibraryDialog(
                                     ),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Crear carpeta ${newWText}×${newHText}")
+                                    Text("${tr("Crear carpeta")} ${newWText}×${newHText}")
                                 }
                             }
                         }
@@ -458,7 +461,7 @@ fun PatternLibraryDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Carpeta ${selectedContainer.name} (${selectedContainer.width}×${selectedContainer.height})",
+                                text = "${tr("Carpeta")} ${selectedContainer.name} (${selectedContainer.width}×${selectedContainer.height})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -476,7 +479,7 @@ fun PatternLibraryDialog(
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Nueva puntada", style = MaterialTheme.typography.labelLarge)
+                                Text(tr("Nueva puntada"), style = MaterialTheme.typography.labelLarge)
                             }
                         }
 
@@ -487,7 +490,7 @@ fun PatternLibraryDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PatternViewModeButton(
-                                label = "Detallada",
+                                label = tr("Detallada"),
                                 icon = Icons.AutoMirrored.Filled.ViewList,
                                 selected = state.patternViewMode == PatternViewMode.DETAILED,
                                 testTag = "btn_pat_view_detailed",
@@ -495,7 +498,7 @@ fun PatternLibraryDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             PatternViewModeButton(
-                                label = "Íconos",
+                                label = tr("Íconos"),
                                 icon = Icons.Filled.Apps,
                                 selected = state.patternViewMode == PatternViewMode.ICONS,
                                 testTag = "btn_pat_view_icons",
@@ -503,7 +506,7 @@ fun PatternLibraryDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             PatternViewModeButton(
-                                label = "Galería",
+                                label = tr("Galería"),
                                 icon = Icons.Filled.GridView,
                                 selected = state.patternViewMode == PatternViewMode.GALLERY,
                                 testTag = "btn_pat_view_gallery",
@@ -525,12 +528,12 @@ fun PatternLibraryDialog(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "Carpeta vacía (${selectedContainer.width}×${selectedContainer.height})",
+                                        text = "${tr("Carpeta vacía")} (${selectedContainer.width}×${selectedContainer.height})",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = "Toca \"Nueva puntada\" para diseñar un pattern o mantén presionada 2s una imagen importada para guardarla aquí.",
+                                        text = tr("Toca «Nueva puntada» para diseñar un pattern o mantén presionada 2s una imagen importada para guardarla aquí."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     )
@@ -571,7 +574,7 @@ fun PatternLibraryDialog(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
-                                                    text = "PUNTADA",
+                                                    text = tr("PUNTADA"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = StudioOnSurfaceMuted,
                                                     modifier = Modifier.weight(1.4f),
@@ -583,7 +586,7 @@ fun PatternLibraryDialog(
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 Text(
-                                                    text = "ACCIONES",
+                                                    text = tr("ACCIONES"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = StudioOnSurfaceMuted,
                                                 )
@@ -601,6 +604,7 @@ fun PatternLibraryDialog(
                                                     onUse = {
                                                         viewModel.selectPatternForUse(pat, effC1, effC2, effTrans)
                                                     },
+                                                    onDownload = { onExportPatternBmp(pat, effC1, effC2) },
                                                     onEdit = { viewModel.openPatternEditor(selectedContainer, pat) },
                                                     onDelete = { viewModel.deletePattern(pat.id) },
                                                 )
@@ -669,6 +673,7 @@ fun PatternLibraryDialog(
                                                         onUse = {
                                                             viewModel.selectPatternForUse(pat, effC1, effC2, effTrans)
                                                         },
+                                                        onDownload = { onExportPatternBmp(pat, effC1, effC2) },
                                                         onEdit = { viewModel.openPatternEditor(selectedContainer, pat) },
                                                         onDelete = { viewModel.deletePattern(pat.id) },
                                                         modifier = Modifier.weight(1f),
@@ -709,7 +714,7 @@ fun PatternLibraryDialog(
                             },
                             border = BorderStroke(1.dp, PhotonRose),
                         ) {
-                            Text("Usar Color Sólido", color = PhotonRose, style = MaterialTheme.typography.labelLarge)
+                            Text(tr("Usar Color Sólido"), color = PhotonRose, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -769,6 +774,7 @@ private fun PatternDetailedTextRow(
     transparentBg: Boolean,
     hasSavedColor: Boolean,
     onUse: () -> Unit,
+    onDownload: () -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -826,6 +832,14 @@ private fun PatternDetailedTextRow(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDownload) {
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = "Descargar puntada BMP",
+                    tint = PhotonCyan,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             if (!pattern.isMultiColor) {
                 IconButton(onClick = onEdit) {
                     Icon(
@@ -940,6 +954,7 @@ private fun PatternTileCard(
     color2Idx: Int,
     transparentBg: Boolean,
     onUse: () -> Unit,
+    onDownload: () -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1026,6 +1041,14 @@ private fun PatternTileCard(
                     }
                 }
                 Row {
+                    IconButton(onClick = onDownload) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = "Descargar puntada BMP",
+                            tint = PhotonCyan,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     if (!pattern.isMultiColor) {
                         IconButton(onClick = onEdit) {
                             Icon(

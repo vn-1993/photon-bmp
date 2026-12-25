@@ -55,8 +55,8 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Run Vectorizer, EdgeCleanup, Library, Updater, and i18n unit tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.VectorTracerEngineTest" --tests "com.example.EdgeCleanupEngineTest" --tests "com.example.GitHubLibraryManagerTest" --tests "com.example.GitHubUpdateManagerTest" --tests "com.example.AppI18nTest" --console=plain --no-configuration-cache
+      - name: Run Vectorizer, EdgeCleanup, CanvasTools, Library, Updater, and i18n unit tests
+        run: gradle :app:testDebugUnitTest --tests "com.example.VectorTracerEngineTest" --tests "com.example.EdgeCleanupEngineTest" --tests "com.example.CanvasToolsEngineTest" --tests "com.example.GitHubLibraryManagerTest" --tests "com.example.GitHubUpdateManagerTest" --tests "com.example.AppI18nTest" --console=plain --no-configuration-cache
 
       - name: Build Release APK
         run: gradle :app:assembleRelease --console=plain --no-configuration-cache

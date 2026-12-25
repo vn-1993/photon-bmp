@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
@@ -657,7 +659,7 @@ private fun FillSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolChip(
-            label = tr("Relleno Área"),
+            label = tr("Bote de Pintura"),
             drawToolIcon = DrawTool.FILL,
             tint = PhotonOrange,
             selected = state.tool == DrawTool.FILL,
@@ -665,7 +667,7 @@ private fun FillSubTools(
             onClick = { viewModel.setTool(DrawTool.FILL) },
         )
         SubToolChip(
-            label = tr("Relleno Color"),
+            label = tr("Reemplazar Color"),
             drawToolIcon = DrawTool.FILL_COLOR,
             tint = PhotonMint,
             selected = state.tool == DrawTool.FILL_COLOR,
@@ -673,14 +675,14 @@ private fun FillSubTools(
             onClick = { viewModel.setTool(DrawTool.FILL_COLOR) },
         )
         SubToolActionPill(
-            label = tr("Limpiar Dentado"),
+            label = tr("Refinar Bordes"),
             icon = Icons.Filled.AutoFixHigh,
             accent = PhotonCyan,
             testTag = "btn_subtray_dejag",
             onClick = { viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG) },
         )
         SubToolActionPill(
-            label = tr("Choques 8S"),
+            label = tr("Colisiones 8S"),
             icon = Icons.Filled.AutoFixHigh,
             accent = PhotonMagenta,
             testTag = "btn_subtray_clash_8s",
@@ -695,7 +697,7 @@ private fun FillSubTools(
         )
         if (state.protectedColors.isNotEmpty()) {
             SubToolActionPill(
-                label = "Desproteger (${state.protectedColors.size})",
+                label = tr("Desproteger (${state.protectedColors.size})"),
                 icon = Icons.Filled.Close,
                 accent = PhotonRose,
                 testTag = "btn_subtray_clear_protected",
@@ -731,7 +733,7 @@ private fun PatternsSubTools(
                 val c1 = PhotonPalette.colorForIndex(state.patternColor1Idx)
                 val c2 = PhotonPalette.colorForIndex(state.patternColor2Idx)
                 PatternDockColorSlot(
-                    label = "Col 1",
+                    label = tr("Col 1"),
                     swatch = c1.composeColor,
                     selected = state.activePatternColorSlot == 1,
                     onClick = { viewModel.setActivePatternColorSlot(1) },
@@ -739,13 +741,13 @@ private fun PatternsSubTools(
                 IconButton(onClick = { viewModel.swapPatternColors() }) {
                     Icon(
                         imageVector = Icons.Filled.SwapHoriz,
-                        contentDescription = "Intercambiar colores",
+                        contentDescription = tr("Intercambiar colores"),
                         tint = PhotonCyan,
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 PatternDockColorSlot(
-                    label = "Col 2",
+                    label = tr("Col 2"),
                     swatch = c2.composeColor,
                     selected = state.activePatternColorSlot == 2,
                     onClick = { viewModel.setActivePatternColorSlot(2) },
@@ -789,7 +791,7 @@ private fun ImportSubTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubToolActionPill(
-            label = tr("Vectorizar (Corel)"),
+            label = tr("Trazado Vectorial"),
             photonActionIcon = PhotonActionIconKind.VECTORIZE,
             accent = PhotonCyan,
             testTag = "btn_dock_vectorize",
@@ -853,6 +855,20 @@ private fun ViewSubTools(
             accent = PhotonEmerald,
             testTag = "btn_view_select_all_area",
             onClick = { viewModel.selectEntireCanvasArea() },
+        )
+        SubToolActionPill(
+            label = tr("Recortar"),
+            icon = Icons.Filled.Crop,
+            accent = PhotonCyan,
+            testTag = "btn_view_crop_canvas",
+            onClick = { viewModel.openCropDialog() },
+        )
+        SubToolActionPill(
+            label = tr("Tema"),
+            icon = Icons.Filled.Palette,
+            accent = PhotonAmber,
+            testTag = "btn_view_appearance",
+            onClick = { viewModel.setShowAppearanceDialog(true) },
         )
         SubToolChip(
             label = tr("Mover Vista"),
@@ -999,7 +1015,7 @@ private fun LayersSubTools(
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Aplicar todo", style = MaterialTheme.typography.labelSmall, color = PhotonEmerald)
+                    Text(tr("Aplicar todo"), style = MaterialTheme.typography.labelSmall, color = PhotonEmerald)
                 }
             }
             Box(
@@ -1013,7 +1029,7 @@ private fun LayersSubTools(
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Desbloquear", style = MaterialTheme.typography.labelSmall, color = PhotonAmber)
+                Text(tr("Desbloquear"), style = MaterialTheme.typography.labelSmall, color = PhotonAmber)
             }
             Box(
                 modifier = Modifier
@@ -1097,7 +1113,7 @@ private fun DockLayerCard(
                         .border(1.dp, StudioOnSurface.copy(alpha = 0.55f), RoundedCornerShape(3.dp)),
                 )
                 Text(
-                    text = "${obj.displayName} #${obj.id}",
+                    text = "${tr(obj.displayName)} #${obj.id}",
                     style = MaterialTheme.typography.labelLarge,
                     color = if (obj.locked) PhotonAmber else StudioOnSurface,
                     maxLines = 1,

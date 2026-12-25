@@ -299,7 +299,7 @@ fun ImportOverlayDialog(
 
                     // 4. Detected Colors List with Photon Mapping & Per-Color Transparency Toggle
                     Text(
-                        text = "COLORES DETECTADOS (${draft.slots.size}) — Toca para cambiar color o hacer transparente",
+                        text = "${tr("COLORES DETECTADOS")} (${draft.slots.size}) — ${tr("Toca para cambiar color o hacer transparente")}",
                         style = MaterialTheme.typography.titleSmall,
                         color = PhotonCyan,
                     )
@@ -362,9 +362,9 @@ fun ImportOverlayDialog(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = if (slot.transparent) {
-                                                        "Transparente"
+                                                        tr("Transparente")
                                                     } else {
-                                                        "${mappedColor.name} · idx ${mappedColor.idx}"
+                                                        "${tr(mappedColor.name)} · idx ${mappedColor.idx}"
                                                     },
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = if (slot.transparent) {
@@ -374,7 +374,7 @@ fun ImportOverlayDialog(
                                                     },
                                                 )
                                                 Text(
-                                                    text = "${slot.pixelPercent.roundToInt()}% del área",
+                                                    text = "${slot.pixelPercent.roundToInt()}% ${tr("del área")}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )

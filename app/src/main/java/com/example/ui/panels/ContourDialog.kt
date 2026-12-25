@@ -133,19 +133,19 @@ fun ContourDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Contorno de ${target.name} · IDX ${target.idx}",
+                                text = "${tr("Contorno de")} ${tr(target.name)} · IDX ${target.idx}",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StudioOnSurface,
                             )
                             Text(
-                                text = "Su borde se pinta con ${contourColor.name} · IDX ${contourColor.idx} sobre los colores vecinos, salvo los protegidos",
+                                text = tr("Su borde se pinta con el color elegido sobre los colores vecinos, salvo los protegidos"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StudioOnSurfaceMuted,
                             )
                         }
                     }
                     IconButton(onClick = { viewModel.dismissContourDialog() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = StudioOnSurfaceMuted)
+                        Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = StudioOnSurfaceMuted)
                     }
                 }
 
@@ -196,8 +196,7 @@ fun ContourDialog(
                         color = PhotonCyan,
                     )
                     Text(
-                        text = "El borde de ${target.name} se pinta con el color que elijas aquí. " +
-                            "No puede ser el mismo color objetivo (marcado con borde rojo).",
+                        text = tr("El borde se pinta con el color que elijas aquí. No puede ser el mismo color objetivo (borde rojo)."),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )
@@ -244,7 +243,7 @@ fun ContourDialog(
                         }
                     }
                     Text(
-                        text = "Contorno: ${contourColor.name} · IDX ${contourColor.idx}",
+                        text = "${tr("Contorno")}: ${tr(contourColor.name)} · IDX ${contourColor.idx}",
                         style = MaterialTheme.typography.labelMedium,
                         color = StudioOnSurface,
                     )
@@ -280,20 +279,19 @@ fun ContourDialog(
 
                     val visibleAffected = cu.affectedColors.filter { it != cu.contourIdx && it != cu.targetIdx }
                     Text(
-                        text = "COLORES QUE SE VERÁN AFECTADOS (${visibleAffected.size})",
+                        text = "${tr("COLORES AFECTADOS")} (${visibleAffected.size})",
                         style = MaterialTheme.typography.titleSmall,
                         color = PhotonCyan,
                     )
                     Text(
-                        text = "Toca «Proteger» en los colores que el contorno NO debe tocar. " +
-                            "El preview de arriba se actualiza y puedes hacerle zoom para ver cómo va quedando.",
+                        text = tr("Toca «Proteger» en los colores que el contorno NO debe tocar. El preview se actualiza con zoom."),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )
 
                     if (visibleAffected.isEmpty() && !cu.working) {
                         Text(
-                            text = "Este color no toca a ningún otro color en el BMP (sin vecinos).",
+                            text = tr("Este color no toca a ningún otro color en el BMP (sin vecinos)."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = StudioOnSurfaceMuted,
                         )
@@ -326,7 +324,7 @@ fun ContourDialog(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${affColor.name} · idx ${affColor.idx}",
+                                        text = "${tr(affColor.name)} · idx ${affColor.idx}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = StudioOnSurface,
                                     )

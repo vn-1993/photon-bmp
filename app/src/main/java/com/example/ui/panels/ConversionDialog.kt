@@ -60,6 +60,7 @@ import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.PhotonCyanContainer
+import com.example.ui.theme.PhotonEmerald
 import com.example.ui.theme.PhotonRose
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioBorderAccent
@@ -485,6 +486,7 @@ fun SaveHubDialog(
     onConvertClick: () -> Unit,
     onSaveSdiClick: () -> Unit,
     onSaveBmpClick: () -> Unit,
+    onSaveBmpRle8Click: () -> Unit = {},
 ) {
     if (!visible) return
     AlertDialog(
@@ -537,7 +539,20 @@ fun SaveHubDialog(
                         .fillMaxWidth()
                         .testTag("btn_hub_save_bmp"),
                 ) {
-                    Text(tr("Guardar BMP en…"))
+                    Text(tr("Guardar BMP estándar (8-bit)"))
+                }
+                Button(
+                    onClick = onSaveBmpRle8Click,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PhotonEmerald,
+                        contentColor = StudioOnPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("btn_hub_save_bmp_rle8"),
+                ) {
+                    Text(tr("Guardar BMP comprimido (RLE8 sin pérdida)"))
                 }
             }
         },

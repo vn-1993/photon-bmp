@@ -26,6 +26,7 @@ enum class AppLanguage(
     IT("it", "it", "Italiano", "🇮🇹", false),
     TR("tr", "tr", "Türkçe", "🇹🇷", false),
     AR("ar", "ar", "العربية", "🇪🇬", true),
+    UR("ur", "ur", "اردو", "🇵🇰", true),
     ZH("zh", "zh", "中文 (简体)", "🇨🇳", false);
 
     companion object {
@@ -43,6 +44,7 @@ enum class AppLanguage(
                 "it" -> IT
                 "tr" -> TR
                 "ar" -> AR
+                "ur" -> UR
                 "zh" -> ZH
                 "en" -> EN
                 else -> EN // Fallback internacional más universal para equipos de capacitación

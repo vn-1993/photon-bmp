@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import com.example.i18n.tr
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -152,12 +153,12 @@ fun BoxScope.OverlayAlignmentPanel(
                         )
                         Column {
                             Text(
-                                text = "ALINEACIÓN PX",
+                                text = tr("ALINEACIÓN PX"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = PhotonCyan,
                             )
                             Text(
-                                text = "Aguja ${curX + 1} · Pasada ${curY + 1}",
+                                text = "${tr("Aguja")} ${curX + 1} · ${tr("Pasada")} ${curY + 1}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )

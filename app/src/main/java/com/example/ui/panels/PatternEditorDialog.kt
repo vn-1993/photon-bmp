@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.example.i18n.tr
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -175,15 +176,15 @@ fun PatternEditorDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Editor de Puntada (${gridW}×${gridH})",
+                                text = "${tr("Editor de Puntada")} (${gridW}×${gridH})",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StudioOnSurface,
                             )
                             Text(
                                 text = if (rectToolActive) {
-                                    "Carpeta: ${container.name} · Arrastra para trazar un cuadro"
+                                    "${tr("Carpeta")}: ${container.name} · ${tr("Arrastra para trazar un cuadro")}"
                                 } else {
-                                    "Carpeta: ${container.name} · Toca o desliza para pintar"
+                                    "${tr("Carpeta")}: ${container.name} · ${tr("Toca o desliza para pintar")}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StudioOnSurfaceMuted,
@@ -191,7 +192,7 @@ fun PatternEditorDialog(
                         }
                     }
                     IconButton(onClick = { viewModel.closePatternEditor() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = StudioOnSurfaceMuted)
+                        Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = StudioOnSurfaceMuted)
                     }
                 }
 
@@ -207,7 +208,7 @@ fun PatternEditorDialog(
                     OutlinedTextField(
                         value = nameText,
                         onValueChange = { nameText = it },
-                        label = { Text("Nombre de la puntada") },
+                        label = { Text(tr("Nombre de la puntada")) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -226,14 +227,14 @@ fun PatternEditorDialog(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 PaintModeButton(
-                                    label = "Color 1",
+                                    label = tr("Color 1"),
                                     swatch = c1,
                                     selected = paintValue == 1,
                                     onClick = { paintValue = 1 },
                                     modifier = Modifier.weight(1f),
                                 )
                                 PaintModeButton(
-                                    label = "Color 2",
+                                    label = tr("Color 2"),
                                     swatch = c2,
                                     selected = paintValue == 0,
                                     onClick = { paintValue = 0 },
@@ -307,7 +308,7 @@ fun PatternEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Extender cuadro:",
+                                text = tr("Extender cuadro:"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhotonCyan,
                             )
@@ -354,7 +355,7 @@ fun PatternEditorDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        MiniGridAction("Rotar 90°") {
+                        MiniGridAction(tr("Rotar 90°")) {
                             val next = ByteArray(gridW * gridH)
                             if (gridW == gridH) {
                                 for (y in 0 until gridH) {
@@ -374,7 +375,7 @@ fun PatternEditorDialog(
                             cells = next
                             revision++
                         }
-                        MiniGridAction("Espejo H") {
+                        MiniGridAction(tr("Espejo H")) {
                             val next = cells.copyOf()
                             for (y in 0 until gridH) {
                                 for (x in 0 until gridW) {
@@ -384,7 +385,7 @@ fun PatternEditorDialog(
                             cells = next
                             revision++
                         }
-                        MiniGridAction("Espejo V") {
+                        MiniGridAction(tr("Espejo V")) {
                             val next = cells.copyOf()
                             for (y in 0 until gridH) {
                                 for (x in 0 until gridW) {
@@ -394,16 +395,16 @@ fun PatternEditorDialog(
                             cells = next
                             revision++
                         }
-                        MiniGridAction("Invertir") {
+                        MiniGridAction(tr("Invertir")) {
                             cells = ByteArray(cells.size) { i -> if (cells[i].toInt() == 0) 1 else 0 }
                             revision++
                         }
-                        MiniGridAction("Limpiar") {
+                        MiniGridAction(tr("Limpiar")) {
                             cells = ByteArray(gridW * gridH)
                             lastRect = null
                             revision++
                         }
-                        MiniGridAction("Llenar") {
+                        MiniGridAction(tr("Llenar")) {
                             cells = ByteArray(gridW * gridH) { 1 }
                             lastRect = GridRect(0, 0, gridW - 1, gridH - 1)
                             revision++
@@ -543,7 +544,7 @@ fun PatternEditorDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
                         onClick = {
@@ -572,7 +573,7 @@ fun PatternEditorDialog(
                     ) {
                         Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar Puntada")
+                        Text(tr("Guardar Puntada"))
                     }
                 }
             }

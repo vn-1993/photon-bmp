@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Photon</string>
+
+    <string name="tab_top_label">فائل · زوم · BMP</string>
+    <string name="tab_left_label">ٹولز</string>
+    <string name="tab_right_label">رنگ</string>
+
+    <string name="action_open_bmp">BMP کھولیں</string>
+    <string name="action_new_canvas">نیا</string>
+    <string name="action_undo">واپس</string>
+    <string name="action_redo">دوبارہ</string>
+    <string name="action_guides">گائیڈز</string>
+    <string name="action_loupe">مگنیفائر</string>
+    <string name="action_zoom_in">زوم ان</string>
+    <string name="action_zoom_out">زوم آؤٹ</string>
+    <string name="action_zoom_fit">فٹ کریں</string>
+    <string name="action_save_bmp">BMP محفوظ کریں</string>
+    <string name="action_close_panel">پینل چھپائیں</string>
+
+    <string name="mirror_none">آئینہ: بند</string>
+    <string name="mirror_face">چہرہ 360|360</string>
+    <string name="mirror_cylinder">سلنڈر 720|720</string>
+
+    <string name="section_tools">ٹولز</string>
+    <string name="tool_select">منتخب کریں</string>
+    <string name="tool_pan">حرکت دیں</string>
+    <string name="tool_line">لائن</string>
+    <string name="tool_curve">بیزیئر کرو</string>
+    <string name="tool_rect">مستطیل</string>
+    <string name="tool_ellipse">بیضوی</string>
+    <string name="tool_triangle">مثلث</string>
+    <string name="tool_freehand">پنسل</string>
+    <string name="tool_stripes">عمودی دھاریاں</string>
+    <string name="tool_eyedropper">آئی ڈراپر</string>
+    <string name="tool_fill">پینٹ بکٹ</string>
+
+    <string name="label_stroke_width">موٹائی (سوئیاں/پکسل)</string>
+    <string name="label_solid_fill">ٹھوس بھرائی</string>
+    <string name="label_snap_angle">زاویہ 45°/90°</string>
+    <string name="label_stripes_section">عمودی دھاریاں</string>
+    <string name="label_stripe_width">دھاری (پکسل)</string>
+    <string name="label_stripe_gap">فاصلہ (پکسل)</string>
+    <string name="label_loupe_zoom">زوم:</string>
+
+    <string name="label_objects_header">لیئرز (%1$d)</string>
+    <string name="action_unlock_all">سب کھولیں</string>
+    <string name="action_clear_objects">صاف کریں</string>
+    <string name="empty_objects_hint">BMP کے اوپر لائنیں یا اشکال بنائیں</string>
+    <string name="cd_lock_object">لاک</string>
+    <string name="cd_unlock_object">ان لاک</string>
+    <string name="cd_hide_object">چھپائیں</string>
+    <string name="cd_show_object">دکھائیں</string>
+    <string name="cd_delete_object">حذف کریں</string>
+
+    <string name="section_palette">Photon پیلیٹ</string>
+    <string name="palette_top2">TOP2 (21)</string>
+    <string name="palette_evo">EVO (57)</string>
+    <string name="palette_hint">رنگ پر ٹیپ کریں۔ 8-bit BMP بغیر اینٹی ایلائزنگ کے محفوظ ہوتا ہے۔</string>
+
+    <string name="action_lock">لاک</string>
+    <string name="action_duplicate">ڈپلیکیٹ</string>
+    <string name="action_copy">کاپی</string>
+    <string name="action_rotate_90">90° گھمائیں</string>
+    <string name="action_flip_horizontal">افقی پلٹیں</string>
+    <string name="action_flip_vertical">عمودی پلٹیں</string>
+    <string name="action_mirror_obj">آئینہ کاپی</string>
+    <string name="action_dimensions">سائز</string>
+    <string name="action_front_short">اوپر</string>
+    <string name="action_back_short">نیچے</string>
+    <string name="action_bring_front">سامنے لائیں</string>
+    <string name="action_send_back">پیچھے بھیجیں</string>
+    <string name="action_delete">حذف کریں</string>
+    <string name="action_extend_full_height">پوری اونچائی</string>
+    <string name="action_extend_full_width">پوری چوڑائی</string>
+    <string name="action_extend_both">دونوں</string>
+    <string name="pattern_tool_brush">برش</string>
+    <string name="pattern_tool_rect">مستطیل</string>
+
+    <string name="action_protect_all_active">تمام فعال رنگ لاک کریں</string>
+    <string name="action_create_canvas">بنائیں</string>
+    <string name="action_cancel">منسوخ کریں</string>
+    <string name="dialog_new_title">نیا کینوس (BMP)</string>
+    <string name="label_width_needles">چوڑائی (سوئیاں)</string>
+    <string name="label_height_courses">اونچائی (قطاریں)</string>
+</resources>

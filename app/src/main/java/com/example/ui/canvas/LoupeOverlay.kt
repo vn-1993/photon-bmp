@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.StudioBackground
@@ -91,7 +92,7 @@ fun BoxScope.LoupeOverlay(
                             .background(PhotonCyan),
                     )
                     Text(
-                        text = "LUPA",
+                        text = tr("LUPA"),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )

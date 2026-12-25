@@ -597,36 +597,39 @@ fun StudioCanvas(
                 }
             },
     ) {
-        // 1. Precision CAD drafting table grid backdrop
-        drawRect(color = StudioBackground)
-        val minorStep = 24f * density
-        val minorSw = 0.75f * density
-        val majorSw = 1.0f * density
-        var colIdx = 0
-        var gx = 0f
-        while (gx <= size.width) {
-            val isMajor = colIdx % 4 == 0
-            drawLine(
-                color = if (isMajor) com.example.ui.theme.CanvasGridMajorColor else com.example.ui.theme.CanvasGridMinorColor,
-                start = Offset(gx, 0f),
-                end = Offset(gx, size.height),
-                strokeWidth = if (isMajor) majorSw else minorSw,
-            )
-            gx += minorStep
-            colIdx++
-        }
-        var rowIdx = 0
-        var gy = 0f
-        while (gy <= size.height) {
-            val isMajor = rowIdx % 4 == 0
-            drawLine(
-                color = if (isMajor) com.example.ui.theme.CanvasGridMajorColor else com.example.ui.theme.CanvasGridMinorColor,
-                start = Offset(0f, gy),
-                end = Offset(size.width, gy),
-                strokeWidth = if (isMajor) majorSw else minorSw,
-            )
-            gy += minorStep
-            rowIdx++
+        // 1. Precision CAD drafting table backdrop (customizable theme & backdrop color)
+        val appearance = state.appearance
+        drawRect(color = appearance.effectiveBackdropColor)
+        if (appearance.showDraftingGrid) {
+            val minorStep = 24f * density
+            val minorSw = 0.75f * density
+            val majorSw = 1.0f * density
+            var colIdx = 0
+            var gx = 0f
+            while (gx <= size.width) {
+                val isMajor = colIdx % 4 == 0
+                drawLine(
+                    color = if (isMajor) appearance.theme.gridMajor else appearance.theme.gridMinor,
+                    start = Offset(gx, 0f),
+                    end = Offset(gx, size.height),
+                    strokeWidth = if (isMajor) majorSw else minorSw,
+                )
+                gx += minorStep
+                colIdx++
+            }
+            var rowIdx = 0
+            var gy = 0f
+            while (gy <= size.height) {
+                val isMajor = rowIdx % 4 == 0
+                drawLine(
+                    color = if (isMajor) appearance.theme.gridMajor else appearance.theme.gridMinor,
+                    start = Offset(0f, gy),
+                    end = Offset(size.width, gy),
+                    strokeWidth = if (isMajor) majorSw else minorSw,
+                )
+                gy += minorStep
+                rowIdx++
+            }
         }
 
         // 2. Transformed BMP + Vectors + Overlays + Protected Colors Shield + Guides
@@ -647,6 +650,44 @@ fun StudioCanvas(
                 showFrame = true,
                 hasTransparentCutouts = state.hasTransparentCutouts,
             )
+        }
+
+        // 2A. Cuadrícula de píxeles estilo MS Paint / Photoshop (visible al hacer zoom >= 5.5x)
+        if (appearance.showPixelGrid && state.zoom >= 5.5f) {
+            val z = state.zoom
+            val visX0 = kotlin.math.floor((-state.panX) / z).toInt().coerceIn(0, state.canvasWidth)
+            val visX1 = kotlin.math.ceil((size.width - state.panX) / z).toInt().coerceIn(0, state.canvasWidth)
+            val visY0 = kotlin.math.floor((-state.panY) / z).toInt().coerceIn(0, state.canvasHeight)
+            val visY1 = kotlin.math.ceil((size.height - state.panY) / z).toInt().coerceIn(0, state.canvasHeight)
+            val yTop = (state.panY + visY0 * z).coerceIn(0f, size.height)
+            val yBot = (state.panY + visY1 * z).coerceIn(0f, size.height)
+            val xLeft = (state.panX + visX0 * z).coerceIn(0f, size.width)
+            val xRight = (state.panX + visX1 * z).coerceIn(0f, size.width)
+            val gridAlpha = ((z - 5.5f) / 6f).coerceIn(0.22f, 0.52f)
+            val gridColor = androidx.compose.ui.graphics.Color(0xFF7A8599).copy(alpha = gridAlpha)
+            val lineStroke = max(1f, 0.65f * density)
+            if (visX1 - visX0 <= 260) {
+                for (px in visX0..visX1) {
+                    val sx = state.panX + px * z
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(sx, yTop),
+                        end = Offset(sx, yBot),
+                        strokeWidth = lineStroke,
+                    )
+                }
+            }
+            if (visY1 - visY0 <= 360) {
+                for (py in visY0..visY1) {
+                    val sy = state.panY + py * z
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(xLeft, sy),
+                        end = Offset(xRight, sy),
+                        strokeWidth = lineStroke,
+                    )
+                }
+            }
         }
 
         // 2B. Connectable curve/line endpoint markers when using CURVE tool

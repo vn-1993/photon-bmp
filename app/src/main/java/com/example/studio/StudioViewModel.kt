@@ -21,12 +21,14 @@ import com.example.engine.AreaSelectionEngine
 import com.example.engine.AreaSelectionRect
 import com.example.engine.BmpCodec
 import com.example.engine.BoxVectorObject
+import com.example.engine.CanvasCropEngine
 import com.example.engine.ClashCloseOptions
 import com.example.engine.CleanupResult
 import com.example.engine.CleanupViewMode
 import com.example.engine.ConversionProfile
 import com.example.engine.ConversionRepository
 import com.example.engine.ContourEngine
+import com.example.engine.CropBounds
 import com.example.engine.CurveObj
 import com.example.engine.DefaultPatterns
 import com.example.engine.DejagOptions
@@ -67,6 +69,8 @@ import com.example.i18n.LanguagePreferences
 import com.example.library.GitHubLibraryManager
 import com.example.library.GitHubTemplateItem
 import com.example.library.LibraryCategory
+import com.example.ui.theme.AppearancePreferences
+import com.example.ui.theme.StudioAppearanceConfig
 import com.example.update.GitHubUpdateManager
 import com.example.update.UpdateCheckResult
 import java.io.File
@@ -159,7 +163,14 @@ class StudioViewModel : ViewModel() {
         repoLoaded = true
         val savedLang = LanguagePreferences.load(context.applicationContext)
         val effLang = AppLanguage.resolveEffective(savedLang)
-        _uiState.update { it.copy(selectedLanguage = savedLang, effectiveLanguage = effLang) }
+        val savedAppearance = AppearancePreferences.load(context.applicationContext)
+        _uiState.update {
+            it.copy(
+                selectedLanguage = savedLang,
+                effectiveLanguage = effLang,
+                appearance = savedAppearance,
+            )
+        }
         val repo = PatternRepository(context.applicationContext)
         patternRepository = repo
         val convRepo = ConversionRepository(context.applicationContext)
@@ -362,7 +373,11 @@ class StudioViewModel : ViewModel() {
         }
     }
 
-    fun exportPhotonBmpToUri(contentResolver: ContentResolver, uri: Uri) {
+    fun exportPhotonBmpToUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        compressedRle8: Boolean = false,
+    ) {
         val st = _uiState.value
         val w = st.canvasWidth
         val h = st.canvasHeight
@@ -373,7 +388,11 @@ class StudioViewModel : ViewModel() {
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
-            showToast("Generando BMP 8-bit indexado para Photon…", 1800)
+            showToast(
+                if (compressedRle8) "Comprimiendo BMP 8-bit sin pérdida (RLE8)…"
+                else "Generando BMP 8-bit indexado para Photon…",
+                1800,
+            )
 
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -397,10 +416,15 @@ class StudioViewModel : ViewModel() {
                             }
                         }
                     }
+                    var writtenBytes = ((w + 3) and 3.inv()) * h + 1078
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        BmpCodec.writeBmp8Bit(merged, w, h, palCopy, out)
+                        if (compressedRle8) {
+                            writtenBytes = BmpCodec.writeBmp8BitRle8(merged, w, h, palCopy, out)
+                        } else {
+                            BmpCodec.writeBmp8Bit(merged, w, h, palCopy, out)
+                        }
                     } ?: return@withContext null
-                    Pair(uniqueCount, usesEvo)
+                    Triple(uniqueCount, usesEvo, writtenBytes)
                 } catch (_: Throwable) {
                     null
                 }
@@ -410,14 +434,207 @@ class StudioViewModel : ViewModel() {
             if (result == null) {
                 showToast("Error al guardar el archivo BMP")
             } else {
-                val (colorCount, usesEvo) = result
+                val (colorCount, usesEvo, bytes) = result
                 val compat = if (usesEvo || colorCount > 21) "Requiere EVO" else "Compatible TOP2"
-                showToast("Guardado ${w}×${h} · $colorCount colores · $compat", 4200)
+                val sizeStr = GitHubLibraryManager.formatSize(bytes.toLong())
+                val modeTag = if (compressedRle8) "RLE8 $sizeStr" else sizeStr
+                showToast("Guardado ${w}×${h} · $colorCount col · $modeTag · $compat", 4400)
             }
         }
     }
 
-    fun suggestedExportFileName(): String = "${_uiState.value.fileName}_photon_editado.bmp"
+    fun suggestedExportFileName(compressedRle8: Boolean = false): String =
+        if (compressedRle8) "${_uiState.value.fileName}_rle8.bmp"
+        else "${_uiState.value.fileName}_photon_editado.bmp"
+
+    /**
+     * Exporta una puntada (StitchPattern) como archivo `.bmp` 8-bit indexado exacto para descargar o compartir.
+     */
+    fun exportPatternBmpToUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        pattern: StitchPattern,
+        color1Idx: Int,
+        color2Idx: Int,
+    ) {
+        val palSnap = palette.copyOf()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val pw = pattern.width.coerceAtLeast(1)
+                    val ph = pattern.height.coerceAtLeast(1)
+                    val idxBuf = ByteArray(pw * ph)
+                    for (y in 0 until ph) {
+                        val rowOff = y * pw
+                        for (x in 0 until pw) {
+                            val ci = pattern.sampleColorIndex(x, y, color1Idx, color2Idx, transparentBg = false) ?: color2Idx
+                            idxBuf[rowOff + x] = (ci and 0xFF).toByte()
+                        }
+                    }
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        BmpCodec.writeBmp8Bit(idxBuf, pw, ph, palSnap, out)
+                    } ?: return@withContext false
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            _uiState.update { it.copy(isBusy = false) }
+            showToast(
+                if (ok) "Puntada descargada: ${pattern.name}.bmp (${pattern.width}×${pattern.height})"
+                else "No se pudo descargar la puntada",
+                3200,
+            )
+        }
+    }
+
+    // =========================================================================
+    // RECORTE DE LIENZO (CROP), SELECCIÓN EXACTA, APARIENCIA Y MENÚ DEL ESTUDIO
+    // =========================================================================
+
+    fun setShowStudioMenu(show: Boolean) {
+        _uiState.update { it.copy(showStudioMenu = show) }
+        if (show) {
+            val st = _uiState.value
+            val w = st.canvasWidth
+            val h = st.canvasHeight
+            if (w > 0 && h > 0 && baseIdx.size == w * h) {
+                val comp = buildCompositeIndexBuffer(st)
+                viewModelScope.launch {
+                    val stats = withContext(Dispatchers.Default) {
+                        CanvasCropEngine.analyzeCourseColors(comp, w, h)
+                    }
+                    _uiState.update { it.copy(courseColorStats = stats) }
+                }
+            }
+        }
+    }
+
+    fun setShowAppearanceDialog(show: Boolean) {
+        _uiState.update { it.copy(showAppearanceDialog = show) }
+    }
+
+    fun updateAppearance(
+        context: Context,
+        transform: (StudioAppearanceConfig) -> StudioAppearanceConfig,
+    ) {
+        val next = transform(_uiState.value.appearance)
+        if (next == _uiState.value.appearance) return
+        AppearancePreferences.save(context.applicationContext, next)
+        _uiState.update { it.copy(appearance = next) }
+    }
+
+    fun openCropDialog(initialBounds: CropBounds? = null) {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w <= 1 || h <= 1 || baseIdx.isEmpty()) {
+            showToast("No hay BMP cargado para recortar")
+            return
+        }
+        val bounds = (initialBounds ?: CropBounds(0, 0, w, h)).coerced(w, h)
+        _uiState.update { it.copy(cropBounds = bounds) }
+    }
+
+    fun dismissCropDialog() {
+        _uiState.update { it.copy(cropBounds = null) }
+    }
+
+    fun updateCropBounds(bounds: CropBounds) {
+        val st = _uiState.value
+        _uiState.update { it.copy(cropBounds = bounds.coerced(st.canvasWidth, st.canvasHeight)) }
+    }
+
+    fun autoTrimCropBounds() {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w <= 1 || h <= 1 || baseIdx.isEmpty()) return
+        val comp = buildCompositeIndexBuffer(st)
+        viewModelScope.launch {
+            val trimmed = withContext(Dispatchers.Default) {
+                CanvasCropEngine.detectAutoTrimBounds(comp, w, h, paddingPx = 0)
+            }
+            _uiState.update { it.copy(cropBounds = trimmed) }
+            showToast("Márgenes detectados: ${trimmed.width}×${trimmed.height} px", 2200)
+        }
+    }
+
+    fun applyCropCanvas() {
+        val st = _uiState.value
+        val bounds = st.cropBounds ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val safe = bounds.coerced(w, h)
+        val comp = buildCompositeIndexBuffer(st)
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, cropBounds = null) }
+            val res = withContext(Dispatchers.Default) {
+                val (croppedIdx, croppedTrans) = CanvasCropEngine.cropIndexBuffer(comp, w, h, safe, transSnap)
+                val bmp = BmpCodec.indicesToBitmap(croppedIdx, safe.width, safe.height, palSnap, croppedTrans)
+                Triple(croppedIdx, croppedTrans, bmp)
+            }
+            baseIdx = res.first
+            baseTransparent = res.second
+            val oldBmp = backingBitmap
+            backingBitmap = res.third
+            _uiState.update { s ->
+                s.copy(
+                    canvasWidth = safe.width,
+                    canvasHeight = safe.height,
+                    baseBitmap = res.third.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = res.second != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            pushHistory("Recortar lienzo (${safe.width}×${safe.height})", includeBase = true)
+            fitToScreen()
+            showToast("Lienzo recortado a ${safe.width}×${safe.height} px", 3200)
+        }
+    }
+
+    /** Ajusta exactamente al píxel los 4 bordes de la selección de área activa (sin saltos al soltar el dedo). */
+    fun setExactAreaSelectionBounds(left: Int, top: Int, right: Int, bottom: Int) {
+        val st = _uiState.value
+        val cur = st.areaSelection ?: return
+        val l = left.coerceIn(0, (st.canvasWidth - 1).coerceAtLeast(0))
+        val t = top.coerceIn(0, (st.canvasHeight - 1).coerceAtLeast(0))
+        val r = right.coerceIn(l + 1, st.canvasWidth.coerceAtLeast(1))
+        val b = bottom.coerceIn(t + 1, st.canvasHeight.coerceAtLeast(1))
+        val newW = r - l
+        val newH = b - t
+        val comp = buildCompositeIndexBuffer(st)
+        val counts = IntArray(256)
+        for (yy in t until b) {
+            val ro = yy * st.canvasWidth
+            for (xx in l until r) counts[comp[ro + xx].toInt() and 0xFF]++
+        }
+        val detected = (0 until 256).filter { counts[it] > 0 }.sortedByDescending { counts[it] }.take(12)
+        _uiState.update {
+            it.copy(
+                areaSelection = cur.copy(
+                    x = l,
+                    y = t,
+                    width = newW,
+                    height = newH,
+                    detectedColors = detected,
+                )
+            )
+        }
+    }
 
     // =========================================================================
     // CONVERSIÓN SDI → DIS (machote sólido → diseño de trabajo con puntadas)

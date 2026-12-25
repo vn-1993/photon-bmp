@@ -104,8 +104,8 @@ fun BoxScope.PicsArtTopBar(
                             .size(26.dp)
                             .clip(RoundedCornerShape(5.dp))
                             .border(1.dp, StudioBorder, RoundedCornerShape(5.dp))
-                            .clickable { viewModel.setShowHomeScreen(true) }
-                            .testTag("btn_open_home_templates"),
+                            .clickable { viewModel.setShowStudioMenu(true) }
+                            .testTag("btn_open_studio_menu"),
                     )
                     IconButton(
                         onClick = { viewModel.undo() },

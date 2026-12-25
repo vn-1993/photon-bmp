@@ -34,16 +34,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.engine.SdiDisFolders
+import com.example.engine.StitchPattern
 import com.example.i18n.LanguagePreferences
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalLocalizedContext
 import com.example.studio.StudioViewModel
 import com.example.ui.canvas.LoupeOverlay
 import com.example.ui.canvas.StudioCanvas
+import com.example.ui.panels.AppearanceDialog
 import com.example.ui.panels.BottomToolCategory
 import com.example.ui.panels.BusyOverlay
 import com.example.ui.panels.ColorProtectionOptionsDialog
 import com.example.ui.panels.ContourDialog
+import com.example.ui.panels.CropCanvasDialog
 import com.example.ui.panels.EdgeCleanupDialog
 import com.example.ui.panels.FillConfirmOverlay
 import com.example.ui.panels.FixedRightColorRail
@@ -66,6 +69,7 @@ import com.example.ui.panels.PicsArtTopBar
 import com.example.ui.panels.ResizeObjectDialog
 import com.example.ui.panels.SaveOverlayToPatternDialog
 import com.example.ui.panels.ShapeConfirmOverlay
+import com.example.ui.panels.StudioMenuDialog
 import com.example.ui.panels.StudioToastOverlay
 import com.example.ui.panels.VectorizeDialog
 import com.example.ui.panels.VectorizeSourcePickerDialog
@@ -86,6 +90,7 @@ fun StudioScreen(
     var showConversion by remember { mutableStateOf(false) }
     var showSaveHub by remember { mutableStateOf(false) }
     var pendingSaveSdi by remember { mutableStateOf(false) }
+    var pendingExportPattern by remember { mutableStateOf<Triple<StitchPattern, Int, Int>?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -131,7 +136,31 @@ fun StudioScreen(
         contract = ActivityResultContracts.CreateDocument("image/bmp"),
     ) { uri ->
         if (uri != null) {
-            viewModel.exportPhotonBmpToUri(context.contentResolver, uri)
+            viewModel.exportPhotonBmpToUri(context.contentResolver, uri, compressedRle8 = false)
+        }
+    }
+
+    val saveBmpRle8Launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/bmp"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportPhotonBmpToUri(context.contentResolver, uri, compressedRle8 = true)
+        }
+    }
+
+    val exportPatternBmpLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/bmp"),
+    ) { uri ->
+        val pending = pendingExportPattern
+        pendingExportPattern = null
+        if (uri != null && pending != null) {
+            viewModel.exportPatternBmpToUri(
+                contentResolver = context.contentResolver,
+                uri = uri,
+                pattern = pending.first,
+                color1Idx = pending.second,
+                color2Idx = pending.third,
+            )
         }
     }
 
@@ -223,6 +252,9 @@ fun StudioScreen(
         state.colorOptionsTargetIdx != null ||
         state.contourUi != null ||
         state.edgeCleanupUi != null ||
+        state.cropBounds != null ||
+        state.showAppearanceDialog ||
+        state.showStudioMenu ||
         state.vectorizeUi != null ||
         state.showVectorizeSourcePicker ||
         state.updateUi != null ||
@@ -251,6 +283,9 @@ fun StudioScreen(
             state.colorOptionsTargetIdx != null -> viewModel.dismissColorOptions()
             state.contourUi != null -> viewModel.dismissContourDialog()
             state.edgeCleanupUi != null -> viewModel.dismissEdgeCleanupDialog()
+            state.cropBounds != null -> viewModel.dismissCropDialog()
+            state.showAppearanceDialog -> viewModel.setShowAppearanceDialog(false)
+            state.showStudioMenu -> viewModel.setShowStudioMenu(false)
             state.vectorizeUi != null -> viewModel.dismissVectorizeDialog()
             state.showVectorizeSourcePicker -> viewModel.setShowVectorizeSourcePicker(false)
             state.updateUi != null -> viewModel.dismissUpdateDialog()
@@ -432,6 +467,16 @@ fun StudioScreen(
         ColorProtectionOptionsDialog(state = state, viewModel = viewModel)
         ContourDialog(state = state, viewModel = viewModel)
         EdgeCleanupDialog(state = state, viewModel = viewModel)
+        CropCanvasDialog(state = state, viewModel = viewModel)
+        AppearanceDialog(state = state, viewModel = viewModel)
+        StudioMenuDialog(
+            state = state,
+            viewModel = viewModel,
+            onOpenBmpClick = openBmpAction,
+            onImportOverlayClick = importOverlayAction,
+            onSaveHubClick = { showSaveHub = true },
+            onGalleryClick = { viewModel.setShowGallery(true) },
+        )
         VectorizeSourcePickerDialog(
             visible = state.showVectorizeSourcePicker,
             onDismiss = { viewModel.setShowVectorizeSourcePicker(false) },
@@ -452,7 +497,15 @@ fun StudioScreen(
         )
         GitHubUpdateDialog(state = state, viewModel = viewModel)
         LanguagePickerDialog(state = state, viewModel = viewModel)
-        PatternLibraryDialog(state = state, viewModel = viewModel)
+        PatternLibraryDialog(
+            state = state,
+            viewModel = viewModel,
+            onExportPatternBmp = { pat, c1, c2 ->
+                pendingExportPattern = Triple(pat, c1, c2)
+                val safeName = pat.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "puntada" }
+                exportPatternBmpLauncher.launch("${safeName}_${pat.width}x${pat.height}.bmp")
+            },
+        )
         PatternEditorDialog(state = state, viewModel = viewModel)
         ImportOverlayDialog(state = state, viewModel = viewModel)
         GalleryDialog(state = state, viewModel = viewModel)
@@ -487,6 +540,10 @@ fun StudioScreen(
             onSaveBmpClick = {
                 showSaveHub = false
                 saveBmpAction()
+            },
+            onSaveBmpRle8Click = {
+                showSaveHub = false
+                saveBmpRle8Launcher.launch(viewModel.suggestedExportFileName(compressedRle8 = true))
             },
         )
     }

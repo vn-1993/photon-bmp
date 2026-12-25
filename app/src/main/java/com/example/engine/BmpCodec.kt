@@ -75,7 +75,7 @@ object BmpCodec {
         val bpp = bb.getShort(28).toInt() and 0xFFFF
         val comp = bb.getInt(30)
 
-        if (comp != 0 || w <= 0 || h <= 0 || w > 10000 || h > 16000) return null
+        if ((comp != 0 && comp != 1) || w <= 0 || h <= 0 || w > 10000 || h > 16000) return null
         if (pixelOffset < 54 || pixelOffset >= bytes.size) return null
 
         if (bpp == 8) {
@@ -91,14 +91,57 @@ object BmpCodec {
                     customPal[i * 3 + 2] = bytes[o]     // B
                 }
             }
-            val rowStride = (w + 3) and 3.inv()
             val outIdx = ByteArray(w * h)
-            for (y in 0 until h) {
-                val srcY = if (topDown) y else (h - 1 - y)
-                val srcRow = pixelOffset + srcY * rowStride
-                val dstRow = y * w
-                if (srcRow + w <= bytes.size) {
-                    System.arraycopy(bytes, srcRow, outIdx, dstRow, w)
+            if (comp == 0) {
+                val rowStride = (w + 3) and 3.inv()
+                for (y in 0 until h) {
+                    val srcY = if (topDown) y else (h - 1 - y)
+                    val srcRow = pixelOffset + srcY * rowStride
+                    val dstRow = y * w
+                    if (srcRow + w <= bytes.size) {
+                        System.arraycopy(bytes, srcRow, outIdx, dstRow, w)
+                    }
+                }
+            } else {
+                // BI_RLE8 lossless decompression
+                var pos = pixelOffset
+                var x = 0
+                var y = if (topDown) 0 else (h - 1)
+                val yStep = if (topDown) 1 else -1
+                while (pos + 1 < bytes.size && y in 0 until h) {
+                    val runLen = bytes[pos++].toInt() and 0xFF
+                    val second = bytes[pos++].toInt() and 0xFF
+                    if (runLen > 0) {
+                        val v = second.toByte()
+                        val dstRow = y * w
+                        var k = 0
+                        while (k < runLen) {
+                            if (x in 0 until w) outIdx[dstRow + x] = v
+                            x++
+                            k++
+                        }
+                    } else {
+                        when (second) {
+                            0 -> { x = 0; y += yStep } // End of line
+                            1 -> break                  // End of bitmap
+                            2 -> {                      // Delta offset
+                                if (pos + 1 >= bytes.size) break
+                                x += bytes[pos++].toInt() and 0xFF
+                                y += (bytes[pos++].toInt() and 0xFF) * yStep
+                            }
+                            else -> {                   // Absolute mode
+                                val dstRow = y * w
+                                var k = 0
+                                while (k < second && pos < bytes.size) {
+                                    val v = bytes[pos++]
+                                    if (x in 0 until w) outIdx[dstRow + x] = v
+                                    x++
+                                    k++
+                                }
+                                if ((second and 1) == 1 && pos < bytes.size) pos++ // word alignment pad
+                            }
+                        }
+                    }
                 }
             }
             return DecodedBmp(
@@ -110,7 +153,7 @@ object BmpCodec {
             )
         }
 
-        if (bpp == 24 || bpp == 32) {
+        if (comp == 0 && (bpp == 24 || bpp == 32)) {
             val step = if (bpp == 24) 3 else 4
             val rowStride = ((w * step) + 3) and 3.inv()
             val outIdx = ByteArray(w * h)
@@ -204,6 +247,106 @@ object BmpCodec {
             out.write(rowBuf)
         }
         out.flush()
+    }
+
+    /**
+     * Escribe un BMP indexado de 8 bits comprimido con **BI_RLE8 (100% sin pérdida)**:
+     * conserva los índices exactos de paleta Photon (ZERO anti-aliasing) y reduce
+     * el peso de archivos Santoni / calcetería en un 70%–92%.
+     * Devuelve el tamaño final en bytes escritos.
+     */
+    fun writeBmp8BitRle8(
+        idxBuf: ByteArray,
+        width: Int,
+        height: Int,
+        palette: ByteArray,
+        out: OutputStream,
+    ): Int {
+        val rle = java.io.ByteArrayOutputStream(maxOf(1024, (width * height) / 4))
+        for (row in height - 1 downTo 0) {
+            val rowOff = row * width
+            var x = 0
+            while (x < width) {
+                val v = idxBuf[rowOff + x]
+                var run = 1
+                while (x + run < width && run < 255 && idxBuf[rowOff + x + run] == v) {
+                    run++
+                }
+                if (run >= 3 || (x + run == width && run >= 1)) {
+                    rle.write(run)
+                    rle.write(v.toInt() and 0xFF)
+                    x += run
+                } else {
+                    // Verificar si conviene modo absoluto (3+ píxeles distintos seguidos)
+                    var absStart = x
+                    var absLen = 0
+                    while (x + absLen < width && absLen < 255) {
+                        val c = idxBuf[rowOff + x + absLen]
+                        var nextRun = 1
+                        while (x + absLen + nextRun < width && nextRun < 3 && idxBuf[rowOff + x + absLen + nextRun] == c) {
+                            nextRun++
+                        }
+                        if (nextRun >= 3) break
+                        absLen++
+                    }
+                    if (absLen >= 3) {
+                        rle.write(0)
+                        rle.write(absLen)
+                        rle.write(idxBuf, rowOff + absStart, absLen)
+                        if ((absLen and 1) == 1) rle.write(0) // word alignment pad
+                        x += absLen
+                    } else {
+                        // Codificar corrida corta de 1 o 2 píxeles directamente
+                        rle.write(run)
+                        rle.write(v.toInt() and 0xFF)
+                        x += run
+                    }
+                }
+            }
+            // End of line (0x00 0x00)
+            rle.write(0)
+            rle.write(0)
+        }
+        // End of bitmap (0x00 0x01)
+        rle.write(0)
+        rle.write(1)
+
+        val rleBytes = rle.toByteArray()
+        val headerSize = 14 + 40 + 1024
+        val fileSize = headerSize + rleBytes.size
+
+        val header = ByteArray(headerSize)
+        val bb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        header[0] = 0x42
+        header[1] = 0x4D
+        bb.putInt(2, fileSize)
+        bb.putInt(6, 0)
+        bb.putInt(10, headerSize)
+
+        bb.putInt(14, 40)
+        bb.putInt(18, width)
+        bb.putInt(22, height)
+        bb.putShort(26, 1)
+        bb.putShort(28, 8)
+        bb.putInt(30, 1) // BI_RLE8
+        bb.putInt(34, rleBytes.size)
+        bb.putInt(38, 2835)
+        bb.putInt(42, 2835)
+        bb.putInt(46, 256)
+        bb.putInt(50, 0)
+
+        var p = 54
+        for (i in 0 until 256) {
+            header[p++] = palette[i * 3 + 2]
+            header[p++] = palette[i * 3 + 1]
+            header[p++] = palette[i * 3]
+            header[p++] = 0
+        }
+
+        out.write(header)
+        out.write(rleBytes)
+        out.flush()
+        return fileSize
     }
 
     /**

@@ -417,7 +417,7 @@ fun BoxScope.SelectionQuickBar(
                             modifier = Modifier.padding(horizontal = 6.dp),
                         ) {
                             Text(
-                                text = sel.displayName.uppercase(),
+                                text = tr(sel.displayName).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (sel is ImageOverlayObj) PhotonEmerald else PhotonCyan,
                             )
@@ -470,7 +470,7 @@ fun BoxScope.SelectionQuickBar(
                         if (sel is ImageOverlayObj) {
                             QuickBarAction(
                                 icon = Icons.Filled.AutoFixHigh,
-                                label = "Vectorizar",
+                                label = tr("Vectorizar"),
                                 tint = PhotonCyan,
                                 testTag = "btn_vectorize_selected_overlay",
                                 onClick = { viewModel.startVectorizeOverlay(sel.id) },
@@ -484,14 +484,14 @@ fun BoxScope.SelectionQuickBar(
                             )
                             QuickBarAction(
                                 icon = Icons.Filled.Palette,
-                                label = "Colores",
+                                label = tr("Colores"),
                                 tint = PhotonFuchsia,
                                 testTag = "btn_edit_overlay_colors",
                                 onClick = { viewModel.openEditExistingOverlay(sel.id) },
                             )
                             QuickBarAction(
                                 icon = Icons.Filled.GridView,
-                                label = "Pattern",
+                                label = tr("Pattern"),
                                 tint = PhotonEmerald,
                                 testTag = "btn_overlay_to_pattern",
                                 onClick = { viewModel.requestSaveOverlayToPattern(sel.id) },
@@ -831,12 +831,12 @@ fun ColorProtectionOptionsDialog(
                 )
                 Column {
                     Text(
-                        text = "${color.name} · IDX ${color.idx}",
+                        text = "${tr(color.name)} · IDX ${color.idx}",
                         style = MaterialTheme.typography.titleLarge,
                         color = StudioOnSurface,
                     )
                     Text(
-                        text = if (isProtected) "ESTADO: PROTEGIDO" else "ESTADO: EDITABLE",
+                        text = if (isProtected) tr("ESTADO: PROTEGIDO") else tr("ESTADO: EDITABLE"),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isProtected) PhotonAmber else PhotonEmerald,
                     )
@@ -862,7 +862,7 @@ fun ColorProtectionOptionsDialog(
                             .weight(1f)
                             .testTag("btn_palette_top2"),
                     ) {
-                        Text("Paleta TOP2")
+                        Text(tr("Paleta TOP2"))
                     }
                     Button(
                         onClick = { viewModel.setPaletteMode(PaletteMode.EVO) },
@@ -875,7 +875,7 @@ fun ColorProtectionOptionsDialog(
                             .weight(1f)
                             .testTag("btn_palette_evo"),
                     ) {
-                        Text("Paleta EVO")
+                        Text(tr("Paleta EVO"))
                     }
                 }
 
@@ -896,7 +896,7 @@ fun ColorProtectionOptionsDialog(
                         modifier = Modifier.size(17.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isProtected) "Quitar protección a este color" else "Proteger este color")
+                    Text(if (isProtected) tr("Quitar protección a este color") else tr("Proteger este color"))
                 }
 
                 Button(
@@ -929,7 +929,7 @@ fun ColorProtectionOptionsDialog(
                 ) {
                     Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Proteger TODO menos este color")
+                    Text(tr("Proteger TODO menos este color"))
                 }
 
                 // Contorno de este color (v6): abre el modal con preview y protección por color
@@ -946,7 +946,7 @@ fun ColorProtectionOptionsDialog(
                 ) {
                     Icon(Icons.Filled.CropSquare, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Contorno de este color…")
+                    Text(tr("Contorno de este color…"))
                 }
 
                 OutlinedButton(
@@ -959,7 +959,7 @@ fun ColorProtectionOptionsDialog(
                 ) {
                     Icon(Icons.Filled.Palette, contentDescription = null, tint = PhotonFuchsia, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Usar como Color 2 (secundario / pattern)", color = StudioOnSurface)
+                    Text(tr("Usar como Color 2 (secundario / pattern)"), color = StudioOnSurface)
                 }
 
                 OutlinedButton(
@@ -973,7 +973,7 @@ fun ColorProtectionOptionsDialog(
                 ) {
                     Icon(Icons.Filled.Lock, contentDescription = null, tint = PhotonAmber, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Bloquear / desbloquear objetos de este color", color = StudioOnSurface)
+                    Text(tr("Bloquear / desbloquear objetos de este color"), color = StudioOnSurface)
                 }
 
                 if (state.protectedColors.isNotEmpty()) {
@@ -983,14 +983,14 @@ fun ColorProtectionOptionsDialog(
                         border = BorderStroke(1.dp, PhotonRose),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Desproteger todos los colores (${state.protectedColors.size})", color = PhotonRose)
+                        Text(tr("Desproteger todos los colores (${state.protectedColors.size})"), color = PhotonRose)
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { viewModel.dismissColorOptions() }) {
-                Text("Cerrar", color = StudioOnSurfaceMuted)
+                Text(tr("Cerrar"), color = StudioOnSurfaceMuted)
             }
         },
     )
@@ -1013,7 +1013,7 @@ fun ResizeObjectDialog(
         shape = RoundedCornerShape(12.dp),
         title = {
             Text(
-                text = "Dimensiones (${box.displayName} #${box.id})",
+                text = "${tr("Dimensiones")} (${tr(box.displayName)} #${box.id})",
                 style = MaterialTheme.typography.titleLarge,
                 color = StudioOnSurface,
             )
@@ -1027,7 +1027,7 @@ fun ResizeObjectDialog(
                     OutlinedTextField(
                         value = wText,
                         onValueChange = { wText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Ancho (agujas)") },
+                        label = { Text(tr("Ancho (agujas)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -1035,7 +1035,7 @@ fun ResizeObjectDialog(
                     OutlinedTextField(
                         value = hText,
                         onValueChange = { hText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Alto (pasadas)") },
+                        label = { Text(tr("Alto (pasadas)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -1081,12 +1081,12 @@ fun ResizeObjectDialog(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PhotonCyan, contentColor = StudioOnPrimary),
             ) {
-                Text("Aplicar")
+                Text(tr("Aplicar"))
             }
         },
         dismissButton = {
             TextButton(onClick = { viewModel.setShowResizeSelectedDialog(false) }) {
-                Text("Cancelar", color = StudioOnSurfaceMuted)
+                Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
             }
         },
     )
@@ -1119,7 +1119,7 @@ fun SaveOverlayToPatternDialog(
         shape = RoundedCornerShape(12.dp),
         title = {
             Text(
-                text = "Guardar imagen en Patterns",
+                text = tr("Guardar imagen en Patterns"),
                 style = MaterialTheme.typography.titleLarge,
                 color = StudioOnSurface,
             )
@@ -1129,7 +1129,7 @@ fun SaveOverlayToPatternDialog(
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
-                    label = { Text("Nombre del pattern") },
+                    label = { Text(tr("Nombre del pattern")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1137,7 +1137,7 @@ fun SaveOverlayToPatternDialog(
                     OutlinedTextField(
                         value = wText,
                         onValueChange = { wText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Ancho (2-128)") },
+                        label = { Text(tr("Ancho (2-128)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -1145,7 +1145,7 @@ fun SaveOverlayToPatternDialog(
                     OutlinedTextField(
                         value = hText,
                         onValueChange = { hText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Alto (2-128)") },
+                        label = { Text(tr("Alto (2-128)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -1161,9 +1161,9 @@ fun SaveOverlayToPatternDialog(
                 ) {
                     Text(
                         text = if (matchingContainer != null) {
-                            "Se guardará en el contenedor existente: ${matchingContainer.name}"
+                            "${tr("Se guardará en el contenedor existente")}: ${matchingContainer.name}"
                         } else {
-                            "Se creará un contenedor nuevo: ${parsedW}×${parsedH}"
+                            "${tr("Se creará un contenedor nuevo")}: ${parsedW}×${parsedH}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (matchingContainer != null) PhotonCyan else PhotonEmerald,
@@ -1181,12 +1181,12 @@ fun SaveOverlayToPatternDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = PhotonEmerald, contentColor = StudioOnPrimary),
                 modifier = Modifier.testTag("btn_confirm_save_overlay_pattern"),
             ) {
-                Text("Guardar en Patterns")
+                Text(tr("Guardar en Patterns"))
             }
         },
         dismissButton = {
             TextButton(onClick = { viewModel.dismissSaveOverlayToPattern() }) {
-                Text("Cancelar", color = StudioOnSurfaceMuted)
+                Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
             }
         },
     )
@@ -1246,37 +1246,58 @@ fun NewCanvasDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            widthText = "1440"
-                            heightText = "4360"
-                        },
+                        onClick = { widthText = "1440"; heightText = "4360" },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text(
-                            text = "1440×4360",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PhotonCyan,
-                        )
+                        Text("1440×4360", style = MaterialTheme.typography.labelSmall, color = PhotonCyan)
                     }
                     OutlinedButton(
-                        onClick = {
-                            widthText = "1440"
-                            heightText = "6000"
-                        },
+                        onClick = { widthText = "1440"; heightText = "6000" },
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, StudioBorder),
                     ) {
-                        Text(
-                            text = "1440×6000",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PhotonCyan,
-                        )
+                        Text("1440×6000", style = MaterialTheme.typography.labelSmall, color = PhotonCyan)
+                    }
+                }
+
+                Text(
+                    text = com.example.i18n.tr("Calcetín / Jacquard (Agujas × Pasadas)"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StudioOnSurfaceMuted,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { widthText = "144"; heightText = "200" },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, StudioBorder),
+                    ) {
+                        Text("144×200", style = MaterialTheme.typography.labelSmall, color = PhotonEmerald)
+                    }
+                    OutlinedButton(
+                        onClick = { widthText = "168"; heightText = "220" },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, StudioBorder),
+                    ) {
+                        Text("168×220", style = MaterialTheme.typography.labelSmall, color = PhotonEmerald)
+                    }
+                    OutlinedButton(
+                        onClick = { widthText = "200"; heightText = "260" },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, StudioBorder),
+                    ) {
+                        Text("200×260", style = MaterialTheme.typography.labelSmall, color = PhotonEmerald)
                     }
                 }
             }
@@ -1284,8 +1305,8 @@ fun NewCanvasDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val w = (widthText.toIntOrNull() ?: 1440).coerceIn(64, 4096)
-                    val h = (heightText.toIntOrNull() ?: 4360).coerceIn(64, 8000)
+                    val w = (widthText.toIntOrNull() ?: 1440).coerceIn(16, 4096)
+                    val h = (heightText.toIntOrNull() ?: 4360).coerceIn(16, 8000)
                     onCreate(w, h)
                 },
                 shape = RoundedCornerShape(8.dp),

@@ -153,7 +153,7 @@ fun GitHubUpdateDialog(
                                 color = PhotonCyan,
                             )
                             Text(
-                                text = "Descargando… ${formatMb(upd.downloadedBytes)} / ${formatMb(upd.totalBytes)} (${(progress * 100).toInt()}%)",
+                                text = "${tr("Descargando…")} ${formatMb(upd.downloadedBytes)} / ${formatMb(upd.totalBytes)} (${(progress * 100).toInt()}%)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhotonCyan,
                             )
@@ -163,7 +163,7 @@ fun GitHubUpdateDialog(
                                 color = PhotonCyan,
                             )
                             Text(
-                                text = "Descargando… ${formatMb(upd.downloadedBytes)}",
+                                text = "${tr("Descargando…")} ${formatMb(upd.downloadedBytes)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhotonCyan,
                             )

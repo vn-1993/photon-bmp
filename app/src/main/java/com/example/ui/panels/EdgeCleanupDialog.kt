@@ -135,7 +135,7 @@ fun EdgeCleanupDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("Limpieza 1:1 · Dentado y Choques 8S"),
+                                text = tr("Refinar Bordes · 1:1 Pro"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = StudioOnSurface,
                                 maxLines = 1,
@@ -167,7 +167,7 @@ fun EdgeCleanupDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     CleanupModeTab(
-                        label = tr("Dentado"),
+                        label = tr("Refinar Bordes"),
                         selected = ui.mode == EdgeCleanupMode.DEJAG,
                         accent = PhotonCyan,
                         testTag = "tab_cleanup_dejag",
@@ -175,7 +175,7 @@ fun EdgeCleanupDialog(
                         onClick = { viewModel.setEdgeCleanupMode(EdgeCleanupMode.DEJAG) },
                     )
                     CleanupModeTab(
-                        label = tr("Rectas H/V"),
+                        label = tr("Ortogonales H/V"),
                         selected = ui.mode == EdgeCleanupMode.STRAIGHTEN_HV,
                         accent = PhotonEmerald,
                         testTag = "tab_cleanup_straighten_hv",
@@ -183,7 +183,7 @@ fun EdgeCleanupDialog(
                         onClick = { viewModel.setEdgeCleanupMode(EdgeCleanupMode.STRAIGHTEN_HV) },
                     )
                     CleanupModeTab(
-                        label = tr("Choques 8S"),
+                        label = tr("Colisiones 8S"),
                         selected = ui.mode == EdgeCleanupMode.CLASH,
                         accent = PhotonMagenta,
                         testTag = "tab_cleanup_clash",
