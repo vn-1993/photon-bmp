@@ -3,6 +3,9 @@ package com.example
 import com.example.engine.BmpCodec
 import com.example.engine.CanvasCropEngine
 import com.example.engine.CropBounds
+import com.example.engine.LayerBackdrop
+import com.example.engine.PerfectionConfig
+import com.example.engine.PerfectionEngine
 import com.example.engine.PhotonPalette
 import com.example.ui.panels.MagneticAnchor
 import org.junit.Assert.assertArrayEquals
@@ -104,5 +107,36 @@ class CanvasToolsEngineTest {
                 assertTrue("Arc orbs must be >= 44dp apart, got $dist", dist >= 44.0)
             }
         }
+    }
+
+    @Test
+    fun perfectionEngine_runsAutomatedCleanupAndSeparatesColorLayers() {
+        val w = 40; val h = 40
+        val src = ByteArray(w * h) { 11.toByte() }
+        // Raya vertical negra con desvío de 1 px en el centro
+        for (y in 4..35) {
+            val sh = if (y in 14..26) 1 else 0
+            for (x in (10 + sh)..(13 + sh)) src[y * w + x] = 1.toByte()
+        }
+        // Detalle rojo
+        for (y in 10..20) for (x in 24..30) src[y * w + x] = 3.toByte()
+
+        val res = PerfectionEngine.runAutomatedPerfection(
+            src = src,
+            width = w,
+            height = h,
+            protectedColors = emptySet(),
+            config = PerfectionConfig(removeSpeckles = true, dejag = true, straightenHV = true, autoTrim = false),
+        )
+        assertEquals(w, res.width)
+        assertEquals(h, res.height)
+        assertTrue(res.totalPixelsChanged >= 0)
+
+        val layers = PerfectionEngine.extractColorLayers(src)
+        assertEquals(3, layers.size)
+        val hideRed = layers.map { if (it.colorIdx == 3) it.copy(visible = false) else it }
+        val pal = PhotonPalette.buildMasterPalette(null)
+        val argb = PerfectionEngine.compositeColorLayersToArgb(src, w, h, pal, hideRed, LayerBackdrop.WHITE)
+        assertEquals(0xFFFFFFFF.toInt(), argb[12 * w + 26])
     }
 }

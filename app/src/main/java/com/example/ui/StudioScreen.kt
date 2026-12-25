@@ -48,6 +48,7 @@ import com.example.studio.StudioViewModel
 import com.example.ui.canvas.LoupeOverlay
 import com.example.ui.canvas.StudioCanvas
 import com.example.ui.panels.AppearanceDialog
+import com.example.ui.panels.BatchCompressionDialog
 import com.example.ui.panels.BottomToolCategory
 import com.example.ui.panels.BusyOverlay
 import com.example.ui.panels.ColorProtectionOptionsDialog
@@ -73,8 +74,10 @@ import com.example.ui.panels.NewCanvasDialog
 import com.example.ui.panels.OverlayAlignmentPanel
 import com.example.ui.panels.PatternEditorDialog
 import com.example.ui.panels.PatternLibraryDialog
+import com.example.ui.panels.PerfectionStudioDialog
 import com.example.ui.panels.PhotonTabletWorkspace
 import com.example.ui.panels.PicsArtTopBar
+import com.example.ui.panels.PrecisionHandleNudgeOverlay
 import com.example.ui.panels.ResizeObjectDialog
 import com.example.ui.panels.SaveOverlayToPatternDialog
 import com.example.ui.panels.ShapeConfirmOverlay
@@ -98,6 +101,8 @@ fun StudioScreen(
     var toolsMenuExpanded by remember { mutableStateOf(false) }
     var colorsMenuExpanded by remember { mutableStateOf(false) }
     var showLayersSheet by remember { mutableStateOf(false) }
+    var showPerfectionStudio by remember { mutableStateOf(false) }
+    var showBatchCompress by remember { mutableStateOf(false) }
     var activeTourStep by remember { mutableStateOf<GuidedTourStep?>(null) }
     var tourMenuRect by remember { mutableStateOf<Rect?>(null) }
     var tourToolsRect by remember { mutableStateOf<Rect?>(null) }
@@ -292,6 +297,8 @@ fun StudioScreen(
         state.cropBounds != null ||
         state.showAppearanceDialog ||
         state.showStudioMenu ||
+        showPerfectionStudio ||
+        showBatchCompress ||
         state.vectorizeUi != null ||
         state.showVectorizeSourcePicker ||
         state.updateUi != null ||
@@ -329,6 +336,8 @@ fun StudioScreen(
             state.cropBounds != null -> viewModel.dismissCropDialog()
             state.showAppearanceDialog -> viewModel.setShowAppearanceDialog(false)
             state.showStudioMenu -> viewModel.setShowStudioMenu(false)
+            showPerfectionStudio -> showPerfectionStudio = false
+            showBatchCompress -> showBatchCompress = false
             state.vectorizeUi != null -> viewModel.dismissVectorizeDialog()
             state.showVectorizeSourcePicker -> viewModel.setShowVectorizeSourcePicker(false)
             state.updateUi != null -> viewModel.dismissUpdateDialog()
@@ -436,6 +445,9 @@ fun StudioScreen(
                 // 5. Precision Pixel-by-Pixel Alignment Panel (replaces bottom dock while aligning)
                 OverlayAlignmentPanel(state = state, viewModel = viewModel)
 
+                // 5A. Flechas flotantes ±1 aguja / ±1 pasada junto a las 4 bolitas de selección/área
+                PrecisionHandleNudgeOverlay(state = state, viewModel = viewModel)
+
                 // 5B. Corner Confirm Button + Curve Join Confirmation HUD
                 ShapeConfirmOverlay(
                     state = state,
@@ -468,6 +480,11 @@ fun StudioScreen(
                 isTablet = isTabletWorkspace,
                 onOpenBmpClick = openBmpAction,
                 onGalleryClick = { viewModel.setShowGallery(true) },
+                onPerfectionClick = {
+                    viewModel.setShowHomeScreen(false)
+                    showPerfectionStudio = true
+                },
+                onBatchCompressClick = { showBatchCompress = true },
             )
             StudioToastOverlay(
                 message = state.toastMessage,
@@ -509,6 +526,18 @@ fun StudioScreen(
                 colorsMenuExpanded = false
                 activeTourStep = GuidedTourStep.HAMBURGER_MENU
             },
+            onPerfectionClick = { showPerfectionStudio = true },
+            onBatchCompressClick = { showBatchCompress = true },
+        )
+        PerfectionStudioDialog(
+            visible = showPerfectionStudio,
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showPerfectionStudio = false },
+        )
+        BatchCompressionDialog(
+            visible = showBatchCompress,
+            onDismiss = { showBatchCompress = false },
         )
         VectorizeSourcePickerDialog(
             visible = state.showVectorizeSourcePicker,

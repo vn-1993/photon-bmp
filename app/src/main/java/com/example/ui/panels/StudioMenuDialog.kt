@@ -26,10 +26,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Email
@@ -106,6 +108,8 @@ fun StudioMenuDialog(
     onSaveHubClick: () -> Unit,
     onGalleryClick: () -> Unit,
     onStartGuidedTour: () -> Unit = {},
+    onPerfectionClick: () -> Unit = {},
+    onBatchCompressClick: () -> Unit = {},
 ) {
     if (!state.showStudioMenu) return
     val context = LocalContext.current
@@ -274,6 +278,32 @@ fun StudioMenuDialog(
 
                     Spacer(modifier = Modifier.height(4.dp))
                     MenuSectionTitle(tr("EDICIÓN Y LIMPIEZA PRO (1:1)"))
+                    MenuOptionCard(
+                        id = "perfection",
+                        title = tr("Perfección (Auto + Capas)"),
+                        info = tr("Ejecuta toda la limpieza en automático y te permite separar el diseño en capas por color con opacidad y cambio de fondo."),
+                        icon = Icons.Filled.AutoAwesome,
+                        accent = PhotonFuchsia,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            onPerfectionClick()
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "batch_compress",
+                        title = tr("Compresión Masiva (RLE8)"),
+                        info = tr("Comprime todos los archivos .bmp de una carpeta a RLE8 sin pérdida dentro de RLE8_Comprimidos sin tocar los originales."),
+                        icon = Icons.Filled.Compress,
+                        accent = PhotonEmerald,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            onBatchCompressClick()
+                        },
+                    )
                     MenuOptionCard(
                         id = "crop",
                         title = tr("Recortar Lienzo (Crop)"),

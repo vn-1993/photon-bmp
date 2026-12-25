@@ -675,6 +675,33 @@ fun DrawScope.drawSelectionGizmo(
 
             val accent = if (obj is ImageOverlayObj) PhotonEmerald else PhotonCyan
 
+            // Franjas verdes de alineación horizontal y vertical (estilo Photon CAD / captura de referencia)
+            if (abs(obj.rot) < 0.01f) {
+                val bandLeft = minOf(c0.x, c1.x, c2.x, c3.x)
+                val bandRight = maxOf(c0.x, c1.x, c2.x, c3.x)
+                val bandTop = minOf(c0.y, c1.y, c2.y, c3.y)
+                val bandBottom = maxOf(c0.y, c1.y, c2.y, c3.y)
+                val bandFill = Color(0xFF22C55E).copy(alpha = 0.22f)
+                val bandEdge = Color(0xFF16A34A).copy(alpha = 0.55f)
+                // Franja vertical (cubre toda la altura visible del lienzo)
+                drawRect(
+                    color = bandFill,
+                    topLeft = Offset(bandLeft, 0f),
+                    size = Size(max(1f, bandRight - bandLeft), size.height),
+                )
+                // Franja horizontal (cubre todo el ancho visible del lienzo)
+                drawRect(
+                    color = bandFill,
+                    topLeft = Offset(0f, bandTop),
+                    size = Size(size.width, max(1f, bandBottom - bandTop)),
+                )
+                val edgeSw = 1f * densityPx
+                drawLine(bandEdge, Offset(bandLeft, 0f), Offset(bandLeft, size.height), strokeWidth = edgeSw)
+                drawLine(bandEdge, Offset(bandRight, 0f), Offset(bandRight, size.height), strokeWidth = edgeSw)
+                drawLine(bandEdge, Offset(0f, bandTop), Offset(size.width, bandTop), strokeWidth = edgeSw)
+                drawLine(bandEdge, Offset(0f, bandBottom), Offset(size.width, bandBottom), strokeWidth = edgeSw)
+            }
+
             val boxPath = Path().apply {
                 moveTo(c0.x, c0.y)
                 lineTo(c1.x, c1.y)
@@ -763,6 +790,25 @@ fun DrawScope.drawAreaSelectionMarquee(
         rect.cutOriginal -> PhotonAmber
         else -> PhotonEmerald
     }
+
+    // Franjas verdes de alineación horizontal y vertical al seleccionar área
+    val bandFill = Color(0xFF22C55E).copy(alpha = 0.20f)
+    val bandEdge = Color(0xFF16A34A).copy(alpha = 0.52f)
+    drawRect(
+        color = bandFill,
+        topLeft = Offset(left, 0f),
+        size = Size(w, size.height),
+    )
+    drawRect(
+        color = bandFill,
+        topLeft = Offset(0f, top),
+        size = Size(size.width, h),
+    )
+    val edgeSw = 1f * densityPx
+    drawLine(bandEdge, Offset(left, 0f), Offset(left, size.height), strokeWidth = edgeSw)
+    drawLine(bandEdge, Offset(right, 0f), Offset(right, size.height), strokeWidth = edgeSw)
+    drawLine(bandEdge, Offset(0f, top), Offset(size.width, top), strokeWidth = edgeSw)
+    drawLine(bandEdge, Offset(0f, bottom), Offset(size.width, bottom), strokeWidth = edgeSw)
 
     drawRect(
         color = accent.copy(alpha = if (rect.cutOriginal) 0.14f else 0.08f),

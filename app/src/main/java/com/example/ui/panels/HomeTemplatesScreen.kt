@@ -120,6 +120,8 @@ fun HomeTemplatesScreen(
     isTablet: Boolean,
     onOpenBmpClick: () -> Unit,
     onGalleryClick: () -> Unit,
+    onPerfectionClick: () -> Unit = {},
+    onBatchCompressClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPlusMenu by remember { mutableStateOf(false) }
@@ -257,7 +259,7 @@ fun HomeTemplatesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -280,6 +282,45 @@ fun HomeTemplatesScreen(
                             onClick = { viewModel.setLibraryCategory(cat) },
                         )
                     }
+                }
+
+                // 2B. Accesos estrella: Perfección | Vectorizar | Comprimir Lote (RLE8)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HomeProActionCard(
+                        title = tr("Perfección"),
+                        subtitle = tr("Auto + Capas"),
+                        badge = "✨",
+                        accent = PhotonFuchsia,
+                        testTag = "btn_home_perfection",
+                        modifier = Modifier.weight(1f),
+                        onClick = onPerfectionClick,
+                    )
+                    HomeProActionCard(
+                        title = tr("Vectorizar"),
+                        subtitle = "PowerTRACE",
+                        badge = "✒️",
+                        accent = PhotonCyan,
+                        testTag = "btn_home_vectorize",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            viewModel.setShowHomeScreen(false)
+                            viewModel.setShowVectorizeSourcePicker(true)
+                        },
+                    )
+                    HomeProActionCard(
+                        title = tr("Comprimir"),
+                        subtitle = "RLE8 Lote",
+                        badge = "📦",
+                        accent = PhotonEmerald,
+                        testTag = "btn_home_batch_compress",
+                        modifier = Modifier.weight(1f),
+                        onClick = onBatchCompressClick,
+                    )
                 }
 
                 if (state.libraryLoading) {
@@ -898,4 +939,50 @@ private fun categoryAccentColor(cat: LibraryCategory): Color = when (cat) {
     LibraryCategory.SDI -> PhotonCyan
     LibraryCategory.DIS -> PhotonAmber
     LibraryCategory.PAT -> PhotonEmerald
+}
+
+@Composable
+private fun HomeProActionCard(
+    title: String,
+    subtitle: String,
+    badge: String,
+    accent: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier
+            .testTag(testTag)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(text = badge, style = MaterialTheme.typography.titleMedium)
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }

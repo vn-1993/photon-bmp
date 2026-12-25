@@ -29,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,15 +46,18 @@ import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioSurfaceElevated
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Preview de imagen AMPLIABLE con zoom (v6, pedido de Jesús: «hay previews en
- * los que no permite hacer zoom… quisiera que en todos permita»).
+ * Preview de imagen AMPLIABLE con zoom (hasta 80×) + contorno de píxeles automático
+ * cuando el píxel en pantalla mide >= 6 px (ideal para calcetería y limpieza 1:1).
  *
- * - Pellizcar = zoom (0.5×–40×), arrastrar = pan, doble toque = restablecer.
- * - Botón ⤢ = ver a pantalla completa, también con zoom.
- * Se usa en el modal de Contorno, en Importar Encima y en Convertir a BMP.
+ * - Pellizcar = zoom (0.5×–80×), arrastrar = pan, doble toque = restablecer.
+ * - Botón ⤢ = ver a pantalla completa, también con zoom y cuadrícula de píxeles.
  */
 @Composable
 fun ZoomableBitmapPreview(
@@ -61,6 +66,7 @@ fun ZoomableBitmapPreview(
     modifier: Modifier = Modifier,
     contentDescription: String = "Vista previa",
     showCheckerboard: Boolean = true,
+    showPixelGrid: Boolean = true,
 ) {
     var scale by remember(previewKey) { mutableFloatStateOf(1f) }
     var offset by remember(previewKey) { mutableStateOf(Offset.Zero) }
@@ -71,9 +77,10 @@ fun ZoomableBitmapPreview(
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, PhotonCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
             .background(StudioBackground)
+            .clipToBounds()
             .pointerInput(previewKey) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(0.5f, 40f)
+                    scale = (scale * zoom).coerceIn(0.5f, 80f)
                     offset += pan
                 }
             }
@@ -104,6 +111,15 @@ fun ZoomableBitmapPreview(
                     translationY = offset.y
                 },
         )
+        if (showPixelGrid) {
+            PreviewPixelGridOverlay(
+                imgWidth = bitmap.width,
+                imgHeight = bitmap.height,
+                scale = scale,
+                offset = offset,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Surface(
             shape = RoundedCornerShape(6.dp),
             color = StudioSurfaceElevated,
@@ -134,7 +150,7 @@ fun ZoomableBitmapPreview(
             ) {
                 Icon(
                     imageVector = Icons.Filled.OpenInFull,
-                    contentDescription = "Ver a pantalla completa",
+                    contentDescription = tr("Ver a pantalla completa"),
                     tint = PhotonCyan,
                     modifier = Modifier
                         .padding(7.dp)
@@ -149,17 +165,19 @@ fun ZoomableBitmapPreview(
             bitmap = bitmap,
             contentDescription = contentDescription,
             showCheckerboard = showCheckerboard,
+            showPixelGrid = showPixelGrid,
             onDismiss = { showFullscreen = false },
         )
     }
 }
 
-/** Visor a pantalla completa con el mismo zoom (pinch + pan + doble toque). */
+/** Visor a pantalla completa con el mismo zoom (pinch hasta 80× + pan + doble toque + cuadrícula de píxeles). */
 @Composable
 fun ZoomableBitmapFullscreenDialog(
     bitmap: ImageBitmap,
     contentDescription: String = "Vista previa",
     showCheckerboard: Boolean = true,
+    showPixelGrid: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
@@ -172,9 +190,10 @@ fun ZoomableBitmapFullscreenDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(StudioBackground)
+                .clipToBounds()
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(0.5f, 60f)
+                        scale = (scale * zoom).coerceIn(0.5f, 80f)
                         offset += pan
                     }
                 }
@@ -205,6 +224,15 @@ fun ZoomableBitmapFullscreenDialog(
                         translationY = offset.y
                     },
             )
+            if (showPixelGrid) {
+                PreviewPixelGridOverlay(
+                    imgWidth = bitmap.width,
+                    imgHeight = bitmap.height,
+                    scale = scale,
+                    offset = offset,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = StudioSurfaceElevated,
@@ -233,7 +261,7 @@ fun ZoomableBitmapFullscreenDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Cerrar",
+                        contentDescription = tr("Cerrar"),
                         tint = PhotonCyan,
                         modifier = Modifier
                             .padding(7.dp)
@@ -241,6 +269,65 @@ fun ZoomableBitmapFullscreenDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Dibuja líneas sutiles de contorno alrededor de cada píxel cuando el preview está suficientemente
+ * ampliado (>= 6 px en pantalla por píxel de imagen), sincronizado exactamente con ContentScale.Fit
+ * y la transformación graphicsLayer(scaleX, scaleY, translationX, translationY).
+ */
+@Composable
+private fun PreviewPixelGridOverlay(
+    imgWidth: Int,
+    imgHeight: Int,
+    scale: Float,
+    offset: Offset,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        if (imgWidth <= 0 || imgHeight <= 0) return@Canvas
+        val viewW = size.width
+        val viewH = size.height
+        val fitScale = min(viewW / imgWidth.toFloat(), viewH / imgHeight.toFloat())
+        val effPx = fitScale * scale
+        if (effPx < 6f) return@Canvas
+
+        // Centro de la caja: graphicsLayer escala alrededor del centro (pivot 0.5, 0.5)
+        val cx = viewW / 2f
+        val cy = viewH / 2f
+        val drawW = imgWidth * effPx
+        val drawH = imgHeight * effPx
+        val left = cx - drawW / 2f + offset.x
+        val top = cy - drawH / 2f + offset.y
+        val right = left + drawW
+        val bottom = top + drawH
+
+        val visLeft = max(0f, left)
+        val visRight = min(viewW, right)
+        val visTop = max(0f, top)
+        val visBottom = min(viewH, bottom)
+        if (visRight <= visLeft || visBottom <= visTop) return@Canvas
+
+        val startX = max(0, floor((visLeft - left) / effPx).toInt())
+        val endX = min(imgWidth, ceil((visRight - left) / effPx).toInt())
+        val startY = max(0, floor((visTop - top) / effPx).toInt())
+        val endY = min(imgHeight, ceil((visBottom - top) / effPx).toInt())
+
+        // Límite de seguridad de líneas para fluidez 60fps
+        if ((endX - startX) > 220 || (endY - startY) > 220) return@Canvas
+
+        val gridAlpha = ((effPx - 6f) / 14f).coerceIn(0.16f, 0.42f)
+        val gridColor = Color(0xFF64748B).copy(alpha = gridAlpha)
+
+        for (x in startX..endX) {
+            val sx = left + x * effPx
+            drawLine(gridColor, Offset(sx, visTop), Offset(sx, visBottom), strokeWidth = 1f)
+        }
+        for (y in startY..endY) {
+            val sy = top + y * effPx
+            drawLine(gridColor, Offset(visLeft, sy), Offset(visRight, sy), strokeWidth = 1f)
         }
     }
 }

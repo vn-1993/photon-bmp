@@ -606,6 +606,49 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    /** Devuelve el buffer compuesto actual (lienzo base + capas visibles) para el estudio Perfección. */
+    fun buildCompositeIndexBufferForExport(): ByteArray {
+        val st = _uiState.value
+        return buildCompositeIndexBuffer(st).copyOf()
+    }
+
+    /** Aplica el resultado del estudio Perfección directamente sobre el lienzo base 8-bit exacto. */
+    fun applyPerfectionResult(newIndices: ByteArray, newW: Int, newH: Int, changedPixels: Int) {
+        if (newW <= 0 || newH <= 0 || newIndices.size != newW * newH) return
+        val palSnap = palette.copyOf()
+        val protColors = _uiState.value.protectedColors
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val bmp = withContext(Dispatchers.Default) {
+                BmpCodec.indicesToBitmap(newIndices, newW, newH, palSnap, null)
+            }
+            baseIdx = newIndices.copyOf()
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            backingBitmap = bmp
+            _uiState.update { s ->
+                s.copy(
+                    canvasWidth = newW,
+                    canvasHeight = newH,
+                    baseBitmap = bmp.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    pendingConfirmObjectId = null,
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    hasTransparentCutouts = false,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            pushHistory("Perfección ($changedPixels px)", includeBase = true)
+            fitToScreen()
+            showToast("Perfección aplicada: $changedPixels px", 3200)
+        }
+    }
+
     /** Ajusta exactamente al píxel los 4 bordes de la selección de área activa (sin saltos al soltar el dedo). */
     fun setExactAreaSelectionBounds(left: Int, top: Int, right: Int, bottom: Int) {
         val st = _uiState.value
@@ -4191,6 +4234,46 @@ class StudioViewModel : ViewModel() {
         showToast("Tamaño ajustado a ${newW}×${newH} px")
     }
 
+    /**
+     * Desplaza un borde exacto del objeto de caja seleccionado (izquierda/derecha/arriba/abajo)
+     * exactamente [deltaPx] agujas o pasadas (±1 px) para ajuste de precisión con el dedo.
+     */
+    fun nudgeSelectedBoxEdge(edge: String, deltaPx: Int) {
+        val sel = _uiState.value.selectedObject as? BoxVectorObject ?: return
+        if (sel.locked || sel.hidden || deltaPx == 0) return
+        val minSize = 2f
+        var x = sel.x
+        var y = sel.y
+        var w = sel.w
+        var h = sel.h
+        when (edge) {
+            "w" -> {
+                val maxDelta = (w - minSize).toInt().coerceAtLeast(0)
+                val d = deltaPx.coerceAtMost(maxDelta).toFloat()
+                x = round(x + d)
+                w = (w - d).coerceAtLeast(minSize)
+            }
+            "e" -> {
+                w = (round(w + deltaPx)).coerceAtLeast(minSize)
+            }
+            "n" -> {
+                val maxDelta = (h - minSize).toInt().coerceAtLeast(0)
+                val d = deltaPx.coerceAtMost(maxDelta).toFloat()
+                y = round(y + d)
+                h = (h - d).coerceAtLeast(minSize)
+            }
+            "s" -> {
+                h = (round(h + deltaPx)).coerceAtLeast(minSize)
+            }
+            else -> return
+        }
+        val updated = sel.withBox(x = x, y = y, w = w, h = h, rot = sel.rot)
+        _uiState.update { st ->
+            st.copy(objects = st.objects.map { if (it.id == updated.id) updated else it })
+        }
+        pushHistory("Ajuste borde $edge ${if (deltaPx > 0) "+$deltaPx" else "$deltaPx"} px")
+    }
+
     // =========================================================================
     // VIEWPORT & ZOOM CONTROLS
     // =========================================================================
@@ -4218,7 +4301,7 @@ class StudioViewModel : ViewModel() {
 
     fun zoomAt(factor: Float, focusScrX: Float, focusScrY: Float) {
         _uiState.update { st ->
-            val newZoom = (st.zoom * factor).coerceIn(0.05f, 24f)
+            val newZoom = (st.zoom * factor).coerceIn(0.05f, 80f)
             val ix = (focusScrX - st.panX) / st.zoom
             val iy = (focusScrY - st.panY) / st.zoom
             st.copy(
@@ -4232,7 +4315,7 @@ class StudioViewModel : ViewModel() {
     fun setTransform(zoom: Float, panX: Float, panY: Float) {
         _uiState.update {
             it.copy(
-                zoom = zoom.coerceIn(0.05f, 24f),
+                zoom = zoom.coerceIn(0.05f, 80f),
                 panX = panX,
                 panY = panY,
             )

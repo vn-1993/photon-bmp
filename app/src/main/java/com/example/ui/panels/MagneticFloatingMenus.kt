@@ -303,6 +303,8 @@ fun BoxScope.MagneticFloatingMenusOverlay(
     var dragPosX by remember { mutableFloatStateOf(0f) }
     var dragPosY by remember { mutableFloatStateOf(0f) }
 
+    var toolsFanPage by remember { mutableStateOf(0) }
+    var colorsFanPage by remember { mutableStateOf(0) }
     var showStrokePopover by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
@@ -372,6 +374,8 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             viewModel = viewModel,
             anchor = colorsAnchor,
             expanded = colorsExpanded,
+            fanPage = colorsFanPage,
+            onRotateFan = { colorsFanPage++ },
             isDragging = draggingWhich == "colors",
             screenWpx = screenWpx,
             screenHpx = screenHpx,
@@ -415,6 +419,8 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             viewModel = viewModel,
             anchor = toolsAnchor,
             expanded = toolsExpanded,
+            fanPage = toolsFanPage,
+            onRotateFan = { toolsFanPage++ },
             isDragging = draggingWhich == "tools",
             screenWpx = screenWpx,
             screenHpx = screenHpx,
@@ -577,6 +583,8 @@ private fun BoxScope.FloatingToolsDock(
     viewModel: StudioViewModel,
     anchor: MagneticAnchor,
     expanded: Boolean,
+    fanPage: Int,
+    onRotateFan: () -> Unit,
     isDragging: Boolean,
     screenWpx: Float,
     screenHpx: Float,
@@ -615,14 +623,22 @@ private fun BoxScope.FloatingToolsDock(
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
 
-        // 3 ARCOS RADIALES AMPLIOS (radios 82 / 146 / 210 dp -> separación >= 54dp, CERO solapamiento!)
+        // 3 ARCOS RADIALES AMPLIOS CON ROTACIÓN: permite girar las 3 filas para acceder a TODAS las herramientas + extras!
         if (fanProgress > 0.02f) {
             val orbWpx = with(density) { 52.dp.toPx() }
             val orbHpx = with(density) { 56.dp.toPx() }
 
-            // Arco 1 (r = 82dp, 3 herramientas core)
-            val arc1Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 82f * fanProgress, FAN_ARC_1_TOOLS.size)
-            FAN_ARC_1_TOOLS.forEachIndexed { i, entry ->
+            val allToolsShift = if (ALL_DOCK_TOOLS.isNotEmpty()) (fanPage * 3) % ALL_DOCK_TOOLS.size else 0
+            val rotatedTools = List(ALL_DOCK_TOOLS.size) { i ->
+                ALL_DOCK_TOOLS[(i + allToolsShift) % ALL_DOCK_TOOLS.size]
+            }
+            val arc1Tools = rotatedTools.take(3)
+            val arc2Tools = rotatedTools.drop(3).take(5)
+            val arc3Tools = rotatedTools.drop(8).take(5)
+
+            // Arco 1 (r = 82dp, 3 herramientas)
+            val arc1Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 82f * fanProgress, arc1Tools.size)
+            arc1Tools.forEachIndexed { i, entry ->
                 val (dxDp, dyDp) = arc1Offsets[i]
                 val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
                 val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
@@ -638,8 +654,8 @@ private fun BoxScope.FloatingToolsDock(
             }
 
             // Arco 2 (r = 148dp, 5 herramientas)
-            val arc2Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 148f * fanProgress, FAN_ARC_2_TOOLS.size)
-            FAN_ARC_2_TOOLS.forEachIndexed { i, entry ->
+            val arc2Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 148f * fanProgress, arc2Tools.size)
+            arc2Tools.forEachIndexed { i, entry ->
                 val (dxDp, dyDp) = arc2Offsets[i]
                 val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
                 val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
@@ -654,10 +670,10 @@ private fun BoxScope.FloatingToolsDock(
                 )
             }
 
-            // Arco 3 (r = 216dp, 5 herramientas + Patterns + Capas + Grosor = 8 espacios en arco de 340dp -> 48dp c/u)
-            val totalArc3 = FAN_ARC_3_TOOLS.size + 3
+            // Arco 3 (r = 216dp, 5 herramientas + Patterns + Capas + Grosor)
+            val totalArc3 = arc3Tools.size + 3
             val arc3Offsets = MagneticAnchor.computeArcOffsetsDp(anchor, 216f * fanProgress, totalArc3)
-            FAN_ARC_3_TOOLS.forEachIndexed { i, entry ->
+            arc3Tools.forEachIndexed { i, entry ->
                 val (dxDp, dyDp) = arc3Offsets[i]
                 val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
                 val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
@@ -684,7 +700,7 @@ private fun BoxScope.FloatingToolsDock(
                 },
             )
             extraSpecs.forEachIndexed { eIdx, (spec, action) ->
-                val (dxDp, dyDp) = arc3Offsets[FAN_ARC_3_TOOLS.size + eIdx]
+                val (dxDp, dyDp) = arc3Offsets[arc3Tools.size + eIdx]
                 val px = centerX + with(density) { dxDp.dp.toPx() } - orbWpx / 2f
                 val py = centerY + with(density) { dyDp.dp.toPx() } - orbHpx / 2f
                 Column(
@@ -722,6 +738,31 @@ private fun BoxScope.FloatingToolsDock(
                             .background(StudioSurfaceElevated.copy(alpha = 0.88f))
                             .padding(horizontal = 3.dp),
                     )
+                }
+            }
+
+            // Botón ↻ para girar las 3 filas del abanico de herramientas
+            val rotSideX = if (anchor == MagneticAnchor.BOTTOM_RIGHT || anchor == MagneticAnchor.TOP_RIGHT) {
+                originX - with(density) { 42.dp.toPx() }
+            } else {
+                originX + fabSizePx + with(density) { 6.dp.toPx() }
+            }
+            val rotSideY = originY + with(density) { 10.dp.toPx() }
+            Surface(
+                modifier = Modifier
+                    .offset { IntOffset(rotSideX.roundToInt(), rotSideY.roundToInt()) }
+                    .scale(fanProgress)
+                    .size(34.dp)
+                    .testTag("btn_rotate_tools_fan")
+                    .clip(CircleShape)
+                    .clickable(onClick = onRotateFan),
+                shape = CircleShape,
+                color = PhotonCyanContainer,
+                border = BorderStroke(1.5.dp, PhotonCyan),
+                shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("↻", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PhotonCyan)
                 }
             }
         }
@@ -943,6 +984,8 @@ private fun BoxScope.FloatingColorsDock(
     viewModel: StudioViewModel,
     anchor: MagneticAnchor,
     expanded: Boolean,
+    fanPage: Int,
+    onRotateFan: () -> Unit,
     isDragging: Boolean,
     screenWpx: Float,
     screenHpx: Float,
@@ -982,11 +1025,16 @@ private fun BoxScope.FloatingColorsDock(
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
 
-        // 3 ARCOS RADIALES AMPLIOS DE COLORES (3 + 5 + 7 = 15 elementos de 42dp con CERO solapamiento!)
+        // 3 ARCOS RADIALES GIRATORIOS: recorre TODOS los 21 colores TOP2 o TODOS los 57 colores EVO sin encimarse!
         if (fanProgress > 0.02f) {
-            val arc1Colors = paletteColors.take(3)
-            val arc2Colors = paletteColors.drop(3).take(5)
-            val arc3Colors = paletteColors.drop(8).take(6)
+            val pageSize = 14
+            val totalPages = ((paletteColors.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+            val safePage = ((fanPage % totalPages) + totalPages) % totalPages
+            val pageColors = paletteColors.drop(safePage * pageSize).take(pageSize)
+
+            val arc1Colors = pageColors.take(3)
+            val arc2Colors = pageColors.drop(3).take(5)
+            val arc3Colors = pageColors.drop(8).take(6)
             val orbPx = with(density) { 42.dp.toPx() }
 
             val o1 = MagneticAnchor.computeArcOffsetsDp(anchor, 82f * fanProgress, arc1Colors.size)
@@ -1009,27 +1057,29 @@ private fun BoxScope.FloatingColorsDock(
                 )
             }
 
-            val o2 = MagneticAnchor.computeArcOffsetsDp(anchor, 144f * fanProgress, arc2Colors.size)
-            arc2Colors.forEachIndexed { idx, pc ->
-                val (dxDp, dyDp) = o2[idx]
-                val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
-                val py = centerY + with(density) { dyDp.dp.toPx() } - orbPx / 2f
-                FanColorOrb(
-                    idx = pc.idx,
-                    color = pc.composeColor,
-                    selected = pc.idx == state.colorIdx,
-                    isProtected = pc.idx in state.protectedColors,
-                    scale = fanProgress,
-                    modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
-                    onClick = { viewModel.setActiveColor(pc.idx, applyToSelected = true); onToggleExpanded() },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.openColorOptions(pc.idx)
-                    },
-                )
+            if (arc2Colors.isNotEmpty()) {
+                val o2 = MagneticAnchor.computeArcOffsetsDp(anchor, 144f * fanProgress, arc2Colors.size)
+                arc2Colors.forEachIndexed { idx, pc ->
+                    val (dxDp, dyDp) = o2[idx]
+                    val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
+                    val py = centerY + with(density) { dyDp.dp.toPx() } - orbPx / 2f
+                    FanColorOrb(
+                        idx = pc.idx,
+                        color = pc.composeColor,
+                        selected = pc.idx == state.colorIdx,
+                        isProtected = pc.idx in state.protectedColors,
+                        scale = fanProgress,
+                        modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
+                        onClick = { viewModel.setActiveColor(pc.idx, applyToSelected = true); onToggleExpanded() },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.openColorOptions(pc.idx)
+                        },
+                    )
+                }
             }
 
-            val o3 = MagneticAnchor.computeArcOffsetsDp(anchor, 206f * fanProgress, arc3Colors.size + 1)
+            val o3 = MagneticAnchor.computeArcOffsetsDp(anchor, 206f * fanProgress, (arc3Colors.size + 1).coerceAtLeast(1))
             arc3Colors.forEachIndexed { idx, pc ->
                 val (dxDp, dyDp) = o3[idx]
                 val px = centerX + with(density) { dxDp.dp.toPx() } - orbPx / 2f
@@ -1049,7 +1099,7 @@ private fun BoxScope.FloatingColorsDock(
                 )
             }
 
-            // Último espacio del arco 3: opciones / protección / paleta completa
+            // Último espacio del arco 3: opciones / protección / cambio TOP2-EVO
             val (ldx, ldy) = o3.last()
             val lpx = centerX + with(density) { ldx.dp.toPx() } - orbPx / 2f
             val lpy = centerY + with(density) { ldy.dp.toPx() } - orbPx / 2f
@@ -1067,6 +1117,37 @@ private fun BoxScope.FloatingColorsDock(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Shield, contentDescription = tr("Proteger"), tint = PhotonAmber, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            // Botón giratorio ↻ junto al ancla para avanzar por los 21 TOP2 / 57 EVO colores!
+            if (totalPages > 1) {
+                val rotX = if (anchor == MagneticAnchor.BOTTOM_RIGHT || anchor == MagneticAnchor.TOP_RIGHT) {
+                    originX - with(density) { 46.dp.toPx() }
+                } else {
+                    originX + fabSizePx + with(density) { 6.dp.toPx() }
+                }
+                val rotY = originY + with(density) { 8.dp.toPx() }
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(rotX.roundToInt(), rotY.roundToInt()) }
+                        .scale(fanProgress)
+                        .testTag("btn_rotate_colors_fan")
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onRotateFan),
+                    shape = RoundedCornerShape(18.dp),
+                    color = PhotonCyanContainer,
+                    border = BorderStroke(1.5.dp, PhotonCyan),
+                    shadowElevation = 8.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PhotonCyan)
+                        Text("${safePage + 1}/$totalPages", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = PhotonCyan)
+                    }
                 }
             }
         }

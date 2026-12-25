@@ -33,6 +33,8 @@ class DesktopHomePanel(
     private val onOpenLocalFile: () -> Unit,
     private val onBackToStudio: () -> Unit,
     private val onShowAndroidQr: () -> Unit = {},
+    private val onBatchCompress: () -> Unit = {},
+    private val onPerfectionClick: () -> Unit = {},
 ) : JPanel(BorderLayout()) {
 
     private var allItems: List<DesktopTemplateItem> = emptyList()
@@ -76,6 +78,14 @@ class DesktopHomePanel(
         brand.add(titleStack)
 
         val rightActions = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0)).apply { isOpaque = false }
+        val perfBtn = FlatButton("Perfección", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254)).apply {
+            toolTipText = "Limpieza automática + separador de capas por color"
+            addActionListener { onPerfectionClick() }
+        }
+        val batchBtn = FlatButton("Comprimir Lote (RLE8)", bg = Color(15, 118, 110), borderColor = Color(45, 212, 191)).apply {
+            toolTipText = "Comprime todos los .bmp de una carpeta sin pérdida"
+            addActionListener { onBatchCompress() }
+        }
         val qrBtn = FlatButton("App Android (QR)", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153)).apply {
             toolTipText = "Escanea el código QR para descargar el .apk en tu celular"
             addActionListener { onShowAndroidQr() }
@@ -83,7 +93,7 @@ class DesktopHomePanel(
         val refreshBtn = FlatButton("Actualizar", bg = Color(44, 56, 76)).apply {
             addActionListener { loadLibrary(forceRefresh = true) }
         }
-        rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
+        rightActions.add(perfBtn); rightActions.add(batchBtn); rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
         titleRow.add(brand, BorderLayout.WEST)
         titleRow.add(rightActions, BorderLayout.EAST)
 

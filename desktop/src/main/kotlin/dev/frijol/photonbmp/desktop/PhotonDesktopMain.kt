@@ -129,6 +129,8 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             onOpenLocalFile = { showOpenFileDialog() },
             onBackToStudio = { cards.show(rootCards, "STUDIO") },
             onShowAndroidQr = { DesktopQrDialog(this).isVisible = true },
+            onBatchCompress = { DesktopBatchCompressDialog(this).isVisible = true },
+            onPerfectionClick = { openPerfectionDialog() },
         )
 
         val studioPanel = buildStudioPanel()
@@ -159,11 +161,13 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         topBar.add(barBtn("Abrir") { showOpenFileDialog() })
         topBar.add(barBtn("Guardar BMP", Color(5, 150, 105), Color(16, 185, 129)) { showSaveBmpDialog(compressedRle8 = false) })
         topBar.add(barBtn("Guardar RLE8", Color(15, 118, 110), Color(45, 212, 191)) { showSaveBmpDialog(compressedRle8 = true) })
+        topBar.add(barBtn("Lote RLE8", Color(15, 118, 110), Color(45, 212, 191)) { DesktopBatchCompressDialog(this).isVisible = true })
         topBar.add(Box.createHorizontalStrut(4))
         topBar.add(barBtn("Deshacer") { undo() })
         topBar.add(barBtn("Rehacer") { redo() })
         topBar.add(barBtn("Ajustar") { canvasView.fitToScreen() })
         topBar.add(barBtn("Recortar", Color(2, 132, 199), Color(56, 189, 248)) { openCropDialog() })
+        topBar.add(barBtn("Perfección", Color(147, 51, 234), Color(216, 180, 254)) { openPerfectionDialog() })
         topBar.add(Box.createHorizontalStrut(4))
 
         // Botones estrella: Limpieza 1:1 (Refinar Bordes, Ortogonales H/V, Colisiones 8S) y Contorno
@@ -506,6 +510,20 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         }.isVisible = true
     }
 
+    private fun openPerfectionDialog() {
+        DesktopPerfectionDialog(this, baseIdx, canvasW, canvasH, palette, protectedColors.toSet()) { newIdx, nw, nh, changed ->
+            canvasW = nw; canvasH = nh; baseIdx = newIdx
+            backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
+            history.clear(); historyPos = -1
+            pushHistory("Perfección ($changed px)")
+            title = "Photon BMP · $fileName ($canvasW×$canvasH)"
+            statusLabel.text = "Perfección aplicada: $changed px corregidos"
+            homePanel.setStudioOpen(true)
+            cards.show(rootCards, "STUDIO")
+            SwingUtilities.invokeLater { canvasView.fitToScreen() }
+        }.isVisible = true
+    }
+
     private fun openCleanupDialog(initialMode: DesktopCleanupMode) {
         DesktopCleanupDialog(this, baseIdx, canvasW, canvasH, palette, protectedColors.toSet(), initialMode) { newIdx, label ->
             baseIdx = newIdx
@@ -612,7 +630,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             addMouseWheelListener { e ->
                 val factor = if (e.wheelRotation < 0) 1.25 else 1.0 / 1.25
                 val oldZoom = zoom
-                val newZoom = (zoom * factor).coerceIn(0.05, 40.0)
+                val newZoom = (zoom * factor).coerceIn(0.05, 80.0)
                 // Zoom hacia el cursor
                 panX = e.x - (e.x - panX) * (newZoom / oldZoom)
                 panY = e.y - (e.y - panY) * (newZoom / oldZoom)

@@ -107,4 +107,31 @@ class DesktopEngineTest {
         }
         assertTrue(hasBlack && hasWhite)
     }
+
+    @Test
+    fun batchCompressorAndColorLayers_areLossless() {
+        val dir = java.nio.file.Files.createTempDirectory("photon_batch_test").toFile()
+        try {
+            val w = 64; val h = 48
+            val pal = DesktopPalette.buildMasterPalette(null)
+            val idx = ByteArray(w * h) { i -> if ((i / w) in 10..30) 3.toByte() else 11.toByte() }
+            val raw = DesktopBmpCodec.encode8BitBmp(w, h, idx, pal)
+            java.io.File(dir, "sample1.bmp").writeBytes(raw)
+            java.io.File(dir, "sample2.bmp").writeBytes(raw)
+
+            val summary = DesktopBatchCompressor.compressFolderRle8(dir)
+            assertEquals(2, summary.compressedCount)
+            assertEquals(0, summary.skippedCount)
+            assertTrue(summary.finalBytes < summary.originalBytes)
+            val outFile = java.io.File(summary.outputDir, "sample1.bmp")
+            assertTrue(outFile.exists())
+            val dec = DesktopBmpCodec.decode8BitBmp(outFile.readBytes())!!
+            assertArrayEquals(idx, dec.indices)
+
+            val layers = DesktopPerfectionEngine.extractLayers(idx)
+            assertEquals(2, layers.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
