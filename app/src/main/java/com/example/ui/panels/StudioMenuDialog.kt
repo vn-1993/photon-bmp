@@ -1,6 +1,7 @@
 package com.example.ui.panels
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -28,18 +29,25 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +74,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
 import com.example.engine.EdgeCleanupMode
+import com.example.engine.MirrorMode
 import com.example.i18n.tr
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
@@ -96,6 +105,7 @@ fun StudioMenuDialog(
     onImportOverlayClick: () -> Unit,
     onSaveHubClick: () -> Unit,
     onGalleryClick: () -> Unit,
+    onStartGuidedTour: () -> Unit = {},
 ) {
     if (!state.showStudioMenu) return
     val context = LocalContext.current
@@ -345,6 +355,48 @@ fun StudioMenuDialog(
                         },
                     )
                     MenuOptionCard(
+                        id = "guides",
+                        title = if (state.showGuides) "${tr("Guías Santoni")}: ON" else "${tr("Guías Santoni")}: OFF",
+                        info = tr("Muestra el eje central (50%) y los cuartos (25% / 75%) del cilindro sobre el lienzo."),
+                        icon = Icons.Filled.ViewColumn,
+                        accent = PhotonCyan,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = { viewModel.toggleGuides() },
+                    )
+                    val mirrorText = when (state.mirrorMode) {
+                        MirrorMode.NONE -> tr("Sin espejo")
+                        MirrorMode.FACE -> tr("Cara 360|360")
+                        MirrorMode.CYLINDER -> tr("Cilindro 720|720")
+                    }
+                    MenuOptionCard(
+                        id = "mirror",
+                        title = "${tr("Espejo")}: $mirrorText",
+                        info = tr("Dibuja en espejo simultáneo por cara (360|360) o cilindro completo (720|720)."),
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonEmerald,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            val next = when (state.mirrorMode) {
+                                MirrorMode.NONE -> MirrorMode.FACE
+                                MirrorMode.FACE -> MirrorMode.CYLINDER
+                                MirrorMode.CYLINDER -> MirrorMode.NONE
+                            }
+                            viewModel.setMirrorMode(next)
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "loupe",
+                        title = if (state.loupeEnabled) "${tr("Lupa")}: ON (${state.loupeMag}×)" else "${tr("Lupa")}: OFF",
+                        info = tr("Activa la lupa de precisión al dibujar o rellenar para ver exactamente qué píxel estás tocando."),
+                        icon = Icons.Filled.Search,
+                        accent = PhotonAmber,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = { viewModel.toggleLoupe() },
+                    )
+                    MenuOptionCard(
                         id = "theme",
                         title = tr("Apariencia y Tema"),
                         info = tr("Personaliza el tema visual (Claro CAD, Oscuro Photoshop, Gris Neutro) y el color de fondo del lienzo."),
@@ -368,6 +420,19 @@ fun StudioMenuDialog(
                         onClick = {
                             viewModel.setShowStudioMenu(false)
                             viewModel.setShowLanguageDialog(true)
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "guided_tour",
+                        title = tr("Visita guiada interactiva"),
+                        info = tr("Recorrido paso a paso que señala cada botón y te explica cómo usar los menús flotantes y el modo abanico."),
+                        icon = Icons.Filled.HelpOutline,
+                        accent = PhotonMagenta,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            onStartGuidedTour()
                         },
                     )
                     val sharePcTitle = tr("Enviar versión PC (Windows .exe)")
@@ -409,6 +474,71 @@ fun StudioMenuDialog(
                             viewModel.checkForGitHubUpdates(manual = true)
                         },
                     )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MenuSectionTitle(tr("ACERCA DE"))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudioSurfaceVariant,
+                        border = BorderStroke(1.dp, StudioBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Photon BMP · v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StudioOnSurface,
+                            )
+                            Text(
+                                text = tr("Estudio CAD 8-bit exacto para tejido circular Santoni, calcetería y Jacquard. Sin anti-aliasing."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StudioOnSurfaceMuted,
+                            )
+                            AboutLinkRow(
+                                icon = Icons.Filled.Email,
+                                accent = PhotonCyan,
+                                title = tr("Correo electrónico"),
+                                subtitle = "jesusvallejomplvt@gmail.com",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:jesusvallejomplvt@gmail.com"))
+                                        )
+                                    }
+                                },
+                            )
+                            AboutLinkRow(
+                                icon = Icons.Filled.OpenInBrowser,
+                                accent = PhotonMagenta,
+                                title = "GitHub · vn-1993/photon-bmp",
+                                subtitle = "https://github.com/vn-1993/photon-bmp",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/vn-1993/photon-bmp"))
+                                        )
+                                    }
+                                },
+                            )
+                            AboutLinkRow(
+                                icon = Icons.Filled.Chat,
+                                accent = PhotonEmerald,
+                                title = "WhatsApp · +52 445 122 9267",
+                                subtitle = tr("Solo soporte técnico y diseño textil (no ventas ni spam)"),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/524451229267"))
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -490,6 +620,50 @@ private fun MenuOptionCard(
                     .fillMaxWidth()
                     .background(StudioSurfaceElevated)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(StudioSurfaceElevated)
+            .border(1.dp, StudioBorderSubtle, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = StudioOnSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = StudioOnSurfaceMuted,
             )
         }
     }

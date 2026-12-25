@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -29,8 +32,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.engine.SdiDisFolders
@@ -55,16 +60,19 @@ import com.example.ui.panels.BmpConversionDialog
 import com.example.ui.panels.ConversionDialog
 import com.example.ui.panels.GalleryDialog
 import com.example.ui.panels.GitHubUpdateDialog
+import com.example.ui.panels.GuidedTourPreferences
+import com.example.ui.panels.GuidedTourStep
 import com.example.ui.panels.HomeTemplatesScreen
 import com.example.ui.panels.ImportOverlayDialog
+import com.example.ui.panels.InteractiveTourOverlay
 import com.example.ui.panels.LanguagePickerDialog
+import com.example.ui.panels.MagneticFloatingMenusOverlay
 import com.example.ui.panels.SaveHubDialog
 import com.example.ui.panels.NewCanvasDialog
 import com.example.ui.panels.OverlayAlignmentPanel
 import com.example.ui.panels.PatternEditorDialog
 import com.example.ui.panels.PatternLibraryDialog
 import com.example.ui.panels.PhotonTabletWorkspace
-import com.example.ui.panels.PicsArtBottomDock
 import com.example.ui.panels.PicsArtTopBar
 import com.example.ui.panels.ResizeObjectDialog
 import com.example.ui.panels.SaveOverlayToPatternDialog
@@ -73,6 +81,7 @@ import com.example.ui.panels.StudioMenuDialog
 import com.example.ui.panels.StudioToastOverlay
 import com.example.ui.panels.VectorizeDialog
 import com.example.ui.panels.VectorizeSourcePickerDialog
+import com.example.ui.theme.PhotonStudioTheme
 import com.example.ui.theme.StudioBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,8 +94,15 @@ fun StudioScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var openBottomCategory by remember { mutableStateOf<BottomToolCategory?>(null) }
-    var colorRailExpanded by remember { mutableStateOf(false) }
+    var toolsMenuExpanded by remember { mutableStateOf(false) }
+    var colorsMenuExpanded by remember { mutableStateOf(false) }
+    var showLayersSheet by remember { mutableStateOf(false) }
+    var activeTourStep by remember { mutableStateOf<GuidedTourStep?>(null) }
+    var tourMenuRect by remember { mutableStateOf<Rect?>(null) }
+    var tourToolsRect by remember { mutableStateOf<Rect?>(null) }
+    var tourColorsRect by remember { mutableStateOf<Rect?>(null) }
+    var tourZoomRect by remember { mutableStateOf<Rect?>(null) }
+    var tourSaveRect by remember { mutableStateOf<Rect?>(null) }
     var showConversion by remember { mutableStateOf(false) }
     var showSaveHub by remember { mutableStateOf(false) }
     var pendingSaveSdi by remember { mutableStateOf(false) }
@@ -98,6 +114,25 @@ fun StudioScreen(
         viewModel.checkUpdatesOnStartupIfNeeded()
     }
 
+    // Lanzar automáticamente la visita guiada interactiva para nuevos usuarios (o tras actualización v25)
+    LaunchedEffect(state.hasEnteredStudio, state.showHomeScreen) {
+        if (state.hasEnteredStudio && !state.showHomeScreen && activeTourStep == null && GuidedTourPreferences.shouldAutoShow(context)) {
+            activeTourStep = GuidedTourStep.HAMBURGER_MENU
+        }
+    }
+
+    // Sincronizar contraste de íconos de barra de estado/navegación con el tema completo elegido
+    val view = LocalView.current
+    val isDarkTheme = state.appearance.theme.isDark
+    SideEffect {
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+            val ctrl = WindowCompat.getInsetsController(window, view)
+            ctrl.isAppearanceLightStatusBars = !isDarkTheme
+            ctrl.isAppearanceLightNavigationBars = !isDarkTheme
+        }
+    }
+
     // Foco de teclado físico: Space confirma el relleno en dos toques pendiente
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -107,11 +142,11 @@ fun StudioScreen(
         if (state.pendingFill != null) focusRequester.requestFocus()
     }
 
-    // Automatically collapse open sub-tool tray when user selects an object or area on canvas
-    // so the contextual quick bars appear cleanly without overlap.
+    // Colapsar menús flotantes cuando el usuario selecciona un objeto o área
     LaunchedEffect(state.selectedId, state.areaSelection != null) {
-        if ((state.selectedId != null || state.areaSelection != null) && openBottomCategory != BottomToolCategory.LAYERS) {
-            openBottomCategory = null
+        if (state.selectedId != null || state.areaSelection != null) {
+            toolsMenuExpanded = false
+            colorsMenuExpanded = false
         }
     }
 
@@ -238,8 +273,9 @@ fun StudioScreen(
         }
     }
 
-    // System Back closes open modals, trays, expanded rail, or selection cleanly before exiting
-    val hasOpenOverlay = state.pendingFill != null ||
+    // System Back closes open modals, trays, expanded fan menus, or selection cleanly before exiting
+    val hasOpenOverlay = activeTourStep != null ||
+        state.pendingFill != null ||
         showSaveHub ||
         showConversion ||
         state.showGallery ||
@@ -262,14 +298,19 @@ fun StudioScreen(
         state.showNewDialog ||
         (state.showHomeScreen && state.hasEnteredStudio) ||
         state.aligningOverlay != null ||
-        openBottomCategory != null ||
-        colorRailExpanded ||
+        showLayersSheet ||
+        toolsMenuExpanded ||
+        colorsMenuExpanded ||
         state.areaSelection != null ||
         state.pendingConfirmObjectId != null ||
         state.selectedId != null
 
     BackHandler(enabled = hasOpenOverlay) {
         when {
+            activeTourStep != null -> {
+                activeTourStep = null
+                GuidedTourPreferences.markCompleted(context)
+            }
             state.pendingFill != null -> viewModel.cancelPendingFill()
             showSaveHub -> showSaveHub = false
             showConversion -> showConversion = false
@@ -293,21 +334,13 @@ fun StudioScreen(
             state.showNewDialog -> viewModel.setShowNewDialog(false)
             state.showHomeScreen && state.hasEnteredStudio -> viewModel.setShowHomeScreen(false)
             state.aligningOverlay != null -> viewModel.finishAlignOverlay(bakeToBase = false)
-            openBottomCategory != null -> openBottomCategory = null
-            colorRailExpanded -> colorRailExpanded = false
+            showLayersSheet -> showLayersSheet = false
+            toolsMenuExpanded -> toolsMenuExpanded = false
+            colorsMenuExpanded -> colorsMenuExpanded = false
             state.areaSelection != null -> viewModel.clearAreaSelection()
             state.pendingConfirmObjectId != null -> viewModel.confirmPendingObject()
             state.selectedId != null -> viewModel.selectObjectById(null)
         }
-    }
-
-    // Keep FixedRightColorRail comfortably clear of whichever bottom bar is visible on phone
-    val rightRailBottomInset = when {
-        state.aligningOverlay != null -> 224
-        openBottomCategory != null -> 196
-        state.areaSelection != null -> 186
-        state.selectedObject != null -> 148
-        else -> 80
     }
 
     val localizedContext = remember(state.effectiveLanguage, context) {
@@ -318,6 +351,7 @@ fun StudioScreen(
     // NUNCA reemplazar LocalContext con createConfigurationContext(): Dialog/AlertDialog/Popup
     // necesitan el Context de la Activity (con su Window token) o lanzan BadTokenException.
     // LocalResources actualiza stringResource(R.string.*) en vivo manteniendo la Activity intacta.
+    PhotonStudioTheme(themePreset = state.appearance.theme) {
     CompositionLocalProvider(
         LocalResources provides localizedContext.resources,
         LocalConfiguration provides localizedContext.resources.configuration,
@@ -364,46 +398,36 @@ fun StudioScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // 2. Classic Photon-styled Top Bar + compact top-left telemetry HUD
+                // 2. Barra superior minimalista sin duplicados (Menú ☰, Undo/Redo, Zoom %, Guardar)
                 PicsArtTopBar(
                     state = state,
                     viewModel = viewModel,
                     onOpenBmpClick = openBmpAction,
                     onImportOverlayClick = importOverlayAction,
                     onConvertClick = {
-                        openBottomCategory = null
+                        toolsMenuExpanded = false
+                        colorsMenuExpanded = false
                         showSaveHub = true
                     },
                     onSaveBmpClick = saveBmpAction,
                     onGalleryClick = { viewModel.setShowGallery(true) },
+                    onMenuBounds = { tourMenuRect = it },
+                    onZoomBounds = { tourZoomRect = it },
+                    onSaveBounds = { tourSaveRect = it },
                 )
 
-                // 3. Fixed Right Color Rail (ancho fijo 44dp, 1-tap primary, 2x/right-click/hold options)
-                FixedRightColorRail(
+                // 3. Únicamente 2 menús flotantes magnéticos (Herramientas y Colores) con imán a 4 lados y 4 esquinas en Modo Abanico
+                MagneticFloatingMenusOverlay(
                     state = state,
                     viewModel = viewModel,
-                    expanded = colorRailExpanded,
-                    onExpandedChange = { colorRailExpanded = it },
-                    bottomInsetDp = rightRailBottomInset,
-                )
-
-                // 3B. Draggable & Edge-Dockable Floating Quick-Tools Button / Nav Bar
-                FloatingToolDock(
-                    state = state,
-                    viewModel = viewModel,
-                )
-
-                // 4. Bottom Tool Dock + Pop-Up Sub-Tools Trays + Inline Selection Quick Bar
-                PicsArtBottomDock(
-                    state = state,
-                    viewModel = viewModel,
-                    openCategory = openBottomCategory,
-                    onSelectCategory = { cat ->
-                        openBottomCategory = cat
-                        if (cat != null) colorRailExpanded = false
-                    },
-                    onOpenBmpClick = openBmpAction,
-                    onImportOverlayClick = importOverlayAction,
+                    toolsExpanded = toolsMenuExpanded,
+                    onToolsExpandedChange = { toolsMenuExpanded = it },
+                    colorsExpanded = colorsMenuExpanded,
+                    onColorsExpandedChange = { colorsMenuExpanded = it },
+                    showLayersSheet = showLayersSheet,
+                    onShowLayersSheetChange = { showLayersSheet = it },
+                    onToolsAnchorBounds = { tourToolsRect = it },
+                    onColorsAnchorBounds = { tourColorsRect = it },
                 )
 
                 // 5. Precision Pixel-by-Pixel Alignment Panel (replaces bottom dock while aligning)
@@ -476,6 +500,12 @@ fun StudioScreen(
             onImportOverlayClick = importOverlayAction,
             onSaveHubClick = { showSaveHub = true },
             onGalleryClick = { viewModel.setShowGallery(true) },
+            onStartGuidedTour = {
+                viewModel.setShowHomeScreen(false)
+                toolsMenuExpanded = false
+                colorsMenuExpanded = false
+                activeTourStep = GuidedTourStep.HAMBURGER_MENU
+            },
         )
         VectorizeSourcePickerDialog(
             visible = state.showVectorizeSourcePicker,
@@ -546,6 +576,59 @@ fun StudioScreen(
                 saveBmpRle8Launcher.launch(viewModel.suggestedExportFileName(compressedRle8 = true))
             },
         )
+
+        // 9. Visita guiada interactiva paso a paso (Coach Marks)
+        if (!state.showHomeScreen && !isTabletWorkspace) {
+            val tourRect = when (activeTourStep) {
+                GuidedTourStep.HAMBURGER_MENU -> tourMenuRect
+                GuidedTourStep.FLOATING_TOOLS -> tourToolsRect
+                GuidedTourStep.FLOATING_COLORS -> tourColorsRect
+                GuidedTourStep.ZOOM_AND_GRID -> tourZoomRect
+                GuidedTourStep.SAVE_EXPORT -> tourSaveRect
+                null -> null
+            }
+            InteractiveTourOverlay(
+                step = activeTourStep,
+                targetRect = tourRect,
+                onTargetTapped = { current ->
+                    when (current) {
+                        GuidedTourStep.HAMBURGER_MENU -> {
+                            toolsMenuExpanded = false
+                            colorsMenuExpanded = false
+                        }
+                        GuidedTourStep.FLOATING_TOOLS -> {
+                            toolsMenuExpanded = true
+                        }
+                        GuidedTourStep.FLOATING_COLORS -> {
+                            toolsMenuExpanded = false
+                            colorsMenuExpanded = true
+                        }
+                        GuidedTourStep.ZOOM_AND_GRID -> {
+                            colorsMenuExpanded = false
+                            viewModel.fitToScreen()
+                        }
+                        GuidedTourStep.SAVE_EXPORT -> {
+                            toolsMenuExpanded = false
+                            colorsMenuExpanded = false
+                        }
+                    }
+                    val next = current.next()
+                    if (next == null) {
+                        activeTourStep = null
+                        GuidedTourPreferences.markCompleted(context)
+                    } else {
+                        activeTourStep = next
+                    }
+                },
+                onSkip = {
+                    activeTourStep = null
+                    toolsMenuExpanded = false
+                    colorsMenuExpanded = false
+                    GuidedTourPreferences.markCompleted(context)
+                },
+            )
+        }
+    }
     }
     }
 }

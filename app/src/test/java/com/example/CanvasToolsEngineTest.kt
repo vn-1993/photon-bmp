@@ -4,6 +4,7 @@ import com.example.engine.BmpCodec
 import com.example.engine.CanvasCropEngine
 import com.example.engine.CropBounds
 import com.example.engine.PhotonPalette
+import com.example.ui.panels.MagneticAnchor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,5 +74,22 @@ class CanvasToolsEngineTest {
         assertEquals(4, stats.totalUniqueColors)
         assertEquals(4, stats.maxColorsInSingleRow)
         assertEquals(15, stats.busiestRowY)
+    }
+
+    @Test
+    fun magneticAnchor_snapsCleanlyToAll4SidesAnd4Corners() {
+        val w = 400f
+        val h = 800f
+        assertEquals(MagneticAnchor.TOP_LEFT, MagneticAnchor.snapTo(20f, 30f, w, h))
+        assertEquals(MagneticAnchor.TOP_RIGHT, MagneticAnchor.snapTo(380f, 30f, w, h))
+        assertEquals(MagneticAnchor.BOTTOM_LEFT, MagneticAnchor.snapTo(20f, 770f, w, h))
+        assertEquals(MagneticAnchor.BOTTOM_RIGHT, MagneticAnchor.snapTo(380f, 770f, w, h))
+        assertEquals(MagneticAnchor.LEFT, MagneticAnchor.snapTo(20f, 400f, w, h))
+        assertEquals(MagneticAnchor.RIGHT, MagneticAnchor.snapTo(380f, 400f, w, h))
+        assertEquals(MagneticAnchor.TOP, MagneticAnchor.snapTo(200f, 40f, w, h))
+        assertEquals(MagneticAnchor.BOTTOM, MagneticAnchor.snapTo(200f, 760f, w, h))
+        assertTrue(MagneticAnchor.BOTTOM_LEFT.isCorner)
+        assertTrue(MagneticAnchor.RIGHT.isVerticalSide)
+        assertTrue(MagneticAnchor.TOP.isHorizontalSide)
     }
 }
