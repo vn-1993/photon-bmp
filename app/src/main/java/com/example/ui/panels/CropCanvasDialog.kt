@@ -182,7 +182,7 @@ fun CropCanvasDialog(
 
                                 detectDragGestures(
                                     onDragStart = { pos ->
-                                        val c = state.cropBounds ?: crop
+                                        val c = state.cropBounds
                                         startBounds = c
                                         dragAccumX = 0f
                                         dragAccumY = 0f

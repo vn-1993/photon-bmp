@@ -578,7 +578,8 @@ class PhotonEngineTest {
     @Test
     fun `stitch pattern remembers assigned dis colors and reflects changes in equality`() {
         val basePat = DefaultPatterns.starterPatterns().first { it.id == "starter_pique_4x4" }
-        assertEquals(null, basePat.defaultColor1Idx)
+        assertEquals(1, basePat.defaultColor1Idx)
+        assertEquals(4, basePat.defaultColor2Idx)
         val withOrange = basePat.copy(defaultColor1Idx = 28, defaultColor2Idx = 5, savedTransparentBg = true)
         val withBlue = basePat.copy(defaultColor1Idx = 12, defaultColor2Idx = 5, savedTransparentBg = true)
         assertEquals(28, withOrange.defaultColor1Idx)

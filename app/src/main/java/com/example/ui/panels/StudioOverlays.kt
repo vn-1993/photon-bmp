@@ -37,7 +37,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -213,7 +213,7 @@ fun InlineSelectionQuickBar(
                     onClick = { viewModel.duplicateSelectedObject() },
                 )
                 QuickBarAction(
-                    icon = Icons.Filled.RotateRight,
+                    icon = Icons.AutoMirrored.Filled.RotateRight,
                     label = stringResource(R.string.action_rotate_90),
                     tint = PhotonCyan,
                     testTag = "btn_rotate_selected",
@@ -282,7 +282,7 @@ fun InlineSelectionQuickBar(
                     )
                 }
                 QuickBarAction(
-                    icon = Icons.Filled.CompareArrows,
+                    icon = Icons.AutoMirrored.Filled.CompareArrows,
                     label = stringResource(R.string.action_mirror_obj),
                     tint = PhotonFuchsia,
                     testTag = "btn_mirror_selected",
@@ -437,7 +437,7 @@ fun BoxScope.SelectionQuickBar(
                             onClick = { viewModel.duplicateSelectedObject() },
                         )
                         QuickBarAction(
-                            icon = Icons.Filled.RotateRight,
+                            icon = Icons.AutoMirrored.Filled.RotateRight,
                             label = stringResource(R.string.action_rotate_90),
                             tint = PhotonCyan,
                             testTag = "btn_rotate_selected",
@@ -499,7 +499,7 @@ fun BoxScope.SelectionQuickBar(
                             )
                         }
                         QuickBarAction(
-                            icon = Icons.Filled.CompareArrows,
+                            icon = Icons.AutoMirrored.Filled.CompareArrows,
                             label = stringResource(R.string.action_mirror_obj),
                             tint = PhotonFuchsia,
                             testTag = "btn_mirror_selected",

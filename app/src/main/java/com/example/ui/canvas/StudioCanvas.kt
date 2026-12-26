@@ -378,7 +378,8 @@ fun StudioCanvas(
                             val midX = (p0.x + p1.x) / 2f
                             val midY = (p0.y + p1.y) / 2f
 
-                            if (pinchState == null) {
+                            val curPinch = pinchState
+                            if (curPinch == null) {
                                 if (activeDrag is ActiveDrag.Create) {
                                     viewModel.cancelDraft()
                                 }
@@ -394,11 +395,10 @@ fun StudioCanvas(
                                     startPanY = cur.panY,
                                 )
                             } else {
-                                val ps = pinchState!!
-                                val scale = dist / ps.startDist
-                                val newZoom = (ps.startZoom * scale).coerceIn(0.05f, 24f)
-                                val imgMidX = (ps.startMidX - ps.startPanX) / ps.startZoom
-                                val imgMidY = (ps.startMidY - ps.startPanY) / ps.startZoom
+                                val scale = dist / curPinch.startDist
+                                val newZoom = (curPinch.startZoom * scale).coerceIn(0.05f, 80f)
+                                val imgMidX = (curPinch.startMidX - curPinch.startPanX) / curPinch.startZoom
+                                val imgMidY = (curPinch.startMidY - curPinch.startPanY) / curPinch.startZoom
                                 viewModel.setTransform(
                                     zoom = newZoom,
                                     panX = midX - imgMidX * newZoom,

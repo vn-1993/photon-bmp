@@ -263,10 +263,11 @@ object DesktopEdgeCleanupEngine {
     ): BufferedImage {
         val useCrop = zoomToFocus && focusPoint != null && (width > 120 || height > 120)
         val x0: Int; val y0: Int; val cw: Int; val ch: Int
-        if (useCrop && focusPoint != null) {
+        if (useCrop) {
+            val fp = focusPoint
             cw = min(width, 120); ch = min(height, 92)
-            x0 = (focusPoint.first - cw / 2).coerceIn(0, max(0, width - cw))
-            y0 = (focusPoint.second - ch / 2).coerceIn(0, max(0, height - ch))
+            x0 = (fp.first - cw / 2).coerceIn(0, max(0, width - cw))
+            y0 = (fp.second - ch / 2).coerceIn(0, max(0, height - ch))
         } else {
             x0 = 0; y0 = 0; cw = width; ch = height
         }

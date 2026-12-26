@@ -104,7 +104,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
 
     private val cards = CardLayout()
     private val rootCards = JPanel(cards)
-    private lateinit var homePanel: DesktopHomePanel
+    private val homePanel: DesktopHomePanel
     private val canvasView = StudioCanvasPanel()
     private val statusLabel = JLabel("Listo · Rueda = zoom · Botón medio = mover · Clic derecho en color = proteger [P]")
     private val coordsLabel = JLabel("1440×4360 | X: 0, Y: 0 | #11 Gris claro")
@@ -153,7 +153,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             border = BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90))
         }
         val logoBtn = FlatButton("Inicio", loadAppIcon(18), bg = Color(42, 54, 74)).apply {
-            toolTipText = "Volver a plantillas SDI / DIS / PAT"
+            toolTipText = "Volver a plantillas y diseños"
             addActionListener { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
         }
         topBar.add(logoBtn)

@@ -165,7 +165,7 @@ object DesktopGitHubLibrary {
     private fun httpGetText(rawUrl: String): Pair<String?, String?> {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+            conn = (java.net.URI.create(rawUrl).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"; connectTimeout = 12_000; readTimeout = 25_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "PhotonBMP-Windows/23.0")
@@ -185,7 +185,7 @@ object DesktopGitHubLibrary {
         while (red < 5) {
             var conn: HttpURLConnection? = null
             try {
-                conn = (URL(cur).openConnection() as HttpURLConnection).apply {
+                conn = (java.net.URI.create(cur).toURL().openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"; instanceFollowRedirects = false
                     connectTimeout = 12_000; readTimeout = 30_000
                     setRequestProperty("User-Agent", "PhotonBMP-Windows/23.0")

@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
-import androidx.compose.material.icons.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
@@ -272,7 +272,7 @@ fun EdgeCleanupDialog(
                                 label = "${ui.focusIndex + 1}/${ui.focusPoints.size}",
                                 selected = false,
                                 accent = PhotonCyan,
-                                leadingIcon = Icons.Filled.NavigateNext,
+                                leadingIcon = Icons.AutoMirrored.Filled.NavigateNext,
                                 onClick = { viewModel.nextEdgeCleanupFocus() },
                             )
                         }

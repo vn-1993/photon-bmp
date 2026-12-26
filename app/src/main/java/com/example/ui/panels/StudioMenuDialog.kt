@@ -23,9 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -33,11 +35,9 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
@@ -355,7 +355,7 @@ fun StudioMenuDialog(
                         id = "guided_tour",
                         title = tr("Visita guiada interactiva"),
                         info = tr("Recorrido paso a paso que te enseña los menús flotantes, el abanico giratorio y los gestos de pulsación larga."),
-                        icon = Icons.Filled.HelpOutline,
+                        icon = Icons.AutoMirrored.Filled.HelpOutline,
                         accent = PhotonMagenta,
                         expandedId = expandedInfoId,
                         onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
@@ -371,7 +371,7 @@ fun StudioMenuDialog(
                             id = "manual_url",
                             title = tr("Manual de usuario"),
                             info = tr("Abre la guía completa oficial de Photon BMP."),
-                            icon = Icons.Filled.MenuBook,
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
                             accent = PhotonFuchsia,
                             expandedId = expandedInfoId,
                             onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
@@ -491,7 +491,7 @@ fun StudioMenuDialog(
                                 },
                             )
                             AboutLinkRow(
-                                icon = Icons.Filled.Chat,
+                                icon = Icons.AutoMirrored.Filled.Chat,
                                 accent = PhotonEmerald,
                                 title = "WhatsApp · +52 445 122 9267",
                                 subtitle = tr("Solo soporte técnico (no ventas ni spam)"),

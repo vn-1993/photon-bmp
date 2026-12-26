@@ -592,11 +592,12 @@ object EdgeCleanupEngine {
         val y0: Int
         val cw: Int
         val ch: Int
-        if (useCrop && focusPoint != null) {
+        if (useCrop) {
+            val fp = focusPoint
             cw = min(width, 104)
             ch = min(height, 84)
-            x0 = (focusPoint.first - cw / 2).coerceIn(0, max(0, width - cw))
-            y0 = (focusPoint.second - ch / 2).coerceIn(0, max(0, height - ch))
+            x0 = (fp.first - cw / 2).coerceIn(0, max(0, width - cw))
+            y0 = (fp.second - ch / 2).coerceIn(0, max(0, height - ch))
         } else {
             x0 = 0
             y0 = 0
