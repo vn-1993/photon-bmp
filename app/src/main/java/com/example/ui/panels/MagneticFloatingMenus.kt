@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -66,9 +68,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,8 +80,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,6 +124,8 @@ import com.example.ui.theme.StudioOnSurfaceSubtle
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceVariant
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -134,7 +138,8 @@ import kotlin.math.sin
 /**
  * 8 posiciones magnéticas de anclaje para los 2 menús flotantes (Herramientas y Colores):
  * - 4 lados: se despliegan como barra minimalista tipo píldora.
- * - 4 esquinas: se despliegan en **Modo Abanico Radial con cristal esmerilado y 3 anillos giratorios independientes**.
+ * - 4 esquinas: se despliegan en **Modo Abanico Radial pegado a la esquina**, con 3 anillos
+ *   concéntricos giratorios independientes controlados por un único detector de gestos a 60fps.
  */
 enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
     LEFT("left", false),
@@ -158,7 +163,16 @@ enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
         else -> -88f to -2f
     }
 
-    /** Ángulo de inicio para drawArc (Compose usa 0° = derecha, sentido horario). */
+    /** Ángulo medio de la esquina hacia el interior de la pantalla. */
+    fun fanMidDeg(): Float = when (this) {
+        BOTTOM_LEFT -> -45f
+        BOTTOM_RIGHT -> -135f
+        TOP_LEFT -> 45f
+        TOP_RIGHT -> 135f
+        else -> -45f
+    }
+
+    /** Ángulo inicial para arcos Compose (0° = derecha, sentido horario). */
     fun startArcDeg(): Float = when (this) {
         BOTTOM_LEFT -> -90f
         BOTTOM_RIGHT -> -180f
@@ -166,6 +180,9 @@ enum class MagneticAnchor(val id: String, val isCorner: Boolean) {
         TOP_RIGHT -> 90f
         else -> -90f
     }
+
+    val isLeftCorner: Boolean get() = this == TOP_LEFT || this == BOTTOM_LEFT
+    val isTopCorner: Boolean get() = this == TOP_LEFT || this == TOP_RIGHT
 
     companion object {
         fun fromId(id: String?, fallback: MagneticAnchor): MagneticAnchor =
@@ -268,6 +285,13 @@ private data class ActionFanItem(
     val onClick: () -> Unit,
 ) : FanItem
 
+private data class PlacedOrb(
+    val centerX: Float,
+    val centerY: Float,
+    val onTap: () -> Unit,
+    val onLongPress: () -> Unit,
+)
+
 private val DOCK_DRAW_TOOLS = listOf(
     DrawToolFanItem(DrawTool.SELECT, "select", "Seleccionar", "fab_tool_select"),
     DrawToolFanItem(DrawTool.AREA_SELECT, "area", "Área", "fab_tool_area"),
@@ -286,23 +310,19 @@ private val DOCK_DRAW_TOOLS = listOf(
 
 private val STROKE_PRESETS = listOf(1, 2, 4, 8, 12, 20)
 
-private const val RING_1_DP = 84f
-private const val RING_2_DP = 150f
-private const val RING_3_DP = 216f
-private const val FAN_BACKDROP_RADIUS_DP = 250f
+private const val RING_1_DP = 88f
+private const val RING_2_DP = 148f
+private const val RING_3_DP = 208f
+private const val FAN_BACKDROP_RADIUS_DP = 246f
+private const val ORB_SIZE_DP = 38f
 
-/**
- * Envuelve un ángulo en grados dentro de [0, 360).
- */
-private fun normDeg360(deg: Float): Float {
-    var d = deg % 360f
-    if (d < 0f) d += 360f
-    return d
-}
+private const val RING_1_STEP_DEG = 34f
+private const val RING_2_STEP_DEG = 23f
+private const val RING_3_STEP_DEG = 16f
 
-/**
- * Calcula la diferencia angular más corta entre dos ángulos en grados (-180..180).
- */
+private const val FAN_VISIBLE_HALF_DEG = 42f
+private const val FAN_FADE_START_DEG = 34f
+
 private fun shortestAngleDeltaDeg(fromDeg: Float, toDeg: Float): Float {
     var d = (toDeg - fromDeg) % 360f
     if (d > 180f) d -= 360f
@@ -310,24 +330,267 @@ private fun shortestAngleDeltaDeg(fromDeg: Float, toDeg: Float): Float {
     return d
 }
 
+private fun wrapConveyorRelDeg(index: Int, stepDeg: Float, ringDeg: Float, itemCount: Int): Float {
+    if (itemCount <= 0) return 0f
+    val totalTrack = itemCount * stepDeg
+    var rel = ((index * stepDeg + ringDeg) % totalTrack + totalTrack) % totalTrack
+    if (rel > totalTrack * 0.5f) rel -= totalTrack
+    return rel
+}
+
 /**
- * Distancia angular mínima desde [angleDeg] hacia el intervalo visible [startDeg..endDeg].
- * Devuelve 0f si está dentro del rango visible.
+ * Comprueba si un punto en pantalla cae dentro del área de cristal esmerilado pegada a la esquina.
  */
-private fun angularDistToSpan(angleDeg: Float, startDeg: Float, endDeg: Float): Float {
-    val mid = (startDeg + endDeg) * 0.5f
-    val halfSpan = abs(endDeg - startDeg) * 0.5f
-    val dist = abs(shortestAngleDeltaDeg(mid, angleDeg))
-    return (dist - halfSpan).coerceAtLeast(0f)
+private fun isInsideCornerFan(
+    pos: Offset,
+    anchor: MagneticAnchor,
+    centerX: Float,
+    centerY: Float,
+    outerRadiusPx: Float,
+    wallX: Float,
+    wallY: Float,
+): Boolean {
+    val dx = pos.x - centerX
+    val dy = pos.y - centerY
+    val dist = hypot(dx, dy)
+    val inRadius = dist <= outerRadiusPx
+    val inHoriz = if (anchor.isLeftCorner) pos.x >= wallX - 2f else pos.x <= wallX + 2f
+    val inVert = if (anchor.isTopCorner) pos.y >= wallY - 2f else pos.y <= wallY + 2f
+    return inRadius && inHoriz && inVert
+}
+
+/**
+ * Dibuja un abanico radial de cristal esmerilado **perfectamente alineado y pegado a la esquina**
+ * sobre un `Canvas` de pantalla completa (evitando el recorte de Compose cuando `2 * R > ancho pantalla`).
+ */
+@Composable
+private fun CornerFlushFrostedBackdrop(
+    anchor: MagneticAnchor,
+    centerX: Float,
+    centerY: Float,
+    wallX: Float,
+    wallY: Float,
+    progress: Float,
+) {
+    val density = LocalDensity.current
+    val rOuterPx = with(density) { (FAN_BACKDROP_RADIUS_DP * progress).dp.toPx() }
+    val r1Px = with(density) { (RING_1_DP * progress).dp.toPx() }
+    val r2Px = with(density) { (RING_2_DP * progress).dp.toPx() }
+    val r3Px = with(density) { (RING_3_DP * progress).dp.toPx() }
+
+    val isDark = StudioSurface.luminance() < 0.5f
+    val glassFill = if (isDark) {
+        Color(0xFF141C27).copy(alpha = 0.88f * progress)
+    } else {
+        Color(0xFFF8FAFC).copy(alpha = 0.92f * progress)
+    }
+    val guideStroke = if (isDark) {
+        Color.White.copy(alpha = 0.14f * progress)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.12f * progress)
+    }
+    val outerBorder = if (isDark) {
+        Color.White.copy(alpha = 0.24f * progress)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.20f * progress)
+    }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        if (rOuterPx <= 4f) return@Canvas
+        val signX = if (anchor.isLeftCorner) 1f else -1f
+        val signY = if (anchor.isTopCorner) 1f else -1f
+
+        val startDeg = anchor.startArcDeg()
+        val endDeg = startDeg + 90f
+        val steps = 36
+
+        val bgPath = Path().apply {
+            moveTo(wallX, wallY)
+            // Desde la esquina hacia el punto inicial del arco sobre una pared
+            val a0 = startDeg * (PI / 180.0)
+            val px0 = (centerX + cos(a0) * rOuterPx).toFloat()
+            val py0 = (centerY + sin(a0) * rOuterPx).toFloat()
+            if (anchor == MagneticAnchor.BOTTOM_LEFT || anchor == MagneticAnchor.TOP_RIGHT) {
+                lineTo(wallX, py0)
+            } else {
+                lineTo(px0, wallY)
+            }
+            for (s in 0..steps) {
+                val a = (startDeg + (endDeg - startDeg) * (s.toFloat() / steps)) * (PI / 180.0)
+                val px = (centerX + cos(a) * rOuterPx).toFloat()
+                val py = (centerY + sin(a) * rOuterPx).toFloat()
+                val clampedX = if (signX > 0f) px.coerceAtLeast(wallX) else px.coerceAtMost(wallX)
+                val clampedY = if (signY > 0f) py.coerceAtLeast(wallY) else py.coerceAtMost(wallY)
+                lineTo(clampedX, clampedY)
+            }
+            val a1 = endDeg * (PI / 180.0)
+            val px1 = (centerX + cos(a1) * rOuterPx).toFloat()
+            val py1 = (centerY + sin(a1) * rOuterPx).toFloat()
+            if (anchor == MagneticAnchor.BOTTOM_LEFT || anchor == MagneticAnchor.TOP_RIGHT) {
+                lineTo(px1, wallY)
+            } else {
+                lineTo(wallX, py1)
+            }
+            close()
+        }
+        drawPath(bgPath, color = glassFill)
+
+        // Borde exterior suave del arco
+        val borderPath = Path()
+        for (s in 0..steps) {
+            val a = (startDeg + (endDeg - startDeg) * (s.toFloat() / steps)) * (PI / 180.0)
+            val px = (centerX + cos(a) * rOuterPx).toFloat()
+            val py = (centerY + sin(a) * rOuterPx).toFloat()
+            val clampedX = if (signX > 0f) px.coerceAtLeast(wallX) else px.coerceAtMost(wallX)
+            val clampedY = if (signY > 0f) py.coerceAtLeast(wallY) else py.coerceAtMost(wallY)
+            if (s == 0) borderPath.moveTo(clampedX, clampedY) else borderPath.lineTo(clampedX, clampedY)
+        }
+        drawPath(borderPath, color = outerBorder, style = Stroke(width = 1.5.dp.toPx()))
+
+        // 3 guías de anillos concéntricos alineadas exactamente al centro del botón
+        listOf(r1Px, r2Px, r3Px).forEach { rr ->
+            val guidePath = Path()
+            for (s in 0..steps) {
+                val a = (startDeg + (endDeg - startDeg) * (s.toFloat() / steps)) * (PI / 180.0)
+                val px = (centerX + cos(a) * rr).toFloat()
+                val py = (centerY + sin(a) * rr).toFloat()
+                val clampedX = if (signX > 0f) px.coerceAtLeast(wallX) else px.coerceAtMost(wallX)
+                val clampedY = if (signY > 0f) py.coerceAtLeast(wallY) else py.coerceAtMost(wallY)
+                if (s == 0) guidePath.moveTo(clampedX, clampedY) else guidePath.lineTo(clampedX, clampedY)
+            }
+            drawPath(guidePath, color = guideStroke, style = Stroke(width = 1.dp.toPx()))
+        }
+    }
+}
+
+/**
+ * Capa unificada de gestos para cualquier abanico abierto:
+ * - Tocar fuera del abanico lo cierra.
+ * - Tocar el centro `X` lo cierra.
+ * - Tocar un icono lo activa.
+ * - Mantener presionado un icono (500ms) abre ayuda / opciones de color.
+ * - Arrastrar en cualquier parte de un anillo gira **SOLO ese anillo** a 60fps sin trabarse.
+ */
+@Composable
+private fun FanUnifiedGestureLayer(
+    anchor: MagneticAnchor,
+    centerX: Float,
+    centerY: Float,
+    wallX: Float,
+    wallY: Float,
+    fabSizePx: Float,
+    outerRadiusPx: Float,
+    placedOrbs: List<PlacedOrb>,
+    onClose: () -> Unit,
+    onRotateRing: (ringIndex: Int, deltaDeg: Float) -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val hit12Px = with(density) { 118.dp.toPx() }
+    val hit23Px = with(density) { 178.dp.toPx() }
+    val orbHitRadiusPx = with(density) { 24.dp.toPx() }
+
+    val curOrbs by rememberUpdatedState(placedOrbs)
+    val curOnClose by rememberUpdatedState(onClose)
+    val curOnRotate by rememberUpdatedState(onRotateRing)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(anchor, centerX, centerY, wallX, wallY) {
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    val dx0 = startPos.x - centerX
+                    val dy0 = startPos.y - centerY
+                    val dist0 = hypot(dx0, dy0)
+                    val insideFan = isInsideCornerFan(startPos, anchor, centerX, centerY, outerRadiusPx, wallX, wallY)
+
+                    if (!insideFan) {
+                        // Tap fuera del abanico -> cerrar limpiamente
+                        down.consume()
+                        var up = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                up = true
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                        }
+                        if (up) curOnClose()
+                        return@awaitEachGesture
+                    }
+
+                    down.consume()
+                    val hitClose = dist0 <= fabSizePx * 0.56f
+                    val ringIndex = when {
+                        dist0 < hit12Px -> 1
+                        dist0 < hit23Px -> 2
+                        else -> 3
+                    }
+                    val hitOrb = if (hitClose) null else curOrbs
+                        .map { it to hypot(startPos.x - it.centerX, startPos.y - it.centerY) }
+                        .filter { it.second <= orbHitRadiusPx }
+                        .minByOrNull { it.second }
+                        ?.first
+
+                    var dragged = false
+                    var longPressed = false
+                    var lastAngleDeg = (atan2(dy0, dx0) * 180.0 / PI).toFloat()
+
+                    val lpJob = if (hitOrb != null) {
+                        scope.launch {
+                            delay(500L)
+                            longPressed = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hitOrb.onLongPress()
+                        }
+                    } else null
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        val curPos = change.position
+                        if (!dragged && hypot(curPos.x - startPos.x, curPos.y - startPos.y) > touchSlop) {
+                            dragged = true
+                            lpJob?.cancel()
+                            lastAngleDeg = (atan2(curPos.y - centerY, curPos.x - centerX) * 180.0 / PI).toFloat()
+                        }
+                        if (dragged && !hitClose) {
+                            val newAngle = (atan2(curPos.y - centerY, curPos.x - centerX) * 180.0 / PI).toFloat()
+                            val delta = shortestAngleDeltaDeg(lastAngleDeg, newAngle)
+                            lastAngleDeg = newAngle
+                            curOnRotate(ringIndex, delta)
+                        }
+                        change.consume()
+                    }
+                    lpJob?.cancel()
+
+                    if (!dragged && !longPressed) {
+                        if (hitClose) {
+                            curOnClose()
+                        } else {
+                            hitOrb?.onTap()
+                        }
+                    }
+                }
+            },
+    )
 }
 
 /**
  * Contenedor de los **2 únicos menús flotantes magnéticos** de la interfaz móvil:
  * 1) Menú de Herramientas (dibujo, formas, relleno, gotero, contorno, pro tools, patterns, capas, grosor).
  * 2) Menú de Colores (paleta limpia sin números visibles; mantén presionado para índice y protección).
- *
- * Ambos se arrastran suavemente a los **4 lados** o a las **4 esquinas**, donde se despliegan en
- * **Modo Abanico con cristal esmerilado y 3 anillos concéntricos que giran de forma independiente**.
  */
 @Composable
 fun BoxScope.MagneticFloatingMenusOverlay(
@@ -362,7 +625,6 @@ fun BoxScope.MagneticFloatingMenusOverlay(
     var showStrokePopover by remember { mutableStateOf(false) }
     var helpToolId by remember { mutableStateOf<String?>(null) }
 
-    // Animación suave de pulso para iconos contextuales asociados a la herramienta actual
     val pulseScale by rememberInfiniteTransition(label = "contextual_tool_pulse").animateFloat(
         initialValue = 1.0f,
         targetValue = 1.09f,
@@ -442,7 +704,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             )
         }
 
-        // 1) MENÚ FLOTANTE DE COLORES (sin números; cristal esmerilado + 3 anillos giratorios independientes)
+        // 1) MENÚ FLOTANTE DE COLORES
         FloatingColorsDock(
             state = state,
             viewModel = viewModel,
@@ -485,7 +747,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             onAnchorBounds = onColorsAnchorBounds,
         )
 
-        // 2) MENÚ FLOTANTE DE HERRAMIENTAS (minimalista + Pro tools + 3 anillos giratorios independientes + ayuda long-press)
+        // 2) MENÚ FLOTANTE DE HERRAMIENTAS
         FloatingToolsDock(
             state = state,
             viewModel = viewModel,
@@ -598,119 +860,10 @@ fun BoxScope.MagneticFloatingMenusOverlay(
         }
     }
 
-    // Diálogo de ayuda al mantener presionada cualquier herramienta
     ToolHelpDialog(
         toolId = helpToolId,
         onDismiss = { helpToolId = null },
     )
-}
-
-/**
- * Fondo de cristal esmerilado con 3 anillos concéntricos guía y manejo de arrastre rotacional
- * **independiente por anillo** (girar el anillo 1 no mueve el 2 ni el 3).
- */
-@Composable
-private fun FanFrostedBackdrop(
-    anchor: MagneticAnchor,
-    centerX: Float,
-    centerY: Float,
-    progress: Float,
-    onRotateRing: (ringIndex: Int, deltaDeg: Float) -> Unit,
-) {
-    val density = LocalDensity.current
-    val rPx = with(density) { (FAN_BACKDROP_RADIUS_DP * progress).dp.toPx() }
-    val r1Px = with(density) { (RING_1_DP * progress).dp.toPx() }
-    val r2Px = with(density) { (RING_2_DP * progress).dp.toPx() }
-    val r3Px = with(density) { (RING_3_DP * progress).dp.toPx() }
-    val hit12Px = with(density) { 117.dp.toPx() }
-    val hit23Px = with(density) { 183.dp.toPx() }
-
-    val isDark = StudioSurface.luminance() < 0.5f
-    val glassFill = if (isDark) Color(0xFF141C27).copy(alpha = 0.86f * progress) else Color(0xFFF8FAFC).copy(alpha = 0.90f * progress)
-    val guideStroke = if (isDark) Color.White.copy(alpha = 0.14f * progress) else Color(0xFF0F172A).copy(alpha = 0.12f * progress)
-    val outerBorder = if (isDark) Color.White.copy(alpha = 0.22f * progress) else Color(0xFF0F172A).copy(alpha = 0.18f * progress)
-
-    val boxLeft = (centerX - rPx).roundToInt()
-    val boxTop = (centerY - rPx).roundToInt()
-    val boxSizeDp = with(density) { (rPx * 2f).toDp() }
-    val curRotate by rememberUpdatedState(onRotateRing)
-
-    var activeRing by remember { mutableIntStateOf(-1) }
-    var lastAngleDeg by remember { mutableFloatStateOf(0f) }
-
-    Box(
-        modifier = Modifier
-            .offset { IntOffset(boxLeft, boxTop) }
-            .size(boxSizeDp)
-            .pointerInput(anchor) {
-                detectDragGestures(
-                    onDragStart = { startOffset ->
-                        val localCx = size.width / 2f
-                        val localCy = size.height / 2f
-                        val dx = startOffset.x - localCx
-                        val dy = startOffset.y - localCy
-                        val dist = hypot(dx, dy)
-                        activeRing = when {
-                            dist < hit12Px -> 1
-                            dist < hit23Px -> 2
-                            else -> 3
-                        }
-                        lastAngleDeg = (atan2(dy, dx) * 180.0 / PI).toFloat()
-                    },
-                    onDragEnd = { activeRing = -1 },
-                    onDragCancel = { activeRing = -1 },
-                    onDrag = { change, _ ->
-                        if (activeRing in 1..3) {
-                            change.consume()
-                            val localCx = size.width / 2f
-                            val localCy = size.height / 2f
-                            val dx = change.position.x - localCx
-                            val dy = change.position.y - localCy
-                            val newAngle = (atan2(dy, dx) * 180.0 / PI).toFloat()
-                            val delta = shortestAngleDeltaDeg(lastAngleDeg, newAngle)
-                            lastAngleDeg = newAngle
-                            curRotate(activeRing, delta)
-                        }
-                    },
-                )
-            },
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val start = anchor.startArcDeg()
-            val c = Offset(size.width / 2f, size.height / 2f)
-            // Cuarto de círculo de cristal esmerilado
-            drawArc(
-                color = glassFill,
-                startAngle = start,
-                sweepAngle = 90f,
-                useCenter = true,
-                topLeft = Offset(c.x - rPx, c.y - rPx),
-                size = Size(rPx * 2f, rPx * 2f),
-            )
-            // Borde exterior sutil
-            drawArc(
-                color = outerBorder,
-                startAngle = start,
-                sweepAngle = 90f,
-                useCenter = false,
-                topLeft = Offset(c.x - rPx, c.y - rPx),
-                size = Size(rPx * 2f, rPx * 2f),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-            // 3 guías de anillos concéntricos
-            listOf(r1Px, r2Px, r3Px).forEach { rr ->
-                drawArc(
-                    color = guideStroke,
-                    startAngle = start,
-                    sweepAngle = 90f,
-                    useCenter = false,
-                    topLeft = Offset(c.x - rr, c.y - rr),
-                    size = Size(rr * 2f, rr * 2f),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -794,14 +947,13 @@ private fun BoxScope.FloatingToolsDock(
     val curDragDelta by rememberUpdatedState(onDragDelta)
     val curEndDrag by rememberUpdatedState(onEndDrag)
 
-    // 3 rotaciones 100% independientes para cada anillo del abanico de herramientas
     var ring1Deg by remember { mutableFloatStateOf(0f) }
     var ring2Deg by remember { mutableFloatStateOf(0f) }
     var ring3Deg by remember { mutableFloatStateOf(0f) }
 
     val fanProgress by animateFloatAsState(
         targetValue = if (expanded && anchor.isCorner && !isDragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "tools_fan_progress",
     )
 
@@ -835,14 +987,160 @@ private fun BoxScope.FloatingToolsDock(
         }
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
+        val wallX = if (anchor.isLeftCorner) 0f else screenWpx
+        val wallY = if (anchor.isTopCorner) (topSafePx - with(density) { 10.dp.toPx() }).coerceAtLeast(0f) else screenHpx
 
         if (fanProgress > 0.02f) {
-            // Fondo de cristal esmerilado + 3 anillos giratorios independientes con el dedo
-            FanFrostedBackdrop(
+            CornerFlushFrostedBackdrop(
                 anchor = anchor,
                 centerX = centerX,
                 centerY = centerY,
+                wallX = wallX,
+                wallY = wallY,
                 progress = fanProgress,
+            )
+
+            // 5 + 6 + 9 = 20 ítems perfectamente distribuidos
+            val ring1Items: List<FanItem> = DOCK_DRAW_TOOLS.take(5)
+            val ring2Items: List<FanItem> = DOCK_DRAW_TOOLS.drop(5).take(6)
+            val ring3Items: List<FanItem> = DOCK_DRAW_TOOLS.drop(11) + proAndUtilityItems
+
+            val midDeg = anchor.fanMidDeg()
+            val orbPx = with(density) { ORB_SIZE_DP.dp.toPx() }
+            val isDark = StudioSurface.luminance() < 0.5f
+
+            val placedOrbs = ArrayList<PlacedOrb>(16)
+
+            data class VisibleToolOrb(
+                val item: FanItem,
+                val cx: Float,
+                val cy: Float,
+                val edgeFactor: Float,
+            )
+
+            val visibleOrbs = ArrayList<VisibleToolOrb>(16)
+            fun collectRing(items: List<FanItem>, radiusDp: Float, ringDeg: Float, stepDeg: Float) {
+                val rPx = with(density) { (radiusDp * fanProgress).dp.toPx() }
+                items.forEachIndexed { idx, item ->
+                    val rel = wrapConveyorRelDeg(idx, stepDeg, ringDeg, items.size)
+                    val absRel = abs(rel)
+                    if (absRel <= FAN_VISIBLE_HALF_DEG) {
+                        val edgeFactor = if (absRel <= FAN_FADE_START_DEG) 1f
+                        else ((FAN_VISIBLE_HALF_DEG - absRel) / (FAN_VISIBLE_HALF_DEG - FAN_FADE_START_DEG)).coerceIn(0f, 1f)
+                        val rad = (midDeg + rel) * (PI / 180.0)
+                        val ox = centerX + (cos(rad) * rPx).toFloat()
+                        val oy = centerY + (sin(rad) * rPx).toFloat()
+                        visibleOrbs.add(VisibleToolOrb(item, ox, oy, edgeFactor))
+                        placedOrbs.add(
+                            PlacedOrb(
+                                centerX = ox,
+                                centerY = oy,
+                                onTap = {
+                                    when (item) {
+                                        is DrawToolFanItem -> {
+                                            viewModel.setTool(item.tool)
+                                            onToggleExpanded()
+                                        }
+                                        is ActionFanItem -> item.onClick()
+                                    }
+                                },
+                                onLongPress = { onShowHelp(item.id) },
+                            )
+                        )
+                    }
+                }
+            }
+
+            collectRing(ring1Items, RING_1_DP, ring1Deg, RING_1_STEP_DEG)
+            collectRing(ring2Items, RING_2_DP, ring2Deg, RING_2_STEP_DEG)
+            collectRing(ring3Items, RING_3_DP, ring3Deg, RING_3_STEP_DEG)
+
+            // Render visual puro (cero listeners individuales para evitar bloqueos al girar!)
+            visibleOrbs.forEach { vo ->
+                val item = vo.item
+                val isSelected = item is DrawToolFanItem && state.tool == item.tool
+                val isActionHighlighted = item is ActionFanItem && item.isHighlighted
+                val isActionActive = item is ActionFanItem && item.isActive
+                val accentColor = when {
+                    isSelected -> PhotonCyan
+                    item is ActionFanItem -> item.accent
+                    else -> if (isDark) Color.White.copy(alpha = 0.28f) else StudioBorder
+                }
+                val bgColor = when {
+                    isSelected -> PhotonCyan
+                    isActionActive -> accentColor.copy(alpha = 0.26f)
+                    isActionHighlighted -> accentColor.copy(alpha = 0.22f)
+                    isDark -> Color(0xFF1F2A38)
+                    else -> Color.White
+                }
+                val iconTint = when {
+                    isSelected -> Color(0xFF0A1420)
+                    isDark -> Color.White.copy(alpha = 0.94f)
+                    else -> Color(0xFF1E293B)
+                }
+                val effScale = fanProgress * vo.edgeFactor * (if (isActionHighlighted) pulseScale else 1f)
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((vo.cx - orbPx / 2f).roundToInt(), (vo.cy - orbPx / 2f).roundToInt()) }
+                        .scale(effScale)
+                        .alpha(vo.edgeFactor)
+                        .size(ORB_SIZE_DP.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag(item.tag),
+                        shape = CircleShape,
+                        color = bgColor,
+                        border = BorderStroke(
+                            width = if (isSelected || isActionHighlighted || item is ActionFanItem) 1.8.dp else 1.dp,
+                            color = accentColor,
+                        ),
+                        shadowElevation = if (isSelected || isActionHighlighted) 8.dp else 3.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            when (item) {
+                                is DrawToolFanItem -> PhotonDrawToolIcon(
+                                    tool = item.tool,
+                                    contentDescription = tr(item.label),
+                                    size = 19.dp,
+                                    tint = iconTint,
+                                )
+                                is ActionFanItem -> Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = tr(item.label),
+                                    tint = item.accent,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (item is ActionFanItem && item.badgeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(PhotonCyan)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text("${item.badgeCount}", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A1420))
+                        }
+                    }
+                }
+            }
+
+            // Capa unificada de gestos a 60fps para rotación independiente de cada anillo
+            FanUnifiedGestureLayer(
+                anchor = anchor,
+                centerX = centerX,
+                centerY = centerY,
+                wallX = wallX,
+                wallY = wallY,
+                fabSizePx = fabSizePx,
+                outerRadiusPx = with(density) { (FAN_BACKDROP_RADIUS_DP + 18f).dp.toPx() },
+                placedOrbs = placedOrbs,
+                onClose = onToggleExpanded,
                 onRotateRing = { ring, delta ->
                     when (ring) {
                         1 -> ring1Deg += delta
@@ -851,140 +1149,9 @@ private fun BoxScope.FloatingToolsDock(
                     }
                 },
             )
-
-            // Anillo 1: Selección / Navegación (4 ítems sobre 360° -> gira independiente)
-            val ring1Items: List<FanItem> = listOf(
-                DOCK_DRAW_TOOLS[0], // Select
-                DOCK_DRAW_TOOLS[1], // Area
-                DOCK_DRAW_TOOLS[2], // Pan
-                DOCK_DRAW_TOOLS[3], // Freehand
-            )
-            // Anillo 2: Dibujo y Relleno (6 ítems sobre 360° -> gira independiente)
-            val ring2Items: List<FanItem> = DOCK_DRAW_TOOLS.drop(4).take(6)
-            // Anillo 3: Formas + Pro Tools + Utilidades (10 ítems -> gira independiente!)
-            val ring3Items: List<FanItem> = DOCK_DRAW_TOOLS.drop(10) + proAndUtilityItems
-
-            val (spanStart, spanEnd) = anchor.fanAngleRangeDeg()
-            val orbSizeDp = 42.dp
-            val orbPx = with(density) { orbSizeDp.toPx() }
-            val isDark = StudioSurface.luminance() < 0.5f
-
-            @Composable
-            fun RenderToolRing(items: List<FanItem>, radiusDp: Float, rotationDeg: Float, stepDeg: Float) {
-                val baseStart = (spanStart + spanEnd) * 0.5f - ((items.size - 1).coerceAtLeast(1) * stepDeg) * 0.5f
-                val totalLoop = (items.size * stepDeg).coerceAtLeast(360f)
-                items.forEachIndexed { idx, item ->
-                    val rawAngle = baseStart + idx * stepDeg + rotationDeg
-                    // Envuelve suavemente en un ciclo de totalLoop centrado en el abanico visible
-                    val mid = (spanStart + spanEnd) * 0.5f
-                    var rel = (rawAngle - mid) % totalLoop
-                    if (rel > totalLoop * 0.5f) rel -= totalLoop
-                    if (rel < -totalLoop * 0.5f) rel += totalLoop
-                    val finalDeg = mid + rel
-
-                    val distOutside = angularDistToSpan(finalDeg, spanStart, spanEnd)
-                    if (distOutside <= 16f) {
-                        val edgeFactor = (1f - (distOutside / 16f)).coerceIn(0f, 1f)
-                        val rad = normDeg360(finalDeg) * (PI / 180.0)
-                        val r = radiusDp * fanProgress
-                        val px = centerX + with(density) { (cos(rad) * r).toFloat().dp.toPx() } - orbPx / 2f
-                        val py = centerY + with(density) { (sin(rad) * r).toFloat().dp.toPx() } - orbPx / 2f
-
-                        val isSelected = item is DrawToolFanItem && state.tool == item.tool
-                        val isActionHighlighted = item is ActionFanItem && item.isHighlighted
-                        val isActionActive = item is ActionFanItem && item.isActive
-                        val accentColor = when {
-                            isSelected -> PhotonCyan
-                            item is ActionFanItem -> item.accent
-                            else -> if (isDark) Color.White.copy(alpha = 0.25f) else StudioBorder
-                        }
-                        val bgColor = when {
-                            isSelected -> PhotonCyan
-                            isActionActive -> accentColor.copy(alpha = 0.25f)
-                            isActionHighlighted -> accentColor.copy(alpha = 0.22f)
-                            isDark -> Color(0xFF1F2A38)
-                            else -> Color.White
-                        }
-                        val iconTint = when {
-                            isSelected -> Color(0xFF0A1420)
-                            isDark -> Color.White.copy(alpha = 0.92f)
-                            else -> Color(0xFF1E293B)
-                        }
-                        val effectiveScale = fanProgress * edgeFactor * (if (isActionHighlighted) pulseScale else 1f)
-
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset(px.roundToInt(), py.roundToInt()) }
-                                .scale(effectiveScale)
-                                .alpha(edgeFactor)
-                                .size(orbSizeDp),
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag(item.tag)
-                                    .clip(CircleShape)
-                                    .combinedClickable(
-                                        onClick = {
-                                            when (item) {
-                                                is DrawToolFanItem -> {
-                                                    viewModel.setTool(item.tool)
-                                                    onToggleExpanded()
-                                                }
-                                                is ActionFanItem -> {
-                                                    item.onClick()
-                                                }
-                                            }
-                                        },
-                                        onLongClick = { onShowHelp(item.id) },
-                                    ),
-                                shape = CircleShape,
-                                color = bgColor,
-                                border = BorderStroke(
-                                    width = if (isSelected || isActionHighlighted || item is ActionFanItem) 1.8.dp else 1.dp,
-                                    color = accentColor,
-                                ),
-                                shadowElevation = if (isSelected || isActionHighlighted) 10.dp else 4.dp,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    when (item) {
-                                        is DrawToolFanItem -> PhotonDrawToolIcon(
-                                            tool = item.tool,
-                                            contentDescription = tr(item.label),
-                                            size = 20.dp,
-                                            tint = iconTint,
-                                        )
-                                        is ActionFanItem -> Icon(
-                                            imageVector = item.icon,
-                                            contentDescription = tr(item.label),
-                                            tint = if (isActionActive || isActionHighlighted) item.accent else item.accent.copy(alpha = 0.95f),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            if (item is ActionFanItem && item.badgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .clip(CircleShape)
-                                        .background(PhotonCyan)
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                                ) {
-                                    Text("${item.badgeCount}", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0A1420))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            RenderToolRing(ring1Items, RING_1_DP, ring1Deg, stepDeg = 27f)
-            RenderToolRing(ring2Items, RING_2_DP, ring2Deg, stepDeg = 20f)
-            RenderToolRing(ring3Items, RING_3_DP, ring3Deg, stepDeg = 18f)
         }
 
-        // Botón ancla circular (permanece montado durante el arrastre para no perder pointerInput)
+        // Botón ancla circular (permanece vivo en el árbol para no perder pointerInput)
         val anchorBg = if (expanded) PhotonCyan else StudioSurfaceElevated
         val anchorIconTint = if (expanded) Color(0xFF0A1420) else StudioOnSurface
         Surface(
@@ -1024,7 +1191,7 @@ private fun BoxScope.FloatingToolsDock(
             }
         }
     } else {
-        // MODO BARRA PÍLDORA MINIMALISTA (4 LADOS) — matching reference media_1798241827217_a7cd9e6e.jpg
+        // MODO BARRA PÍLDORA MINIMALISTA (4 LADOS)
         val alignment = when (anchor) {
             MagneticAnchor.LEFT -> Alignment.CenterStart
             MagneticAnchor.RIGHT -> Alignment.CenterEnd
@@ -1215,14 +1382,13 @@ private fun BoxScope.FloatingColorsDock(
     val activeColor = PhotonPalette.colorForIndex(state.colorIdx)
     val paletteColors = if (state.paletteMode == PaletteMode.EVO) PhotonPalette.ALL_COLORS else PhotonPalette.TOP2_COLORS
 
-    // 3 rotaciones 100% independientes para cada anillo del abanico de colores
     var ring1Deg by remember { mutableFloatStateOf(0f) }
     var ring2Deg by remember { mutableFloatStateOf(0f) }
     var ring3Deg by remember { mutableFloatStateOf(0f) }
 
     val fanProgress by animateFloatAsState(
         targetValue = if (expanded && anchor.isCorner && !isDragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "colors_fan_progress",
     )
 
@@ -1237,14 +1403,118 @@ private fun BoxScope.FloatingColorsDock(
         }
         val centerX = originX + fabSizePx / 2f
         val centerY = originY + fabSizePx / 2f
+        val wallX = if (anchor.isLeftCorner) 0f else screenWpx
+        val wallY = if (anchor.isTopCorner) (topSafePx - with(density) { 10.dp.toPx() }).coerceAtLeast(0f) else screenHpx
 
         if (fanProgress > 0.02f) {
-            // Mismo fondo de cristal esmerilado + 3 anillos concéntricos giratorios independientes
-            FanFrostedBackdrop(
+            CornerFlushFrostedBackdrop(
                 anchor = anchor,
                 centerX = centerX,
                 centerY = centerY,
+                wallX = wallX,
+                wallY = wallY,
                 progress = fanProgress,
+            )
+
+            // Distribución equilibrada: TOP2 (21) -> 5/7/9 | EVO (57) -> 13/19/25
+            val isEvo = state.paletteMode == PaletteMode.EVO
+            val r1Count = if (isEvo) 13 else 5
+            val r2Count = if (isEvo) 19 else 7
+            val ring1Colors = paletteColors.take(r1Count)
+            val ring2Colors = paletteColors.drop(r1Count).take(r2Count)
+            val ring3Colors = paletteColors.drop(r1Count + r2Count)
+
+            val midDeg = anchor.fanMidDeg()
+            val orbPx = with(density) { ORB_SIZE_DP.dp.toPx() }
+
+            data class VisibleColorOrb(
+                val pc: com.example.engine.PhotonColor,
+                val cx: Float,
+                val cy: Float,
+                val edgeFactor: Float,
+            )
+
+            val visibleOrbs = ArrayList<VisibleColorOrb>(20)
+            val placedOrbs = ArrayList<PlacedOrb>(20)
+
+            fun collectRing(colors: List<com.example.engine.PhotonColor>, radiusDp: Float, ringDeg: Float, stepDeg: Float) {
+                val rPx = with(density) { (radiusDp * fanProgress).dp.toPx() }
+                colors.forEachIndexed { idx, pc ->
+                    val rel = wrapConveyorRelDeg(idx, stepDeg, ringDeg, colors.size)
+                    val absRel = abs(rel)
+                    if (absRel <= FAN_VISIBLE_HALF_DEG) {
+                        val edgeFactor = if (absRel <= FAN_FADE_START_DEG) 1f
+                        else ((FAN_VISIBLE_HALF_DEG - absRel) / (FAN_VISIBLE_HALF_DEG - FAN_FADE_START_DEG)).coerceIn(0f, 1f)
+                        val rad = (midDeg + rel) * (PI / 180.0)
+                        val ox = centerX + (cos(rad) * rPx).toFloat()
+                        val oy = centerY + (sin(rad) * rPx).toFloat()
+                        visibleOrbs.add(VisibleColorOrb(pc, ox, oy, edgeFactor))
+                        placedOrbs.add(
+                            PlacedOrb(
+                                centerX = ox,
+                                centerY = oy,
+                                onTap = {
+                                    viewModel.setActiveColor(pc.idx, applyToSelected = true)
+                                    onToggleExpanded()
+                                },
+                                onLongPress = {
+                                    viewModel.openColorOptions(pc.idx)
+                                },
+                            )
+                        )
+                    }
+                }
+            }
+
+            collectRing(ring1Colors, RING_1_DP, ring1Deg, RING_1_STEP_DEG)
+            collectRing(ring2Colors, RING_2_DP, ring2Deg, RING_2_STEP_DEG)
+            collectRing(ring3Colors, RING_3_DP, ring3Deg, RING_3_STEP_DEG)
+
+            visibleOrbs.forEach { vo ->
+                val pc = vo.pc
+                val selected = pc.idx == state.colorIdx
+                val isProtected = pc.idx in state.protectedColors
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset((vo.cx - orbPx / 2f).roundToInt(), (vo.cy - orbPx / 2f).roundToInt()) }
+                        .scale(fanProgress * vo.edgeFactor)
+                        .alpha(vo.edgeFactor)
+                        .size(ORB_SIZE_DP.dp),
+                    shape = CircleShape,
+                    color = pc.composeColor,
+                    border = BorderStroke(
+                        width = if (selected) 2.8.dp else 1.4.dp,
+                        color = when {
+                            selected -> PhotonCyan
+                            isProtected -> PhotonAmber
+                            else -> Color.White.copy(alpha = 0.7f)
+                        },
+                    ),
+                    shadowElevation = if (selected) 9.dp else 4.dp,
+                ) {
+                    if (isProtected) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = PhotonAmber,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            FanUnifiedGestureLayer(
+                anchor = anchor,
+                centerX = centerX,
+                centerY = centerY,
+                wallX = wallX,
+                wallY = wallY,
+                fabSizePx = fabSizePx,
+                outerRadiusPx = with(density) { (FAN_BACKDROP_RADIUS_DP + 18f).dp.toPx() },
+                placedOrbs = placedOrbs,
+                onClose = onToggleExpanded,
                 onRotateRing = { ring, delta ->
                     when (ring) {
                         1 -> ring1Deg += delta
@@ -1253,62 +1523,9 @@ private fun BoxScope.FloatingColorsDock(
                     }
                 },
             )
-
-            // Divide TODOS los colores de la paleta activa (21 TOP2 o 57 EVO) en los 3 anillos independientes
-            val total = paletteColors.size
-            val r1Count = (total * 0.22f).roundToInt().coerceAtLeast(4)
-            val r2Count = (total * 0.34f).roundToInt().coerceAtLeast(6)
-            val ring1Colors = paletteColors.take(r1Count)
-            val ring2Colors = paletteColors.drop(r1Count).take(r2Count)
-            val ring3Colors = paletteColors.drop(r1Count + r2Count)
-
-            val (spanStart, spanEnd) = anchor.fanAngleRangeDeg()
-            val orbSizeDp = 38.dp
-            val orbPx = with(density) { orbSizeDp.toPx() }
-
-            @Composable
-            fun RenderColorRing(colors: List<com.example.engine.PhotonColor>, radiusDp: Float, rotationDeg: Float, stepDeg: Float) {
-                if (colors.isEmpty()) return
-                val totalLoop = (colors.size * stepDeg).coerceAtLeast(360f)
-                val mid = (spanStart + spanEnd) * 0.5f
-                val baseStart = mid - ((colors.size - 1) * stepDeg) * 0.5f
-                colors.forEachIndexed { idx, pc ->
-                    val rawAngle = baseStart + idx * stepDeg + rotationDeg
-                    var rel = (rawAngle - mid) % totalLoop
-                    if (rel > totalLoop * 0.5f) rel -= totalLoop
-                    if (rel < -totalLoop * 0.5f) rel += totalLoop
-                    val finalDeg = mid + rel
-
-                    val distOutside = angularDistToSpan(finalDeg, spanStart, spanEnd)
-                    if (distOutside <= 14f) {
-                        val edgeFactor = (1f - (distOutside / 14f)).coerceIn(0f, 1f)
-                        val rad = normDeg360(finalDeg) * (PI / 180.0)
-                        val r = radiusDp * fanProgress
-                        val px = centerX + with(density) { (cos(rad) * r).toFloat().dp.toPx() } - orbPx / 2f
-                        val py = centerY + with(density) { (sin(rad) * r).toFloat().dp.toPx() } - orbPx / 2f
-                        FanColorOrb(
-                            color = pc.composeColor,
-                            selected = pc.idx == state.colorIdx,
-                            isProtected = pc.idx in state.protectedColors,
-                            scale = fanProgress * edgeFactor,
-                            alpha = edgeFactor,
-                            modifier = Modifier.offset { IntOffset(px.roundToInt(), py.roundToInt()) },
-                            onClick = { viewModel.setActiveColor(pc.idx, applyToSelected = true); onToggleExpanded() },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.openColorOptions(pc.idx)
-                            },
-                        )
-                    }
-                }
-            }
-
-            RenderColorRing(ring1Colors, RING_1_DP, ring1Deg, stepDeg = 27f)
-            RenderColorRing(ring2Colors, RING_2_DP, ring2Deg, stepDeg = 19f)
-            RenderColorRing(ring3Colors, RING_3_DP, ring3Deg, stepDeg = 15f)
         }
 
-        // Botón circular limpio de color (sin números visibles; mantén presionado para menú de color y protección!)
+        // Botón circular limpio de color (sin números visibles; mantén presionado para índice y protección)
         Surface(
             modifier = Modifier
                 .offset { IntOffset(originX.roundToInt(), originY.roundToInt()) }
@@ -1358,7 +1575,7 @@ private fun BoxScope.FloatingColorsDock(
             }
         }
     } else {
-        // MODO RIEL MINIMALISTA DE COLORES (sin números visibles!)
+        // MODO RIEL MINIMALISTA DE COLORES (sin números visibles)
         val alignment = when (anchor) {
             MagneticAnchor.LEFT -> Alignment.CenterStart
             MagneticAnchor.RIGHT -> Alignment.CenterEnd
@@ -1498,50 +1715,6 @@ private fun SideRailSwatch(
                 tint = PhotonAmber,
                 modifier = Modifier.size(12.dp),
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun FanColorOrb(
-    color: Color,
-    selected: Boolean,
-    isProtected: Boolean,
-    scale: Float,
-    alpha: Float,
-    modifier: Modifier,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .scale(scale)
-            .alpha(alpha)
-            .size(38.dp)
-            .clip(CircleShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = CircleShape,
-        color = color,
-        border = BorderStroke(
-            width = if (selected) 2.8.dp else 1.4.dp,
-            color = when {
-                selected -> PhotonCyan
-                isProtected -> PhotonAmber
-                else -> Color.White.copy(alpha = 0.65f)
-            },
-        ),
-        shadowElevation = if (selected) 10.dp else 5.dp,
-    ) {
-        if (isProtected) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.Shield,
-                    contentDescription = null,
-                    tint = PhotonAmber,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
         }
     }
 }

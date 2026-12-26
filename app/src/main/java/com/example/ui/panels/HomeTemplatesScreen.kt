@@ -1,6 +1,17 @@
 package com.example.ui.panels
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,31 +38,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,13 +67,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +85,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -84,13 +94,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.engine.BmpCodec
+import com.example.engine.SdiDisFolders
 import com.example.i18n.tr
-import com.example.library.GitHubLibraryManager
-import com.example.library.GitHubTemplateItem
-import com.example.library.LibraryCategory
 import com.example.library.RecentWorkItem
 import com.example.library.RecentWorksManager
+import com.example.studio.GalleryItem
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -111,13 +122,103 @@ import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private enum class HomeGalleryFilter {
+    ALL,
+    BMP_ONLY,
+    IMAGES_ONLY,
+    RECENTS,
+}
+
+private object HomeThumbCache {
+    private val cache = LruCache<String, Bitmap>(120)
+    fun get(key: String): Bitmap? = cache.get(key)
+    fun put(key: String, bmp: Bitmap) { cache.put(key, bmp) }
+}
+
+private fun requiredStoragePermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun hasAnyStoragePermission(context: Context): Boolean = when {
+    Build.VERSION.SDK_INT >= 34 ->
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    Build.VERSION.SDK_INT >= 33 ->
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+    else ->
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun decodeLocalGalleryThumb(context: Context, uriString: String, fileName: String, targetPx: Int = 260): Bitmap? {
+    HomeThumbCache.get(uriString)?.let { return it }
+    val cr = context.contentResolver
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+    val isBmp = fileName.endsWith(".bmp", ignoreCase = true)
+
+    var decoded: Bitmap? = null
+    if (!isBmp) {
+        decoded = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            } else null
+        }.getOrNull()
+    }
+
+    if (decoded == null) {
+        decoded = runCatching {
+            val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+            val dec = BmpCodec.decodeImageBytes(bytes)
+            val fullBmp = if (dec != null) {
+                BmpCodec.indicesToBitmap(dec.indices, dec.width, dec.height, dec.palette)
+            } else {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } ?: return@runCatching null
+            val maxSide = max(fullBmp.width, fullBmp.height)
+            if (maxSide > targetPx) {
+                val scale = targetPx.toFloat() / maxSide
+                val tw = (fullBmp.width * scale).roundToInt().coerceAtLeast(1)
+                val th = (fullBmp.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(fullBmp, tw, th, false)
+                if (scaled !== fullBmp) fullBmp.recycle()
+                scaled
+            } else {
+                fullBmp
+            }
+        }.getOrNull()
+    }
+
+    if (decoded != null) HomeThumbCache.put(uriString, decoded)
+    return decoded
+}
+
+private fun formatFileSizeShort(bytes: Long): String = when {
+    bytes <= 0L -> ""
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+    else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+}
 
 /**
- * Pantalla de inicio minimalista y universal de Photon BMP:
- * - Muestra los **Últimos trabajos abiertos (Recientes)** con miniatura.
- * - Accesos directos pro: **Perfección**, **Vectorizar** y **Comprimir**.
- * - Catálogo de plantillas en la nube con etiquetas universales (sin jerga técnica innecesaria).
- * - Sin botón de Galería; barra inferior limpia: `Abrir` · `+` · `Lienzo`.
+ * Pantalla de inicio minimalista de Photon BMP:
+ * - Solicita automáticamente permiso de almacenamiento al abrir por primera vez.
+ * - Muestra la galería real del usuario (MediaStore Images + MediaStore Files `.bmp` + carpeta SAF)
+ *   con filtros rápidos: **Todos**, **Solo BMP**, **PNG / JPG**, **Recientes** y acceso **Carpeta**.
+ * - Sin plantillas vacías de la nube.
  */
 @Composable
 fun HomeTemplatesScreen(
@@ -126,25 +227,59 @@ fun HomeTemplatesScreen(
     isTablet: Boolean,
     onOpenBmpClick: () -> Unit,
     onGalleryClick: () -> Unit = {},
+    onPickFolderClick: () -> Unit = {},
     onPerfectionClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPlusMenu by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(HomeGalleryFilter.ALL) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var askedPermissionOnce by rememberSaveable { mutableStateOf(false) }
+    var permissionDeniedOnce by remember { mutableStateOf(false) }
     var recentWorks by remember { mutableStateOf<List<RecentWorkItem>>(emptyList()) }
+    var hasPermission by remember { mutableStateOf(hasAnyStoragePermission(context)) }
 
-    LaunchedEffect(Unit, state.showHomeScreen) {
-        viewModel.loadGitHubLibraryIfNeeded(context)
-        recentWorks = withContext(Dispatchers.IO) { RecentWorksManager.loadAll(context) }
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val granted = results.values.any { it } || hasAnyStoragePermission(context)
+        hasPermission = granted
+        permissionDeniedOnce = !granted
+        refreshTick++
     }
 
-    val selectedCat = state.libraryCategory
-    val visibleItems = remember(state.libraryItems, selectedCat) {
-        if (selectedCat == null) state.libraryItems
-        else state.libraryItems.filter { it.category == selectedCat }
+    // Solicita el permiso automáticamente la primera vez que se abre la pantalla
+    LaunchedEffect(Unit) {
+        val granted = hasAnyStoragePermission(context)
+        hasPermission = granted
+        if (!granted && !askedPermissionOnce) {
+            askedPermissionOnce = true
+            permLauncher.launch(requiredStoragePermissions())
+        }
     }
 
-    val cols = if (isTablet) 4 else 2
+    LaunchedEffect(state.showHomeScreen, refreshTick, hasPermission) {
+        if (state.showHomeScreen) {
+            hasPermission = hasAnyStoragePermission(context)
+            viewModel.refreshGallery(context)
+            recentWorks = withContext(Dispatchers.IO) { RecentWorksManager.loadAll(context) }
+        }
+    }
+
+    val allItems = state.galleryItems
+    val filteredItems = remember(allItems, filter) {
+        when (filter) {
+            HomeGalleryFilter.ALL -> allItems
+            HomeGalleryFilter.BMP_ONLY -> allItems.filter { it.name.endsWith(".bmp", ignoreCase = true) }
+            HomeGalleryFilter.IMAGES_ONLY -> allItems.filter { !it.name.endsWith(".bmp", ignoreCase = true) }
+            HomeGalleryFilter.RECENTS -> emptyList()
+        }
+    }
+    val bmpCount = remember(allItems) { allItems.count { it.name.endsWith(".bmp", ignoreCase = true) } }
+    val imgCount = allItems.size - bmpCount
+    val hasSafFolder = remember(refreshTick, state.galleryItems) { SdiDisFolders.getTreeUri(context) != null }
+    val cols = if (isTablet) 4 else 3
 
     Box(
         modifier = Modifier
@@ -215,15 +350,15 @@ fun HomeTemplatesScreen(
                         }
 
                         IconButton(
-                            onClick = { viewModel.refreshGitHubLibrary(context) },
-                            enabled = !state.libraryLoading,
+                            onClick = { refreshTick++ },
+                            enabled = !state.galleryLoading,
                             modifier = Modifier
                                 .size(34.dp)
                                 .testTag("btn_home_refresh_library"),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
-                                contentDescription = tr("Actualizar biblioteca"),
+                                contentDescription = tr("Actualizar"),
                                 tint = PhotonCyan,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -231,7 +366,7 @@ fun HomeTemplatesScreen(
                     }
                 }
 
-                // 2. Accesos pro minimalistas: Perfección | Vectorizar | Comprimir
+                // 2. Accesos pro: Perfección | Vectorizar | Comprimir
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +402,7 @@ fun HomeTemplatesScreen(
                     )
                 }
 
-                // 3. Filtros universales (sin extensiones técnicas!)
+                // 3. Filtros de la galería del usuario: Todos | Solo BMP | PNG / JPG | Recientes | Carpeta
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -276,26 +411,63 @@ fun HomeTemplatesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HomeCategoryChip(
-                        label = tr("Todos"),
-                        selected = selectedCat == null,
+                    HomeFilterChip(
+                        label = "${tr("Todos")} (${allItems.size})",
+                        selected = filter == HomeGalleryFilter.ALL,
                         accent = PhotonCyan,
-                        testTag = "home_cat_all",
-                        onClick = { viewModel.setLibraryCategory(null) },
+                        testTag = "home_filter_all",
+                        onClick = { filter = HomeGalleryFilter.ALL },
                     )
-                    for (cat in LibraryCategory.entries) {
-                        val catAccent = categoryAccentColor(cat)
-                        HomeCategoryChip(
-                            label = tr(universalCategoryLabel(cat)),
-                            selected = selectedCat == cat,
-                            accent = catAccent,
-                            testTag = "home_cat_${cat.folderName.lowercase()}",
-                            onClick = { viewModel.setLibraryCategory(cat) },
-                        )
+                    HomeFilterChip(
+                        label = "${tr("Solo BMP")} ($bmpCount)",
+                        selected = filter == HomeGalleryFilter.BMP_ONLY,
+                        accent = PhotonEmerald,
+                        testTag = "home_filter_bmp",
+                        onClick = { filter = HomeGalleryFilter.BMP_ONLY },
+                    )
+                    HomeFilterChip(
+                        label = "${tr("PNG / JPG")} ($imgCount)",
+                        selected = filter == HomeGalleryFilter.IMAGES_ONLY,
+                        accent = PhotonAmber,
+                        testTag = "home_filter_images",
+                        onClick = { filter = HomeGalleryFilter.IMAGES_ONLY },
+                    )
+                    HomeFilterChip(
+                        label = "${tr("Recientes")} (${recentWorks.size})",
+                        selected = filter == HomeGalleryFilter.RECENTS,
+                        accent = PhotonFuchsia,
+                        testTag = "home_filter_recents",
+                        onClick = { filter = HomeGalleryFilter.RECENTS },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = StudioSurfaceVariant,
+                        border = BorderStroke(1.dp, StudioBorder),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onPickFolderClick),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CreateNewFolder,
+                                contentDescription = null,
+                                tint = PhotonCyan,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = tr("Carpeta"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioOnSurface,
+                            )
+                        }
                     }
                 }
 
-                if (state.libraryLoading) {
+                if (state.galleryLoading) {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
                         color = PhotonCyan,
@@ -304,129 +476,134 @@ fun HomeTemplatesScreen(
                 HorizontalDivider(color = StudioBorderSubtle)
             }
 
-            // 4. Contenido principal: Recientes + Plantillas
+            // 4. Grid de la galería del usuario (o Recientes)
+            val recentOpenErrMsg = tr("No se pudo abrir este archivo reciente")
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 contentPadding = PaddingValues(
-                    start = 14.dp,
-                    end = 14.dp,
+                    start = 12.dp,
+                    end = 12.dp,
                     top = 12.dp,
                     bottom = 104.dp,
                 ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                // Sección de últimos trabajos abiertos
-                if (recentWorks.isNotEmpty()) {
+                // Banner limpio de permiso cuando el usuario aún no ha concedido acceso al almacenamiento
+                if (!hasPermission && filter != HomeGalleryFilter.RECENTS) {
                     item(span = { GridItemSpan(cols) }) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.History,
-                                    contentDescription = null,
-                                    tint = PhotonCyan,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = tr("Recientes"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = StudioOnSurface,
-                                )
-                            }
-                            val refreshToOpenMsg = tr("Actualiza la biblioteca para abrir esta plantilla")
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(recentWorks, key = { it.id }) { recent ->
-                                    RecentWorkCard(
-                                        item = recent,
-                                        onClick = {
-                                            if (recent.templateId.isNotBlank()) {
-                                                val match = state.libraryItems.firstOrNull { it.id == recent.templateId }
-                                                if (match != null) {
-                                                    viewModel.openGitHubTemplateAsBase(context, match)
-                                                } else {
-                                                    viewModel.showToast(refreshToOpenMsg)
-                                                }
-                                            } else if (recent.uriString.isNotBlank()) {
-                                                runCatching {
-                                                    viewModel.loadImageFromUri(
-                                                        context.contentResolver,
-                                                        Uri.parse(recent.uriString),
-                                                        context.applicationContext,
-                                                    )
-                                                }
-                                            }
-                                        },
+                        StoragePermissionCard(
+                            showSettingsHint = permissionDeniedOnce,
+                            onRequestPermission = { permLauncher.launch(requiredStoragePermissions()) },
+                            onOpenSettings = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", context.packageName, null)
+                                        }
                                     )
                                 }
-                            }
-                            Text(
-                                text = tr("Explorar plantillas"),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = StudioOnSurface,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
-                        }
+                            },
+                            onPickFolder = onPickFolderClick,
+                        )
                     }
                 }
 
-                when {
-                    state.libraryLoading && visibleItems.isEmpty() -> {
+                if (filter == HomeGalleryFilter.RECENTS) {
+                    if (recentWorks.isEmpty()) {
                         item(span = { GridItemSpan(cols) }) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                CircularProgressIndicator(color = PhotonCyan)
-                                Text(
-                                    text = tr("Cargando plantillas…"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = StudioOnSurfaceMuted,
+                            EmptyGalleryPlaceholder(
+                                title = tr("Aún no tienes trabajos recientes"),
+                                subtitle = tr("Abre cualquier archivo BMP o imagen para que aparezca aquí."),
+                                actionLabel = tr("Abrir archivo"),
+                                onAction = onOpenBmpClick,
+                            )
+                        }
+                    } else {
+                        items(recentWorks, key = { it.id }) { recent ->
+                            RecentWorkGridCard(
+                                item = recent,
+                                onClick = {
+                                    if (recent.uriString.isNotBlank()) {
+                                        runCatching {
+                                            viewModel.loadImageFromUri(
+                                                context.contentResolver,
+                                                Uri.parse(recent.uriString),
+                                                context.applicationContext,
+                                            )
+                                        }.onFailure { viewModel.showToast(recentOpenErrMsg) }
+                                    } else {
+                                        viewModel.showToast(recentOpenErrMsg)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    when {
+                        state.galleryLoading && filteredItems.isEmpty() -> {
+                            item(span = { GridItemSpan(cols) }) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    CircularProgressIndicator(color = PhotonCyan)
+                                    Text(
+                                        text = tr("Buscando imágenes…"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StudioOnSurfaceMuted,
+                                    )
+                                }
+                            }
+                        }
+                        filteredItems.isEmpty() && (hasPermission || hasSafFolder) -> {
+                            item(span = { GridItemSpan(cols) }) {
+                                EmptyGalleryPlaceholder(
+                                    title = when (filter) {
+                                        HomeGalleryFilter.BMP_ONLY -> tr("No se encontraron archivos .bmp")
+                                        HomeGalleryFilter.IMAGES_ONLY -> tr("No se encontraron imágenes PNG/JPG")
+                                        else -> tr("No se encontraron imágenes.")
+                                    },
+                                    subtitle = tr("Elige una carpeta con tus archivos o toca + para crear un lienzo nuevo."),
+                                    actionLabel = tr("Elegir carpeta"),
+                                    onAction = onPickFolderClick,
                                 )
                             }
                         }
-                    }
-                    visibleItems.isEmpty() -> {
-                        item(span = { GridItemSpan(cols) }) {
-                            EmptyLibraryState(
-                                errorMessage = state.libraryError,
-                                onRetry = { viewModel.refreshGitHubLibrary(context) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 36.dp),
-                            )
-                        }
-                    }
-                    else -> {
-                        items(visibleItems, key = { it.id }) { item ->
-                            TemplateLibraryCard(
-                                item = item,
-                                canImportAsOverlay = state.hasEnteredStudio,
-                                isOpening = state.libraryOpeningItemId == item.id,
-                                onOpenBmp = {
-                                    showPlusMenu = false
-                                    viewModel.openGitHubTemplateAsBase(context, item)
-                                },
-                                onImportAsOverlay = {
-                                    showPlusMenu = false
-                                    viewModel.importGitHubTemplateAsOverlay(context, item)
-                                },
-                            )
+                        else -> {
+                            items(filteredItems, key = { it.uriString }) { item ->
+                                LocalGalleryCard(
+                                    item = item,
+                                    canImportAsOverlay = state.hasEnteredStudio,
+                                    onOpen = {
+                                        showPlusMenu = false
+                                        val uri = Uri.parse(item.uriString)
+                                        if (item.name.endsWith(".bmp", ignoreCase = true)) {
+                                            viewModel.loadImageFromUri(
+                                                context.contentResolver,
+                                                uri,
+                                                context.applicationContext,
+                                            )
+                                        } else {
+                                            viewModel.startConversionFromUri(context.contentResolver, uri)
+                                        }
+                                    },
+                                    onImportOverlay = {
+                                        showPlusMenu = false
+                                        viewModel.setShowHomeScreen(false)
+                                        viewModel.startImportOverlayFromUri(
+                                            context.contentResolver,
+                                            Uri.parse(item.uriString),
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -532,7 +709,7 @@ fun HomeTemplatesScreen(
             }
         }
 
-        // 6. Barra inferior minimalista: Abrir · + · Lienzo (sin Galería)
+        // 6. Barra inferior minimalista: Abrir · + · Lienzo
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -602,16 +779,97 @@ fun HomeTemplatesScreen(
 }
 
 @Composable
-private fun RecentWorkCard(
-    item: RecentWorkItem,
-    onClick: () -> Unit,
+private fun StoragePermissionCard(
+    showSettingsHint: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPickFolder: () -> Unit,
 ) {
-    var thumb by remember(item.id, item.thumbPath) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(item.id, item.thumbPath) {
-        thumb = withContext(Dispatchers.IO) {
-            RecentWorksManager.loadThumbBitmap(item)?.asImageBitmap()
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = StudioSurfaceElevated,
+        border = BorderStroke(1.dp, PhotonCyan.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PermMedia,
+                    contentDescription = null,
+                    tint = PhotonCyan,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr("Acceso a tu galería"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StudioOnSurface,
+                    )
+                    Text(
+                        text = tr("Permite leer tus imágenes y archivos BMP para mostrarlos aquí con filtros."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioOnSurfaceMuted,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = if (showSettingsHint) onOpenSettings else onRequestPermission,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PhotonCyan,
+                        contentColor = StudioOnPrimary,
+                    ),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = if (showSettingsHint) tr("Abrir ajustes") else tr("Permitir acceso al almacenamiento"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onPickFolder,
+                    border = BorderStroke(1.dp, StudioBorder),
+                ) {
+                    Text(tr("Carpeta"), color = StudioOnSurface, style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun LocalGalleryCard(
+    item: GalleryItem,
+    canImportAsOverlay: Boolean,
+    onOpen: () -> Unit,
+    onImportOverlay: () -> Unit,
+) {
+    val context = LocalContext.current
+    val thumb by produceState<Bitmap?>(initialValue = null, item.uriString) {
+        value = withContext(Dispatchers.IO) {
+            decodeLocalGalleryThumb(context, item.uriString, item.name)
+        }
+    }
+    val ext = remember(item.name) {
+        item.name.substringAfterLast('.', "").uppercase().ifBlank { "IMG" }
+    }
+    val isBmp = ext == "BMP"
+    val badgeColor = if (isBmp) PhotonEmerald else PhotonAmber
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -619,25 +877,26 @@ private fun RecentWorkCard(
         border = BorderStroke(1.dp, StudioBorderSubtle),
         shadowElevation = 2.dp,
         modifier = Modifier
-            .width(118.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onOpen)
+            .testTag("gallery_home_card"),
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(88.dp)
+                    .aspectRatio(1f)
                     .background(StudioSurfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                val img = thumb
-                if (img != null) {
+                val bmp = thumb
+                if (bmp != null) {
                     Image(
-                        bitmap = img,
+                        bitmap = bmp.asImageBitmap(),
                         contentDescription = item.name,
-                        contentScale = ContentScale.Crop,
-                        filterQuality = FilterQuality.None,
+                        contentScale = if (isBmp) ContentScale.Fit else ContentScale.Crop,
+                        filterQuality = if (isBmp) FilterQuality.None else FilterQuality.Medium,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -648,12 +907,116 @@ private fun RecentWorkCard(
                         modifier = Modifier.size(26.dp),
                     )
                 }
+
+                // Badge limpio de formato (BMP / PNG / JPG)
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp),
+                ) {
+                    Text(
+                        text = ext,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+
+                if (canImportAsOverlay) {
+                    IconButton(
+                        onClick = onImportOverlay,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .size(26.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Layers,
+                            contentDescription = tr("Importar como capa"),
+                            tint = PhotonCyan,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StudioSurfaceElevated)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sizeStr = formatFileSizeShort(item.sizeBytes)
+                if (sizeStr.isNotEmpty()) {
+                    Text(
+                        text = sizeStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StudioOnSurfaceMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentWorkGridCard(
+    item: RecentWorkItem,
+    onClick: () -> Unit,
+) {
+    val thumb by produceState<Bitmap?>(initialValue = null, item.id, item.thumbPath) {
+        value = withContext(Dispatchers.IO) { RecentWorksManager.loadThumbBitmap(item) }
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = StudioSurface,
+        border = BorderStroke(1.dp, StudioBorderSubtle),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(StudioSurfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                val img = thumb
+                if (img != null) {
+                    Image(
+                        bitmap = img.asImageBitmap(),
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(Icons.Filled.Image, contentDescription = null, tint = StudioOnSurfaceMuted, modifier = Modifier.size(26.dp))
+                }
             }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(StudioSurfaceElevated)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = item.name,
@@ -677,160 +1040,50 @@ private fun RecentWorkCard(
 }
 
 @Composable
-private fun TemplateLibraryCard(
-    item: GitHubTemplateItem,
-    canImportAsOverlay: Boolean,
-    isOpening: Boolean,
-    onOpenBmp: () -> Unit,
-    onImportAsOverlay: () -> Unit,
+private fun EmptyGalleryPlaceholder(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    onAction: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var peekBmp by remember(item.id) { mutableStateOf(false) }
-    var thumb by remember(item.id, peekBmp) { mutableStateOf<ImageBitmap?>(null) }
-    var loadingThumb by remember(item.id, peekBmp) { mutableStateOf(true) }
-
-    LaunchedEffect(item.id, peekBmp) {
-        loadingThumb = true
-        val bmp = withContext(Dispatchers.IO) {
-            GitHubLibraryManager.loadThumbnailBitmap(
-                context = context,
-                item = item,
-                showBmpPreview = peekBmp,
-            )
-        }
-        thumb = bmp?.asImageBitmap()
-        loadingThumb = false
-    }
-
-    val catAccent = categoryAccentColor(item.category)
-    val showingBmp = peekBmp || item.cardThumbIsBmp
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = StudioSurface,
-        border = BorderStroke(1.dp, if (isOpening) PhotonCyan else StudioBorderSubtle),
-        shadowElevation = 3.dp,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = !isOpening, onClick = onOpenBmp)
-            .testTag("template_card_${item.id}"),
+            .padding(horizontal = 24.dp, vertical = 42.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.88f)
-                    .background(StudioSurfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                val img = thumb
-                if (img != null) {
-                    Image(
-                        bitmap = img,
-                        contentDescription = item.displayTitle,
-                        contentScale = if (showingBmp) ContentScale.Fit else ContentScale.Crop,
-                        filterQuality = if (showingBmp) FilterQuality.None else FilterQuality.Medium,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else if (loadingThumb) {
-                    CircularProgressIndicator(
-                        color = catAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(22.dp),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Image,
-                        contentDescription = null,
-                        tint = StudioOnSurfaceMuted,
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-
-                if (isOpening) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.5f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-
-                if (item.hasCompanionPhoto) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (showingBmp) PhotonCyan.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.65f),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(7.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { peekBmp = !peekBmp },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Visibility,
-                            contentDescription = null,
-                            tint = if (showingBmp) StudioOnPrimary else Color.White,
-                            modifier = Modifier
-                                .padding(5.dp)
-                                .size(13.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(StudioSurfaceElevated)
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.displayTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = StudioOnSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = tr(universalCategoryLabel(item.category)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = catAccent,
-                        maxLines = 1,
-                    )
-                }
-
-                if (canImportAsOverlay) {
-                    IconButton(
-                        onClick = onImportAsOverlay,
-                        enabled = !isOpening,
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Layers,
-                            contentDescription = tr("Importar como capa"),
-                            tint = PhotonCyan,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
+        Icon(
+            imageVector = Icons.Filled.PermMedia,
+            contentDescription = null,
+            tint = StudioOnSurfaceMuted,
+            modifier = Modifier.size(42.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = StudioOnSurface,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = StudioOnSurfaceMuted,
+        )
+        Button(
+            onClick = onAction,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PhotonCyan,
+                contentColor = StudioOnPrimary,
+            ),
+        ) {
+            Text(actionLabel)
         }
     }
 }
 
 @Composable
-private fun HomeCategoryChip(
+private fun HomeFilterChip(
     label: String,
     selected: Boolean,
     accent: Color,
@@ -839,7 +1092,7 @@ private fun HomeCategoryChip(
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) accent.copy(alpha = 0.18f) else StudioSurfaceVariant,
+        color = if (selected) accent.copy(alpha = 0.20f) else StudioSurfaceVariant,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) accent else StudioBorderSubtle,
@@ -854,7 +1107,7 @@ private fun HomeCategoryChip(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) accent else StudioOnSurface,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
 }
@@ -978,57 +1231,4 @@ private fun BottomShortcutItem(
             color = StudioOnSurface,
         )
     }
-}
-
-@Composable
-private fun EmptyLibraryState(
-    errorMessage: String?,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(
-            imageVector = if (errorMessage != null) Icons.Filled.CloudOff else Icons.Filled.AddPhotoAlternate,
-            contentDescription = null,
-            tint = StudioOnSurfaceMuted,
-            modifier = Modifier.size(42.dp),
-        )
-        Text(
-            text = errorMessage ?: tr("Aún no hay plantillas disponibles"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = StudioOnSurface,
-        )
-        Text(
-            text = tr("Toca + abajo para empezar un lienzo limpio o abrir un archivo del teléfono."),
-            style = MaterialTheme.typography.bodySmall,
-            color = StudioOnSurfaceMuted,
-        )
-        Button(
-            onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PhotonCyan,
-                contentColor = StudioOnPrimary,
-            ),
-        ) {
-            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(tr("Reintentar"))
-        }
-    }
-}
-
-private fun universalCategoryLabel(cat: LibraryCategory): String = when (cat) {
-    LibraryCategory.SDI -> "Plantillas"
-    LibraryCategory.DIS -> "Diseños"
-    LibraryCategory.PAT -> "Patrones"
-}
-
-private fun categoryAccentColor(cat: LibraryCategory): Color = when (cat) {
-    LibraryCategory.SDI -> PhotonCyan
-    LibraryCategory.DIS -> PhotonAmber
-    LibraryCategory.PAT -> PhotonEmerald
 }

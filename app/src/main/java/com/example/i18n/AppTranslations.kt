@@ -1159,6 +1159,17 @@ object AppTranslations {
             "无抗锯齿 8 位像素精确设计与矢量描摹工作室。适合所有创作者，更是纺织设计的理想之选。",
             "بغیر اینٹی ایلیسنگ کے درست 8-bit اور ویکٹر ڈیزائن اسٹوڈیو۔ تمام تخلیق کاروں اور ٹیکسٹائل ڈیزائن کے لیے بہترین۔",
         ),
+        "Solo BMP" to p("BMP Only", "BMP uniquement", "Apenas BMP", "Solo BMP", "Sadece BMP", "BMP فقط", "仅 BMP", "صرف BMP"),
+        "PNG / JPG" to p("PNG / JPG", "PNG / JPG", "PNG / JPG", "PNG / JPG", "PNG / JPG", "PNG / JPG", "PNG / JPG", "PNG / JPG"),
+        "Carpeta" to p("Folder", "Dossier", "Pasta", "Cartella", "Klasör", "مجلد", "文件夹", "فولڈر"),
+        "Elegir carpeta" to p("Choose folder", "Choisir un dossier", "Escolher pasta", "Scegli cartella", "Klasör seç", "اختر مجلداً", "选择文件夹", "فولڈر منتخب کریں"),
+        "Inicio · Galería y Recientes" to p("Home · Gallery & Recent", "Accueil · Galerie et Récents", "Início · Galeria e Recentes", "Home · Galleria e Recenti", "Ana Sayfa · Galeri ve Sonlar", "الرئيسية · المعرض والأخيرة", "主页 · 图库与最近", "ہوم · گیلری اور حالیہ"),
+        "Acceso a tu galería" to p("Gallery access", "Accès à votre galerie", "Acesso à sua galeria", "Accesso alla galleria", "Galeri erişimi", "الوصول إلى المعرض", "访问图库", "گیلری تک رسائی"),
+        "Permitir acceso al almacenamiento" to p("Allow storage access", "Autoriser le stockage", "Permitir armazenamento", "Consenti archivio", "Depolama izni ver", "السماح بالوصول للتخزين", "允许存储访问", "اسٹوریج کی اجازت دیں"),
+        "Abrir ajustes" to p("Open settings", "Ouvrir paramètres", "Abrir configurações", "Apri impostazioni", "Ayarları aç", "فتح الإعدادات", "打开设置", "ترتیبات کھولیں"),
+        "Aún no tienes trabajos recientes" to p("No recent works yet", "Aucun travail récent", "Nenhum trabalho recente", "Nessun lavoro recente", "Henüz son çalışma yok", "لا توجد أعمال أخيرة بعد", "暂无最近作品", "ابھی کوئی حالیہ کام نہیں"),
+        "No se encontraron archivos .bmp" to p("No .bmp files found", "Aucun fichier .bmp trouvé", "Nenhum arquivo .bmp encontrado", "Nessun file .bmp trovato", ".bmp dosyası bulunamadı", "لم يتم العثور على ملفات .bmp", "未找到 .bmp 文件", "کوئی .bmp فائل نہیں ملی"),
+        "No se encontraron imágenes PNG/JPG" to p("No PNG/JPG images found", "Aucune image PNG/JPG trouvée", "Nenhuma imagem PNG/JPG encontrada", "Nessuna immagine PNG/JPG trovata", "PNG/JPG görsel bulunamadı", "لم يتم العثور على صور PNG/JPG", "未找到 PNG/JPG 图片", "کوئی PNG/JPG تصویر نہیں ملی"),
     )
 
     private val colorNames: Map<String, Pack> = linkedMapOf(

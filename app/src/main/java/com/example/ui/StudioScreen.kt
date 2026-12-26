@@ -245,7 +245,8 @@ fun StudioScreen(
                 // Sin permiso persistente la carpeta solo servirá durante esta sesión
             }
             SdiDisFolders.setTreeUri(context, uri)
-            viewModel.showToast("Carpeta base SDI/DIS guardada")
+            viewModel.refreshGallery(context)
+            viewModel.showToast("Carpeta guardada")
         }
     }
 
@@ -482,7 +483,7 @@ fun StudioScreen(
             }
         }
 
-        // 7B. Pantalla inicial estilo PicsArt (Biblioteca GitHub SDI/DIS/PAT + botón central "+")
+        // 7B. Pantalla inicial: Galería local del usuario con permiso automático y filtros
         if (state.showHomeScreen) {
             HomeTemplatesScreen(
                 state = state,
@@ -490,6 +491,7 @@ fun StudioScreen(
                 isTablet = isTabletWorkspace,
                 onOpenBmpClick = openBmpAction,
                 onGalleryClick = { viewModel.setShowGallery(true) },
+                onPickFolderClick = { treeLauncher.launch(null) },
                 onPerfectionClick = {
                     viewModel.setShowHomeScreen(false)
                     showPerfectionStudio = true

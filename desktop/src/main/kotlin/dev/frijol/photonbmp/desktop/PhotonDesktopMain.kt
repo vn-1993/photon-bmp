@@ -124,7 +124,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         pushHistory("Lienzo inicial")
 
         homePanel = DesktopHomePanel(
-            onOpenTemplate = { item -> openGitHubTemplate(item) },
+            onOpenLocalFileObject = { file -> loadFile(file) },
             onNewCanvas = { showNewCanvasDialog() },
             onOpenLocalFile = { showOpenFileDialog() },
             onBackToStudio = { cards.show(rootCards, "STUDIO") },

@@ -239,14 +239,23 @@ fun PhotonDrawToolIcon(
             }
 
             DrawTool.CONTOUR -> {
-                // Minimalist bold outer frame (matching reference dock)
-                val outPad = s * 0.16f
+                // Distinct contour icon: solid inner core + clear gap + dashed outer contour halo
+                val innerPad = s * 0.34f
+                drawRoundRect(
+                    color = fg.copy(alpha = 0.88f * alpha),
+                    topLeft = Offset(innerPad, innerPad),
+                    size = Size(s * 0.32f, s * 0.32f),
+                    cornerRadius = CornerRadius(s * 0.05f, s * 0.05f),
+                    style = Fill,
+                )
+                val outPad = s * 0.14f
+                val dash = PathEffect.dashPathEffect(floatArrayOf(s * 0.13f, s * 0.08f))
                 drawRoundRect(
                     color = fg,
                     topLeft = Offset(outPad, outPad),
-                    size = Size(s - outPad * 2f, s - outPad * 2f),
-                    cornerRadius = CornerRadius(s * 0.08f, s * 0.08f),
-                    style = Stroke(width = sw * 1.55f, join = StrokeJoin.Round),
+                    size = Size(s * 0.72f, s * 0.72f),
+                    cornerRadius = CornerRadius(s * 0.10f, s * 0.10f),
+                    style = Stroke(width = sw * 1.15f, cap = StrokeCap.Round, pathEffect = dash),
                 )
             }
 

@@ -5,8 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Permitir instalar actualizaciones APK descargadas desde GitHub Releases -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Galería del equipo (MediaStore). En API 33+ se usa READ_MEDIA_IMAGES. -->
+    <!-- Galería del equipo (MediaStore). En API 33+ READ_MEDIA_IMAGES, en API 34+ también selección parcial. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />

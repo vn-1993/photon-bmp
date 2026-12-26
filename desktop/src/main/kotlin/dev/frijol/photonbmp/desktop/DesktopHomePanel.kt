@@ -9,26 +9,28 @@ import java.awt.Font
 import java.awt.GridLayout
 import java.awt.Image
 import java.awt.image.BufferedImage
+import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.ImageIcon
-import javax.swing.JButton
+import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.SwingConstants
 import javax.swing.SwingWorker
 
+private enum class DesktopGalleryFilter { ALL, BMP_ONLY, IMAGES_ONLY }
+
 /**
- * Pantalla inicial estilo PicsArt para Windows:
- * Lista en vivo las carpetas `SDI`, `DIS` y `PAT` de `vn-1993/photon-bmp`, emparejando
- * automáticamente cada `.bmp` con su foto portada (`.jpg`/`.png`/`.webp`), con botón
- * para espiar el `.bmp` y barra inferior con el botón central `+` (Nuevo lienzo / Abrir).
+ * Pantalla inicial de galería local para Windows:
+ * Escanea las carpetas del usuario (Imágenes, Descargas, Documentos, Escritorio o una carpeta elegida)
+ * con filtros rápidos (**Todos**, **Solo BMP**, **PNG / JPG**) y abre cualquier archivo directo en el estudio.
  */
 class DesktopHomePanel(
-    private val onOpenTemplate: (DesktopTemplateItem) -> Unit,
+    private val onOpenLocalFileObject: (File) -> Unit = {},
     private val onNewCanvas: () -> Unit,
     private val onOpenLocalFile: () -> Unit,
     private val onBackToStudio: () -> Unit,
@@ -37,25 +39,25 @@ class DesktopHomePanel(
     private val onPerfectionClick: () -> Unit = {},
 ) : JPanel(BorderLayout()) {
 
-    private var allItems: List<DesktopTemplateItem> = emptyList()
-    private var selectedCat: DesktopLibCategory? = null
+    private var allFiles: List<File> = emptyList()
+    private var filter: DesktopGalleryFilter = DesktopGalleryFilter.ALL
+    private var customFolder: File? = null
     private var hasStudioOpen = false
 
     private val gridContainer = JPanel(GridLayout(0, 4, 14, 14)).apply {
         background = Color(18, 24, 34)
         border = BorderFactory.createEmptyBorder(16, 16, 16, 16)
     }
-    private val statusLabel = JLabel("Cargando plantillas desde GitHub (SDI / DIS / PAT)…")
+    private val statusLabel = JLabel("Escaneando tus archivos locales…")
     private val backBtn = FlatButton("Volver al lienzo", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248)).apply {
         isVisible = false
         addActionListener { onBackToStudio() }
     }
-    private val catBar = JPanel(FlowLayout(FlowLayout.LEFT, 8, 6)).apply { background = Color(26, 34, 48) }
+    private val filterBar = JPanel(FlowLayout(FlowLayout.LEFT, 8, 6)).apply { background = Color(26, 34, 48) }
 
     init {
         background = Color(18, 24, 34)
 
-        // Encabezado superior
         val header = JPanel(BorderLayout()).apply {
             background = Color(26, 34, 48)
             border = BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90))
@@ -71,37 +73,37 @@ class DesktopHomePanel(
             add(JLabel("Photon BMP · Windows Studio").apply {
                 foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 17)
             })
-            add(JLabel("Estudio de diseño 8-bit exacto y trazado vectorial (sin anti-aliasing)").apply {
+            add(JLabel("Estudio de diseño 8-bit exacto y trazado vectorial (Galería local)").apply {
                 foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 12)
             })
         }
         brand.add(titleStack)
 
         val rightActions = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0)).apply { isOpaque = false }
+        val folderBtn = FlatButton("Elegir carpeta…", bg = Color(44, 56, 76)).apply {
+            addActionListener { chooseFolder() }
+        }
         val perfBtn = FlatButton("Perfección", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254)).apply {
-            toolTipText = "Limpieza automática + separador de capas por color"
             addActionListener { onPerfectionClick() }
         }
         val batchBtn = FlatButton("Comprimir Lote (RLE8)", bg = Color(15, 118, 110), borderColor = Color(45, 212, 191)).apply {
-            toolTipText = "Comprime todos los .bmp de una carpeta sin pérdida"
             addActionListener { onBatchCompress() }
         }
         val qrBtn = FlatButton("App Android (QR)", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153)).apply {
-            toolTipText = "Escanea el código QR para descargar el .apk en tu celular"
             addActionListener { onShowAndroidQr() }
         }
         val refreshBtn = FlatButton("Actualizar", bg = Color(44, 56, 76)).apply {
-            addActionListener { loadLibrary(forceRefresh = true) }
+            addActionListener { scanLocalFiles() }
         }
-        rightActions.add(perfBtn); rightActions.add(batchBtn); rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
+        rightActions.add(folderBtn); rightActions.add(perfBtn); rightActions.add(batchBtn)
+        rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
         titleRow.add(brand, BorderLayout.WEST)
         titleRow.add(rightActions, BorderLayout.EAST)
 
         header.add(titleRow, BorderLayout.NORTH)
-        header.add(catBar, BorderLayout.SOUTH)
+        header.add(filterBar, BorderLayout.SOUTH)
         add(header, BorderLayout.NORTH)
 
-        // Centro con scroll
         val gridWrap = JPanel(BorderLayout()).apply {
             background = Color(18, 24, 34)
             add(gridContainer, BorderLayout.NORTH)
@@ -112,7 +114,6 @@ class DesktopHomePanel(
         }
         add(scroll, BorderLayout.CENTER)
 
-        // Barra inferior estilo PicsArt con botón central "+"
         val bottom = JPanel(BorderLayout()).apply {
             background = Color(26, 34, 48)
             border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90))
@@ -133,8 +134,8 @@ class DesktopHomePanel(
         bottom.add(centerBtns, BorderLayout.CENTER)
         add(bottom, BorderLayout.SOUTH)
 
-        rebuildCategoryTabs()
-        loadLibrary(forceRefresh = false)
+        rebuildFilterTabs()
+        scanLocalFiles()
     }
 
     fun setStudioOpen(open: Boolean) {
@@ -142,27 +143,60 @@ class DesktopHomePanel(
         backBtn.isVisible = open
     }
 
-    fun loadLibrary(forceRefresh: Boolean) {
-        statusLabel.text = "Cargando plantillas desde GitHub…"
-        object : SwingWorker<Pair<List<DesktopTemplateItem>, String?>, Unit>() {
-            override fun doInBackground() = DesktopGitHubLibrary.fetchAll(forceRefresh)
-            override fun done() {
-                val (items, err) = runCatching { get() }.getOrNull() ?: (emptyList<DesktopTemplateItem>() to "Error de red")
-                allItems = items
-                statusLabel.text = when {
-                    err != null && items.isEmpty() -> "Sin conexión: $err · Usa '+' o 'Abrir BMP'"
-                    else -> "${items.size} plantillas disponibles · Arrastra cualquier .bmp aquí para abrirlo"
+    private fun chooseFolder() {
+        val chooser = JFileChooser(customFolder ?: File(System.getProperty("user.home"))).apply {
+            dialogTitle = "Elegir carpeta con imágenes o archivos BMP"
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+        }
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            customFolder = chooser.selectedFile
+            scanLocalFiles()
+        }
+    }
+
+    fun scanLocalFiles() {
+        statusLabel.text = "Buscando imágenes y archivos .bmp en tu equipo…"
+        val roots = customFolder?.let { listOf(it) } ?: run {
+            val home = File(System.getProperty("user.home"))
+            listOf("Pictures", "Downloads", "Documents", "Desktop")
+                .map { File(home, it) }
+                .filter { it.isDirectory }
+        }
+        object : SwingWorker<List<File>, Unit>() {
+            override fun doInBackground(): List<File> {
+                val allowed = setOf("bmp", "png", "jpg", "jpeg", "webp")
+                val found = ArrayList<File>()
+                fun walk(dir: File, depth: Int) {
+                    if (depth > 2 || found.size >= 200) return
+                    val list = dir.listFiles() ?: return
+                    for (f in list) {
+                        if (found.size >= 200) break
+                        if (f.isFile) {
+                            val ext = f.extension.lowercase()
+                            if (ext in allowed) found.add(f)
+                        } else if (f.isDirectory && !f.name.startsWith(".")) {
+                            walk(f, depth + 1)
+                        }
+                    }
                 }
-                rebuildCategoryTabs()
+                for (r in roots) walk(r, 0)
+                return found.sortedByDescending { it.lastModified() }
+            }
+
+            override fun done() {
+                allFiles = runCatching { get() }.getOrDefault(emptyList())
+                val where = customFolder?.name ?: "Imágenes / Descargas / Documentos / Escritorio"
+                statusLabel.text = "${allFiles.size} archivos encontrados en $where"
+                rebuildFilterTabs()
                 rebuildGrid()
             }
         }.execute()
     }
 
-    private fun rebuildCategoryTabs() {
-        catBar.removeAll()
-        fun addTab(label: String, cat: DesktopLibCategory?, accent: Color) {
-            val active = selectedCat == cat
+    private fun rebuildFilterTabs() {
+        filterBar.removeAll()
+        fun addTab(label: String, target: DesktopGalleryFilter, accent: Color) {
+            val active = filter == target
             val btn = FlatButton(
                 text = label,
                 bg = if (active) accent else Color(40, 50, 68),
@@ -171,106 +205,94 @@ class DesktopHomePanel(
                 cornerRadius = 14,
             ).apply {
                 font = Font("Segoe UI", if (active) Font.BOLD else Font.PLAIN, 12)
-                addActionListener { selectedCat = cat; rebuildCategoryTabs(); rebuildGrid() }
+                addActionListener { filter = target; rebuildFilterTabs(); rebuildGrid() }
             }
-            catBar.add(btn)
+            filterBar.add(btn)
         }
-        addTab("Todos (${allItems.size})", null, Color(56, 189, 248))
-        addTab("Plantillas (${allItems.count { it.category == DesktopLibCategory.SDI }})", DesktopLibCategory.SDI, Color(56, 189, 248))
-        addTab("Diseños (${allItems.count { it.category == DesktopLibCategory.DIS }})", DesktopLibCategory.DIS, Color(251, 191, 36))
-        addTab("Patrones (${allItems.count { it.category == DesktopLibCategory.PAT }})", DesktopLibCategory.PAT, Color(52, 211, 153))
-        catBar.revalidate(); catBar.repaint()
+        val bmpCount = allFiles.count { it.extension.equals("bmp", ignoreCase = true) }
+        val imgCount = allFiles.size - bmpCount
+        addTab("Todos (${allFiles.size})", DesktopGalleryFilter.ALL, Color(56, 189, 248))
+        addTab("Solo BMP ($bmpCount)", DesktopGalleryFilter.BMP_ONLY, Color(52, 211, 153))
+        addTab("PNG / JPG ($imgCount)", DesktopGalleryFilter.IMAGES_ONLY, Color(251, 191, 36))
+        filterBar.revalidate(); filterBar.repaint()
     }
 
     private fun rebuildGrid() {
         gridContainer.removeAll()
-        val shown = if (selectedCat == null) allItems else allItems.filter { it.category == selectedCat }
+        val shown = when (filter) {
+            DesktopGalleryFilter.ALL -> allFiles
+            DesktopGalleryFilter.BMP_ONLY -> allFiles.filter { it.extension.equals("bmp", ignoreCase = true) }
+            DesktopGalleryFilter.IMAGES_ONLY -> allFiles.filter { !it.extension.equals("bmp", ignoreCase = true) }
+        }
         if (shown.isEmpty()) {
             gridContainer.layout = FlowLayout(FlowLayout.CENTER)
-            gridContainer.add(JLabel("No hay archivos .bmp en esta carpeta todavía. Usa '+' abajo para empezar.").apply {
+            gridContainer.add(JLabel("No se encontraron archivos con este filtro. Usa «Elegir carpeta…» o «+ Nuevo lienzo».").apply {
                 foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 14)
             })
         } else {
             gridContainer.layout = GridLayout(0, 4, 14, 14)
-            for (item in shown) gridContainer.add(buildCard(item))
+            for (file in shown.take(80)) gridContainer.add(buildCard(file))
         }
         gridContainer.revalidate(); gridContainer.repaint()
     }
 
-    private fun buildCard(item: DesktopTemplateItem): JPanel {
-        var peekBmp = false
+    private fun buildCard(file: File): JPanel {
+        val ext = file.extension.uppercase()
+        val isBmp = ext == "BMP"
+        val badgeColor = if (isBmp) Color(52, 211, 153) else Color(251, 191, 36)
+
         val card = JPanel(BorderLayout(0, 0)).apply {
             background = Color(30, 39, 54)
             border = BorderFactory.createLineBorder(Color(58, 72, 98), 1)
-            preferredSize = Dimension(220, 280)
+            preferredSize = Dimension(220, 260)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         }
         val imgLabel = JLabel("Cargando…", SwingConstants.CENTER).apply {
             foreground = Color(148, 163, 184)
-            preferredSize = Dimension(220, 210)
+            preferredSize = Dimension(220, 190)
             background = Color(15, 20, 28); isOpaque = true
         }
-        fun fetchThumb() {
-            imgLabel.icon = null; imgLabel.text = "Cargando…"
-            val showBmp = peekBmp
-            object : SwingWorker<BufferedImage?, Unit>() {
-                override fun doInBackground() = DesktopGitHubLibrary.loadThumbnail(item, showBmp, 240)
-                override fun done() {
-                    val b = runCatching { get() }.getOrNull()
-                    if (b != null) {
-                        val s = minOf(210.0 / maxOf(1, b.width), 200.0 / maxOf(1, b.height))
-                        val scaled = b.getScaledInstance(maxOf(1, (b.width * s).toInt()), maxOf(1, (b.height * s).toInt()), Image.SCALE_SMOOTH)
-                        imgLabel.text = ""; imgLabel.icon = ImageIcon(scaled)
-                    } else imgLabel.text = item.bmpFileName
+        object : SwingWorker<BufferedImage?, Unit>() {
+            override fun doInBackground(): BufferedImage? = runCatching {
+                val bytes = file.readBytes()
+                if (isBmp) {
+                    val dec = DesktopBmpCodec.decodeImageBytes(bytes)
+                    if (dec != null) DesktopBmpCodec.indicesToBufferedImage(dec.indices, dec.width, dec.height, dec.palette)
+                    else ImageIO.read(file)
+                } else {
+                    ImageIO.read(file)
                 }
-            }.execute()
-        }
-        fetchThumb()
+            }.getOrNull()
+
+            override fun done() {
+                val b = runCatching { get() }.getOrNull()
+                if (b != null) {
+                    val s = minOf(210.0 / maxOf(1, b.width), 185.0 / maxOf(1, b.height))
+                    val scaled = b.getScaledInstance(maxOf(1, (b.width * s).toInt()), maxOf(1, (b.height * s).toInt()), Image.SCALE_SMOOTH)
+                    imgLabel.text = ""; imgLabel.icon = ImageIcon(scaled)
+                } else {
+                    imgLabel.text = ext
+                }
+            }
+        }.execute()
 
         val topOverlay = JPanel(BorderLayout()).apply {
             background = Color(22, 29, 41)
             border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
+            add(JLabel(ext).apply { foreground = badgeColor; font = Font("Segoe UI", Font.BOLD, 11) }, BorderLayout.WEST)
+            add(JLabel(DesktopGitHubLibrary.formatSize(file.length())).apply { foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 10) }, BorderLayout.EAST)
         }
-        val catColor = when (item.category) {
-            DesktopLibCategory.SDI -> Color(56, 189, 248)
-            DesktopLibCategory.DIS -> Color(251, 191, 36)
-            DesktopLibCategory.PAT -> Color(52, 211, 153)
-        }
-        val catLabel = when (item.category) {
-            DesktopLibCategory.SDI -> "Plantilla"
-            DesktopLibCategory.DIS -> "Diseño"
-            DesktopLibCategory.PAT -> "Patrón"
-        }
-        topOverlay.add(JLabel(catLabel).apply { foreground = catColor; font = Font("Segoe UI", Font.BOLD, 11) }, BorderLayout.WEST)
-        if (item.hasCompanionPhoto) {
-            val toggleBtn = FlatButton("Ver BMP", bg = Color(44, 56, 76), cornerRadius = 6).apply {
-                font = Font("Segoe UI", Font.BOLD, 10)
-                margin = java.awt.Insets(2, 7, 2, 7)
-                addActionListener {
-                    peekBmp = !peekBmp
-                    text = if (peekBmp) "Ver Foto" else "Ver BMP"
-                    fillColor = if (peekBmp) Color(2, 132, 199) else Color(44, 56, 76)
-                    fetchThumb()
-                }
-            }
-            topOverlay.add(toggleBtn, BorderLayout.EAST)
-        } else {
-            topOverlay.add(JLabel("BMP").apply { foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.BOLD, 10) }, BorderLayout.EAST)
-        }
-
         val footer = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             background = Color(30, 39, 54)
             border = BorderFactory.createEmptyBorder(6, 8, 8, 8)
-            add(JLabel(item.displayTitle).apply { foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 12) })
+            add(JLabel(file.name).apply { foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 12) })
             add(Box.createVerticalStrut(2))
-            add(JLabel("${item.bmpFileName} · ${DesktopGitHubLibrary.formatSize(item.bmpSizeBytes)}").apply {
-                foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 10)
-            })
+            add(JLabel(file.parentFile?.name.orEmpty()).apply { foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 10) })
         }
 
         val clickListener = object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(e: java.awt.event.MouseEvent) { onOpenTemplate(item) }
+            override fun mouseClicked(e: java.awt.event.MouseEvent) { onOpenLocalFileObject(file) }
         }
         imgLabel.addMouseListener(clickListener)
         footer.addMouseListener(clickListener)

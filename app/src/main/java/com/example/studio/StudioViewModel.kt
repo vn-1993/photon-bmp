@@ -2069,40 +2069,52 @@ class StudioViewModel : ViewModel() {
     }
 
     private fun hasMediaImagesPermission(context: Context): Boolean {
-        val perm = if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.READ_MEDIA_IMAGES
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+        return when {
+            Build.VERSION.SDK_INT >= 34 -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+            Build.VERSION.SDK_INT >= 33 -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+            else -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
         }
-        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun listMediaStoreGalleryItems(context: Context): List<GalleryItem> {
         if (!hasMediaImagesPermission(context)) return emptyList()
         val cr = context.contentResolver
-        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
+        val out = ArrayList<GalleryItem>()
+
+        // 1. Imágenes estándar de la galería (MediaStore.Images)
+        val imgCollection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val imgProjection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.DATE_MODIFIED,
             MediaStore.Images.Media.SIZE,
         )
-        val out = ArrayList<GalleryItem>()
         try {
             cr.query(
-                collection,
-                projection,
+                imgCollection,
+                imgProjection,
                 null,
                 null,
                 "${MediaStore.Images.Media.DATE_MODIFIED} DESC",
             )?.use { cursor ->
-                while (cursor.moveToNext() && out.size < 300) {
+                while (cursor.moveToNext() && out.size < 500) {
                     val id = cursor.getLong(0)
                     val name = cursor.getString(1) ?: continue
                     if (!isGalleryImageFile(name, null)) continue
                     val modifiedSec = if (cursor.isNull(2)) 0L else cursor.getLong(2)
                     val size = if (cursor.isNull(3)) 0L else cursor.getLong(3)
-                    val uri = ContentUris.withAppendedId(collection, id)
+                    val uri = ContentUris.withAppendedId(imgCollection, id)
                     out.add(
                         GalleryItem(
                             uriString = uri.toString(),
@@ -2117,7 +2129,48 @@ class StudioViewModel : ViewModel() {
         } catch (_: Throwable) {
             // Sin permiso o MediaStore no disponible
         }
-        return out
+
+        // 2. Archivos .bmp en Downloads / Documents / cualquier carpeta pública (MediaStore.Files)
+        try {
+            val filesCollection = MediaStore.Files.getContentUri("external")
+            val filesProjection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.DATE_MODIFIED,
+                MediaStore.Files.FileColumns.SIZE,
+            )
+            var bmpAdded = 0
+            cr.query(
+                filesCollection,
+                filesProjection,
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf("%.bmp", "%.BMP"),
+                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
+            )?.use { cursor ->
+                while (cursor.moveToNext() && bmpAdded < 300) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: continue
+                    if (!name.endsWith(".bmp", ignoreCase = true)) continue
+                    val modifiedSec = if (cursor.isNull(2)) 0L else cursor.getLong(2)
+                    val size = if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                    val uri = ContentUris.withAppendedId(filesCollection, id)
+                    out.add(
+                        GalleryItem(
+                            uriString = uri.toString(),
+                            name = name,
+                            lastModified = modifiedSec * 1000L,
+                            sizeBytes = size,
+                            fromMediaStore = true,
+                        )
+                    )
+                    bmpAdded++
+                }
+            }
+        } catch (_: Throwable) {
+            // Ignore if MediaStore.Files is unavailable
+        }
+
+        return out.distinctBy { "${it.name.lowercase()}_${it.sizeBytes}_${it.lastModified / 1000L}" }
     }
 
     // =========================================================================

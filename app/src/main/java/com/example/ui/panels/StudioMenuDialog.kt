@@ -199,8 +199,8 @@ fun StudioMenuDialog(
                     MenuSectionTitle(tr("ARCHIVO"))
                     MenuOptionCard(
                         id = "home",
-                        title = tr("Inicio · Recientes y Plantillas"),
-                        info = tr("Vuelve a la pantalla principal con tus últimos trabajos abiertos y el catálogo de plantillas."),
+                        title = tr("Inicio · Galería y Recientes"),
+                        info = tr("Vuelve a la pantalla principal con tu galería local, filtros por tipo y últimos trabajos."),
                         icon = Icons.Filled.Home,
                         accent = PhotonCyan,
                         expandedId = expandedInfoId,
