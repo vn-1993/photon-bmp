@@ -46,6 +46,9 @@ import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MyLocation
@@ -88,7 +91,9 @@ import com.example.engine.PaletteMode
 import com.example.engine.PhotonPalette
 import com.example.engine.RectExtendMode
 import com.example.engine.RectObj
+import com.example.engine.VectorGeometry
 import com.example.i18n.tr
+import com.example.studio.AreaTargetMode
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -118,9 +123,43 @@ fun InlineSelectionQuickBar(
     state: StudioUiState,
     viewModel: StudioViewModel,
 ) {
-    if (state.aligningOverlay != null) return
-    val sel = state.selectedObject ?: return
-    val showRectExtend = sel is RectObj
+    if (state.aligningOverlay != null || state.areaTargetMode == AreaTargetMode.ASK_USER) return
+    val selList = state.selectedObjects
+    if (selList.isEmpty()) return
+    val sel = selList.last()
+    val showRectExtend = selList.size == 1 && sel is RectObj
+    val selIdSet = selList.map { it.id }.toSet()
+    val activeJoints = state.endpointJoints.filter { it.objAId in selIdSet || it.objBId in selIdSet }
+    val validIds = state.objects.filter { !it.hidden && !it.locked }.map { it.id }.toSet()
+    val connectedIds = VectorGeometry.findJointConnectedIds(selIdSet, state.endpointJoints, validIds)
+    val allSameGroup = selList.size > 1 && selList.first().groupId != null && selList.all { it.groupId == selList.first().groupId }
+    val canGroup = (!allSameGroup && selList.size >= 2) || (selList.size == 1 && sel.groupId == null && connectedIds.size >= 2)
+    val canUngroup = selList.any { it.groupId != null } || activeJoints.isNotEmpty() ||
+        (selList.size == 1 && sel is com.example.engine.VectorPathObj && sel.subpaths.size > 1)
+    val canDisconnectJoint = activeJoints.isNotEmpty()
+
+    val headerTitle = when {
+        allSameGroup -> tr("GRUPO")
+        selList.size > 1 -> tr("SELECCIÓN")
+        else -> tr(sel.displayName).uppercase()
+    }
+    val headerSubtitle = when {
+        allSameGroup -> "#${selList.first().groupId} (${selList.size})"
+        selList.size > 1 -> "${selList.size} ${tr("capas")}"
+        sel.groupId != null -> "GRP #${sel.groupId}"
+        else -> "OBJ #${sel.id}"
+    }
+    val headerAccent = when {
+        allSameGroup -> PhotonFuchsia
+        selList.size == 1 && sel is ImageOverlayObj -> PhotonEmerald
+        else -> PhotonCyan
+    }
+
+    val groupLabel = tr("Agrupar")
+    val ungroupLabel = tr("Desagrupar todo")
+    val disconnectLabel = tr("Desconectar unión")
+    val baseCanvasLabel = tr("Lienzo base")
+    val applyLabel = tr("Aplicar")
 
     Column(
         modifier = Modifier
@@ -194,17 +233,56 @@ fun InlineSelectionQuickBar(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 6.dp)) {
                     Text(
-                        text = sel.displayName.uppercase(),
+                        text = headerTitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (sel is ImageOverlayObj) PhotonEmerald else PhotonCyan,
+                        color = headerAccent,
                     )
                     Text(
-                        text = "OBJ #${sel.id}",
+                        text = headerSubtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceSubtle,
                     )
                 }
                 QuickBarDivider()
+                if (state.areaSelection != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) {
+                    QuickBarAction(
+                        icon = Icons.Filled.CropSquare,
+                        label = baseCanvasLabel,
+                        tint = PhotonAmber,
+                        testTag = "btn_area_switch_base",
+                        onClick = { viewModel.chooseAreaTargetBaseCanvas() },
+                    )
+                }
+                if (canGroup) {
+                    QuickBarAction(
+                        icon = Icons.Filled.Link,
+                        label = groupLabel,
+                        tint = PhotonEmerald,
+                        testTag = "btn_group_selected",
+                        onClick = { viewModel.groupSelectedObjects() },
+                    )
+                }
+                if (canUngroup) {
+                    QuickBarAction(
+                        icon = Icons.Filled.LinkOff,
+                        label = ungroupLabel,
+                        tint = PhotonAmber,
+                        testTag = "btn_ungroup_selected",
+                        onClick = { viewModel.ungroupSelectedObjects() },
+                    )
+                }
+                if (canDisconnectJoint) {
+                    QuickBarAction(
+                        icon = Icons.Filled.LinkOff,
+                        label = disconnectLabel,
+                        tint = PhotonFuchsia,
+                        testTag = "btn_disconnect_joint",
+                        onClick = { viewModel.requestDisconnectJoint() },
+                    )
+                }
+                if (canGroup || canUngroup || canDisconnectJoint) {
+                    QuickBarDivider()
+                }
                 QuickBarAction(
                     icon = Icons.Filled.ContentCopy,
                     label = stringResource(R.string.action_copy),
@@ -235,7 +313,7 @@ fun InlineSelectionQuickBar(
                     onClick = { viewModel.flipSelectedVertical() },
                 )
                 QuickBarDivider()
-                if (sel is BoxVectorObject) {
+                if (selList.size == 1 && sel is BoxVectorObject) {
                     QuickBarAction(
                         icon = Icons.Filled.AspectRatio,
                         label = stringResource(R.string.action_dimensions),
@@ -246,12 +324,12 @@ fun InlineSelectionQuickBar(
                 }
                 QuickBarAction(
                     icon = Icons.Filled.Check,
-                    label = tr("Aplicar"),
+                    label = applyLabel,
                     tint = PhotonEmerald,
                     testTag = "btn_bake_selected_overlay",
-                    onClick = { viewModel.bakeObjectToBase(sel.id) },
+                    onClick = { viewModel.bakeSelectedObjectsToBase() },
                 )
-                if (sel is ImageOverlayObj) {
+                if (selList.size == 1 && sel is ImageOverlayObj) {
                     QuickBarAction(
                         icon = Icons.Filled.AutoFixHigh,
                         label = tr("Vectorizar"),
@@ -696,7 +774,14 @@ fun BoxScope.BottomHudPill(
                 style = MaterialTheme.typography.labelMedium,
                 color = StudioOnSurfaceMuted,
             )
-            val measure = state.measureText
+            val agLabel = tr("ag")
+            val pasLabel = tr("pas")
+            val persistentMeasure = state.persistentNeedlesCourses?.let { (ag, pas) ->
+                val base = "↔$ag $agLabel × ↕$pas $pasLabel"
+                val extra = state.persistentLineExtra
+                if (extra != null) "$base · $extra" else base
+            }
+            val measure = persistentMeasure ?: state.measureText
             if (measure != null) {
                 Box(
                     modifier = Modifier
@@ -1404,6 +1489,154 @@ fun NewCanvasDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.action_cancel), color = StudioOnSurfaceMuted)
+            }
+        },
+    )
+}
+
+@Composable
+fun DisconnectJointPickerDialog(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+) {
+    val candidates = state.disconnectJointCandidates ?: return
+    val objMap = state.objects.associateBy { it.id }
+    val titleText = tr("Seleccionar unión a desconectar")
+    val disconnectText = tr("Desconectar")
+    val cancelText = tr("Cancelar")
+
+    AlertDialog(
+        onDismissRequest = { viewModel.dismissDisconnectJointPicker() },
+        containerColor = StudioSurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
+        title = {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleMedium,
+                color = StudioOnSurface,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (joint in candidates) {
+                    val objA = objMap[joint.objAId]
+                    val objB = objMap[joint.objBId]
+                    val ep = objA?.let { VectorGeometry.getEndpointCoords(it, joint.handleA) }
+                        ?: objB?.let { VectorGeometry.getEndpointCoords(it, joint.handleB) }
+                    val labelA = objA?.let { "${tr(it.displayName)} #${it.id}" } ?: "#${joint.objAId}"
+                    val labelB = objB?.let { "${tr(it.displayName)} #${it.id}" } ?: "#${joint.objBId}"
+                    val coords = ep?.let { "(${it.x.roundToInt()}, ${it.y.roundToInt()})" } ?: ""
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = StudioSurfaceVariant,
+                        border = BorderStroke(1.dp, StudioBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "$labelA ↔ $labelB",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = StudioOnSurface,
+                                )
+                                if (coords.isNotEmpty()) {
+                                    Text(
+                                        text = coords,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StudioOnSurfaceMuted,
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.disconnectSingleJoint(joint.id) },
+                                border = BorderStroke(1.dp, PhotonRose),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier.testTag("btn_disconnect_joint_${joint.id}"),
+                            ) {
+                                Text(disconnectText, color = PhotonRose, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = { viewModel.dismissDisconnectJointPicker() }) {
+                Text(cancelText, color = StudioOnSurfaceMuted)
+            }
+        },
+    )
+}
+
+@Composable
+fun EdgeCleanupSourcePickerDialog(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onPickImage: () -> Unit,
+    onUseCurrentCanvas: () -> Unit,
+) {
+    if (!visible) return
+    val titleText = tr("Refinar Bordes · Contornos Limpios")
+    val pickText = tr("Abrir BMP / Imagen para limpiar…")
+    val currentText = tr("Refinar lienzo actual")
+    val cancelText = tr("Cancelar")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioSurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
+        title = {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleMedium,
+                color = StudioOnSurface,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onPickImage,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PhotonEmerald,
+                        contentColor = StudioOnPrimary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("btn_cleanup_pick_image"),
+                ) {
+                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(pickText)
+                }
+                Button(
+                    onClick = onUseCurrentCanvas,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PhotonCyanContainer,
+                        contentColor = StudioOnSurface,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("btn_cleanup_current_canvas"),
+                ) {
+                    Icon(Icons.Filled.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(currentText)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(cancelText, color = StudioOnSurfaceMuted)
             }
         },
     )

@@ -8,6 +8,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class DrawTool {
@@ -54,6 +55,7 @@ sealed interface VectorObject {
     val strokeWidth: Int
     val locked: Boolean
     val hidden: Boolean
+    val groupId: Int?
     val patternFill: PatternFillSpec?
 
     val displayName: String
@@ -62,10 +64,42 @@ sealed interface VectorObject {
     fun withStrokeWidth(newWidth: Int): VectorObject
     fun withLocked(newLocked: Boolean): VectorObject
     fun withHidden(newHidden: Boolean): VectorObject
+    fun withGroupId(newGroupId: Int?): VectorObject
     fun withFilled(newFilled: Boolean): VectorObject
     fun withPatternFill(newPattern: PatternFillSpec?): VectorObject
     fun translated(dx: Float, dy: Float): VectorObject
     fun duplicated(newId: Int, offset: Float = 24f): VectorObject
+}
+
+data class EndpointJoint(
+    val id: Int,
+    val objAId: Int,
+    val handleA: String, // "p1" or "p2"
+    val objBId: Int,
+    val handleB: String, // "p1" or "p2"
+) {
+    fun involvesObject(objId: Int): Boolean = objAId == objId || objBId == objId
+    fun involvesEndpoint(objId: Int, handleId: String): Boolean =
+        (objAId == objId && handleA == handleId) || (objBId == objId && handleB == handleId)
+    fun partnerOf(objId: Int, handleId: String): Pair<Int, String>? = when {
+        objAId == objId && handleA == handleId -> objBId to handleB
+        objBId == objId && handleB == handleId -> objAId to handleA
+        else -> null
+    }
+}
+
+data class RectFBounds(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val width: Float get() = (right - left).coerceAtLeast(0f)
+    val height: Float get() = (bottom - top).coerceAtLeast(0f)
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+    fun intersects(l: Float, t: Float, r: Float, b: Float): Boolean =
+        right >= l && left <= r && bottom >= t && top <= b
 }
 
 data class LineObj(
@@ -74,6 +108,7 @@ data class LineObj(
     override val strokeWidth: Int,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     val x1: Float,
     val y1: Float,
@@ -85,12 +120,14 @@ data class LineObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = this
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x1 = x1 + dx, y1 = y1 + dy, x2 = x2 + dx, y2 = y2 + dy)
     override fun duplicated(newId: Int, offset: Float) = copy(
         id = newId,
         locked = false,
+        groupId = null,
         x1 = x1 + offset,
         y1 = y1 + offset,
         x2 = x2 + offset,
@@ -104,6 +141,7 @@ data class CurveObj(
     override val strokeWidth: Int,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     val x1: Float,
     val y1: Float,
@@ -117,6 +155,7 @@ data class CurveObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = this
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(
@@ -130,6 +169,7 @@ data class CurveObj(
     override fun duplicated(newId: Int, offset: Float) = copy(
         id = newId,
         locked = false,
+        groupId = null,
         x1 = x1 + offset,
         y1 = y1 + offset,
         cx = cx + offset,
@@ -155,6 +195,7 @@ data class RectObj(
     val filled: Boolean = false,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     override val x: Float,
     override val y: Float,
@@ -167,10 +208,11 @@ data class RectObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = copy(filled = newFilled)
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
-    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, x = x + offset, y = y + offset)
+    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, groupId = null, x = x + offset, y = y + offset)
     override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) = copy(x = x, y = y, w = w, h = h, rot = rot)
 }
 
@@ -181,6 +223,7 @@ data class EllipseObj(
     val filled: Boolean = false,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     override val x: Float,
     override val y: Float,
@@ -193,10 +236,11 @@ data class EllipseObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = copy(filled = newFilled)
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
-    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, x = x + offset, y = y + offset)
+    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, groupId = null, x = x + offset, y = y + offset)
     override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) = copy(x = x, y = y, w = w, h = h, rot = rot)
 }
 
@@ -207,6 +251,7 @@ data class TriangleObj(
     val filled: Boolean = false,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     override val x: Float,
     override val y: Float,
@@ -219,10 +264,11 @@ data class TriangleObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = copy(filled = newFilled)
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
-    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, x = x + offset, y = y + offset)
+    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, groupId = null, x = x + offset, y = y + offset)
     override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) = copy(x = x, y = y, w = w, h = h, rot = rot)
 }
 
@@ -232,6 +278,7 @@ data class FreehandObj(
     override val strokeWidth: Int,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     val pts: List<Vec2>,
     override val x: Float,
@@ -249,10 +296,11 @@ data class FreehandObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = this
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
-    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, x = x + offset, y = y + offset)
+    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, groupId = null, x = x + offset, y = y + offset)
     override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) = copy(x = x, y = y, w = w, h = h, rot = rot)
 }
 
@@ -267,6 +315,7 @@ data class ImageOverlayObj(
     override val strokeWidth: Int = 1,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     val srcWidth: Int,
     val srcHeight: Int,
@@ -329,10 +378,11 @@ data class ImageOverlayObj(
     override fun withStrokeWidth(newWidth: Int) = this
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = this
     override fun withPatternFill(newPattern: PatternFillSpec?) = this
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
-    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, x = x + offset, y = y + offset)
+    override fun duplicated(newId: Int, offset: Float) = copy(id = newId, locked = false, groupId = null, x = x + offset, y = y + offset)
     override fun withBox(x: Float, y: Float, w: Float, h: Float, rot: Float) = copy(x = x, y = y, w = w, h = h, rot = rot)
 
     override fun equals(other: Any?): Boolean {
@@ -343,6 +393,7 @@ data class ImageOverlayObj(
             colorIdx == other.colorIdx &&
             locked == other.locked &&
             hidden == other.hidden &&
+            groupId == other.groupId &&
             srcWidth == other.srcWidth &&
             srcHeight == other.srcHeight &&
             version == other.version &&
@@ -360,6 +411,7 @@ data class ImageOverlayObj(
     override fun hashCode(): Int {
         var r = id
         r = 31 * r + version
+        r = 31 * r + (groupId ?: 0)
         r = 31 * r + x.hashCode()
         r = 31 * r + y.hashCode()
         r = 31 * r + w.hashCode()
@@ -410,6 +462,7 @@ data class VectorPathObj(
     val filled: Boolean = true,
     override val locked: Boolean = false,
     override val hidden: Boolean = false,
+    override val groupId: Int? = null,
     override val patternFill: PatternFillSpec? = null,
     val subpaths: List<VectorSubpath>,
     override val x: Float,
@@ -427,12 +480,14 @@ data class VectorPathObj(
     override fun withStrokeWidth(newWidth: Int) = copy(strokeWidth = newWidth)
     override fun withLocked(newLocked: Boolean) = copy(locked = newLocked)
     override fun withHidden(newHidden: Boolean) = copy(hidden = newHidden)
+    override fun withGroupId(newGroupId: Int?) = copy(groupId = newGroupId)
     override fun withFilled(newFilled: Boolean) = copy(filled = newFilled)
     override fun withPatternFill(newPattern: PatternFillSpec?) = copy(patternFill = newPattern)
     override fun translated(dx: Float, dy: Float) = copy(x = x + dx, y = y + dy)
     override fun duplicated(newId: Int, offset: Float) = copy(
         id = newId,
         locked = false,
+        groupId = null,
         x = x + offset,
         y = y + offset,
     )
@@ -617,13 +672,14 @@ object VectorGeometry {
         }
 
         return when (o) {
-            is LineObj -> o.copy(id = newId, locked = false, x1 = mirrorX(o.x1), x2 = mirrorX(o.x2))
-            is CurveObj -> o.copy(id = newId, locked = false, x1 = mirrorX(o.x1), cx = mirrorX(o.cx), x2 = mirrorX(o.x2))
+            is LineObj -> o.copy(id = newId, locked = false, groupId = null, x1 = mirrorX(o.x1), x2 = mirrorX(o.x2))
+            is CurveObj -> o.copy(id = newId, locked = false, groupId = null, x1 = mirrorX(o.x1), cx = mirrorX(o.cx), x2 = mirrorX(o.x2))
             is FreehandObj -> {
                 val cx = o.x + o.w / 2f
                 o.copy(
                     id = newId,
                     locked = false,
+                    groupId = null,
                     x = mirrorX(cx) - o.w / 2f,
                     rot = -o.rot,
                     pts = o.pts.map { p -> Vec2(2f * o.origCx - p.x, p.y) },
@@ -631,21 +687,22 @@ object VectorGeometry {
             }
             is RectObj -> {
                 val cx = o.x + o.w / 2f
-                o.copy(id = newId, locked = false, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
+                o.copy(id = newId, locked = false, groupId = null, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
             }
             is EllipseObj -> {
                 val cx = o.x + o.w / 2f
-                o.copy(id = newId, locked = false, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
+                o.copy(id = newId, locked = false, groupId = null, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
             }
             is TriangleObj -> {
                 val cx = o.x + o.w / 2f
-                o.copy(id = newId, locked = false, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
+                o.copy(id = newId, locked = false, groupId = null, x = mirrorX(cx) - o.w / 2f, rot = -o.rot)
             }
             is ImageOverlayObj -> {
                 val cx = o.x + o.w / 2f
                 o.copy(
                     id = newId,
                     locked = false,
+                    groupId = null,
                     x = mirrorX(cx) - o.w / 2f,
                     rot = -o.rot,
                     flippedX = !o.flippedX,
@@ -656,6 +713,7 @@ object VectorGeometry {
                 o.copy(
                     id = newId,
                     locked = false,
+                    groupId = null,
                     x = mirrorX(cx) - o.w / 2f,
                     rot = -o.rot,
                     flippedX = !o.flippedX,
@@ -899,5 +957,352 @@ object VectorGeometry {
             }
         }
         return best
+    }
+
+    fun getEndpointCoords(o: VectorObject, handleId: String): Vec2? = when (o) {
+        is LineObj -> when (handleId) {
+            "p1" -> Vec2(o.x1, o.y1)
+            "p2" -> Vec2(o.x2, o.y2)
+            else -> null
+        }
+        is CurveObj -> when (handleId) {
+            "p1" -> Vec2(o.x1, o.y1)
+            "p2" -> Vec2(o.x2, o.y2)
+            else -> null
+        }
+        else -> null
+    }
+
+    fun withEndpointCoords(o: VectorObject, handleId: String, x: Float, y: Float): VectorObject = when (o) {
+        is LineObj -> when (handleId) {
+            "p1" -> o.copy(x1 = x, y1 = y)
+            "p2" -> o.copy(x2 = x, y2 = y)
+            else -> o
+        }
+        is CurveObj -> when (handleId) {
+            "p1" -> o.copy(x1 = x, y1 = y)
+            "p2" -> o.copy(x2 = x, y2 = y)
+            else -> o
+        }
+        else -> o
+    }
+
+    fun computeObjectBounds(o: VectorObject): RectFBounds = when (o) {
+        is LineObj -> RectFBounds(
+            left = min(o.x1, o.x2),
+            top = min(o.y1, o.y2),
+            right = max(o.x1, o.x2),
+            bottom = max(o.y1, o.y2),
+        )
+        is CurveObj -> {
+            var minX = min(o.x1, o.x2)
+            var maxX = max(o.x1, o.x2)
+            var minY = min(o.y1, o.y2)
+            var maxY = max(o.y1, o.y2)
+            for (i in 1..31) {
+                val t = i / 32f
+                val mt = 1f - t
+                val x = mt * mt * o.x1 + 2f * mt * t * o.cx + t * t * o.x2
+                val y = mt * mt * o.y1 + 2f * mt * t * o.cy + t * t * o.y2
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+            RectFBounds(minX, minY, maxX, maxY)
+        }
+        is FreehandObj -> {
+            val pts = getTransformedPoints(o)
+            if (pts.isEmpty()) {
+                RectFBounds(o.x, o.y, o.x + o.w, o.y + o.h)
+            } else {
+                var minX = Float.POSITIVE_INFINITY
+                var maxX = Float.NEGATIVE_INFINITY
+                var minY = Float.POSITIVE_INFINITY
+                var maxY = Float.NEGATIVE_INFINITY
+                for (p in pts) {
+                    if (p.x < minX) minX = p.x
+                    if (p.x > maxX) maxX = p.x
+                    if (p.y < minY) minY = p.y
+                    if (p.y > maxY) maxY = p.y
+                }
+                RectFBounds(minX, minY, maxX, maxY)
+            }
+        }
+        is BoxVectorObject -> {
+            if (abs(o.rot) < 1e-3f) {
+                val l = min(o.x, o.x + o.w)
+                val r = max(o.x, o.x + o.w)
+                val t = min(o.y, o.y + o.h)
+                val b = max(o.y, o.y + o.h)
+                RectFBounds(l, t, r, b)
+            } else {
+                val cx = o.x + o.w / 2f
+                val cy = o.y + o.h / 2f
+                val hw = o.w / 2f
+                val hh = o.h / 2f
+                val cosR = cos(o.rot.toDouble()).toFloat()
+                val sinR = sin(o.rot.toDouble()).toFloat()
+                val corners = listOf(
+                    Vec2(cx + (-hw) * cosR - (-hh) * sinR, cy + (-hw) * sinR + (-hh) * cosR),
+                    Vec2(cx + hw * cosR - (-hh) * sinR, cy + hw * sinR + (-hh) * cosR),
+                    Vec2(cx + hw * cosR - hh * sinR, cy + hw * sinR + hh * cosR),
+                    Vec2(cx + (-hw) * cosR - hh * sinR, cy + (-hw) * sinR + hh * cosR),
+                )
+                RectFBounds(
+                    left = corners.minOf { it.x },
+                    top = corners.minOf { it.y },
+                    right = corners.maxOf { it.x },
+                    bottom = corners.maxOf { it.y },
+                )
+            }
+        }
+    }
+
+    fun computeCombinedBounds(objects: List<VectorObject>): RectFBounds? {
+        if (objects.isEmpty()) return null
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (o in objects) {
+            val b = computeObjectBounds(o)
+            if (b.left < minX) minX = b.left
+            if (b.top < minY) minY = b.top
+            if (b.right > maxX) maxX = b.right
+            if (b.bottom > maxY) maxY = b.bottom
+        }
+        return RectFBounds(minX, minY, maxX, maxY)
+    }
+
+    fun computeNeedlesAndCourses(o: VectorObject): Pair<Int, Int> = when (o) {
+        is LineObj -> {
+            val dx = abs(o.x2 - o.x1).roundToInt()
+            val dy = abs(o.y2 - o.y1).roundToInt()
+            max(if (dx == 0) o.strokeWidth else dx, 1) to max(if (dy == 0) o.strokeWidth else dy, 1)
+        }
+        is CurveObj -> {
+            val b = computeObjectBounds(o)
+            max(o.strokeWidth, b.width.roundToInt()).coerceAtLeast(1) to
+                max(o.strokeWidth, b.height.roundToInt()).coerceAtLeast(1)
+        }
+        is BoxVectorObject -> {
+            if (abs(o.rot) < 1e-3f) {
+                abs(o.w).roundToInt().coerceAtLeast(1) to abs(o.h).roundToInt().coerceAtLeast(1)
+            } else {
+                val b = computeObjectBounds(o)
+                b.width.roundToInt().coerceAtLeast(1) to b.height.roundToInt().coerceAtLeast(1)
+            }
+        }
+    }
+
+    private fun segmentsIntersect(
+        ax: Float, ay: Float, bx: Float, by: Float,
+        cx: Float, cy: Float, dx: Float, dy: Float,
+    ): Boolean {
+        fun orient(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float): Float =
+            (qx - px) * (ry - py) - (qy - py) * (rx - px)
+        fun onSeg(px: Float, py: Float, qx: Float, qy: Float, rx: Float, ry: Float): Boolean =
+            qx <= max(px, rx) + 1e-3f && qx + 1e-3f >= min(px, rx) &&
+                qy <= max(py, ry) + 1e-3f && qy + 1e-3f >= min(py, ry)
+
+        val o1 = orient(ax, ay, bx, by, cx, cy)
+        val o2 = orient(ax, ay, bx, by, dx, dy)
+        val o3 = orient(cx, cy, dx, dy, ax, ay)
+        val o4 = orient(cx, cy, dx, dy, bx, by)
+
+        if ((o1 > 0f && o2 < 0f || o1 < 0f && o2 > 0f) &&
+            (o3 > 0f && o4 < 0f || o3 < 0f && o4 > 0f)
+        ) return true
+        if (abs(o1) <= 1e-3f && onSeg(ax, ay, cx, cy, bx, by)) return true
+        if (abs(o2) <= 1e-3f && onSeg(ax, ay, dx, dy, bx, by)) return true
+        if (abs(o3) <= 1e-3f && onSeg(cx, cy, ax, ay, dx, dy)) return true
+        if (abs(o4) <= 1e-3f && onSeg(cx, cy, bx, by, dx, dy)) return true
+        return false
+    }
+
+    private fun segmentIntersectsRect(
+        x1: Float, y1: Float, x2: Float, y2: Float,
+        left: Float, top: Float, right: Float, bottom: Float,
+        pad: Float,
+    ): Boolean {
+        val l = left - pad
+        val t = top - pad
+        val r = right + pad
+        val b = bottom + pad
+        if ((x1 in l..r && y1 in t..b) || (x2 in l..r && y2 in t..b)) return true
+        if (max(x1, x2) < l || min(x1, x2) > r || max(y1, y2) < t || min(y1, y2) > b) return false
+        return segmentsIntersect(x1, y1, x2, y2, l, t, r, t) ||
+            segmentsIntersect(x1, y1, x2, y2, r, t, r, b) ||
+            segmentsIntersect(x1, y1, x2, y2, r, b, l, b) ||
+            segmentsIntersect(x1, y1, x2, y2, l, b, l, t)
+    }
+
+    fun findObjectsIntersectingRect(
+        objects: List<VectorObject>,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ): List<VectorObject> {
+        val l = min(left, right)
+        val r = max(left, right)
+        val t = min(top, bottom)
+        val b = max(top, bottom)
+        return objects.filter { o ->
+            if (o.hidden || o.locked) return@filter false
+            val pad = o.strokeWidth / 2f
+            when (o) {
+                is LineObj -> segmentIntersectsRect(o.x1, o.y1, o.x2, o.y2, l, t, r, b, pad)
+                is CurveObj -> {
+                    var px = o.x1
+                    var py = o.y1
+                    var hit = false
+                    for (i in 1..32) {
+                        val u = i / 32f
+                        val mu = 1f - u
+                        val nx = mu * mu * o.x1 + 2f * mu * u * o.cx + u * u * o.x2
+                        val ny = mu * mu * o.y1 + 2f * mu * u * o.cy + u * u * o.y2
+                        if (segmentIntersectsRect(px, py, nx, ny, l, t, r, b, pad)) {
+                            hit = true
+                            break
+                        }
+                        px = nx
+                        py = ny
+                    }
+                    hit
+                }
+                is FreehandObj -> {
+                    val pts = getTransformedPoints(o)
+                    if (pts.isEmpty()) false
+                    else if (pts.size == 1) pts[0].x in (l - pad)..(r + pad) && pts[0].y in (t - pad)..(b + pad)
+                    else {
+                        var hit = false
+                        for (i in 1 until pts.size) {
+                            if (segmentIntersectsRect(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, l, t, r, b, pad)) {
+                                hit = true
+                                break
+                            }
+                        }
+                        hit
+                    }
+                }
+                is BoxVectorObject -> computeObjectBounds(o).intersects(l, t, r, b)
+            }
+        }
+    }
+
+    fun rotateObjectsAroundCenter(objects: List<VectorObject>, deltaRad: Float): List<VectorObject> {
+        if (objects.isEmpty()) return objects
+        if (objects.size == 1) return listOf(rotateObject(objects[0], deltaRad))
+        val bounds = computeCombinedBounds(objects) ?: return objects
+        val gcx = bounds.centerX
+        val gcy = bounds.centerY
+        val cosR = cos(deltaRad.toDouble()).toFloat()
+        val sinR = sin(deltaRad.toDouble()).toFloat()
+        val isQuarterTurn = abs(abs(deltaRad) - (PI / 2.0).toFloat()) < 1e-3f
+        return objects.map { o ->
+            when (o) {
+                is LineObj -> {
+                    val p1 = rotatePoint(o.x1, o.y1, gcx, gcy, cosR, sinR)
+                    val p2 = rotatePoint(o.x2, o.y2, gcx, gcy, cosR, sinR)
+                    o.copy(x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y)
+                }
+                is CurveObj -> {
+                    val p1 = rotatePoint(o.x1, o.y1, gcx, gcy, cosR, sinR)
+                    val pc = rotatePoint(o.cx, o.cy, gcx, gcy, cosR, sinR)
+                    val p2 = rotatePoint(o.x2, o.y2, gcx, gcy, cosR, sinR)
+                    o.copy(x1 = p1.x, y1 = p1.y, cx = pc.x, cy = pc.y, x2 = p2.x, y2 = p2.y)
+                }
+                is BoxVectorObject -> {
+                    val ocx = o.x + o.w / 2f
+                    val ocy = o.y + o.h / 2f
+                    val newCenter = rotatePoint(ocx, ocy, gcx, gcy, cosR, sinR)
+                    if (isQuarterTurn && abs(o.rot) < 1e-3f && (o is RectObj || o is EllipseObj)) {
+                        val nw = o.h
+                        val nh = o.w
+                        o.withBox(
+                            x = round(newCenter.x - nw / 2f),
+                            y = round(newCenter.y - nh / 2f),
+                            w = nw,
+                            h = nh,
+                            rot = 0f,
+                        )
+                    } else {
+                        o.withBox(
+                            x = round(newCenter.x - o.w / 2f),
+                            y = round(newCenter.y - o.h / 2f),
+                            w = o.w,
+                            h = o.h,
+                            rot = normalizeAngle(o.rot + deltaRad),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun flipObjectsHorizontalAroundCenter(objects: List<VectorObject>): List<VectorObject> {
+        if (objects.isEmpty()) return objects
+        if (objects.size == 1) return listOf(flipObjectHorizontal(objects[0]))
+        val bounds = computeCombinedBounds(objects) ?: return objects
+        val gcx = bounds.centerX
+        return objects.map { o ->
+            when (o) {
+                is LineObj -> o.copy(x1 = round(2f * gcx - o.x1), x2 = round(2f * gcx - o.x2))
+                is CurveObj -> o.copy(x1 = round(2f * gcx - o.x1), cx = round(2f * gcx - o.cx), x2 = round(2f * gcx - o.x2))
+                is BoxVectorObject -> {
+                    val flipped = flipObjectHorizontal(o) as BoxVectorObject
+                    val ocx = o.x + o.w / 2f
+                    val newCx = round(2f * gcx - ocx)
+                    flipped.withBox(x = round(newCx - o.w / 2f), y = o.y, w = o.w, h = o.h, rot = flipped.rot)
+                }
+            }
+        }
+    }
+
+    fun flipObjectsVerticalAroundCenter(objects: List<VectorObject>): List<VectorObject> {
+        if (objects.isEmpty()) return objects
+        if (objects.size == 1) return listOf(flipObjectVertical(objects[0]))
+        val bounds = computeCombinedBounds(objects) ?: return objects
+        val gcy = bounds.centerY
+        return objects.map { o ->
+            when (o) {
+                is LineObj -> o.copy(y1 = round(2f * gcy - o.y1), y2 = round(2f * gcy - o.y2))
+                is CurveObj -> o.copy(y1 = round(2f * gcy - o.y1), cy = round(2f * gcy - o.cy), y2 = round(2f * gcy - o.y2))
+                is BoxVectorObject -> {
+                    val flipped = flipObjectVertical(o) as BoxVectorObject
+                    val ocy = o.y + o.h / 2f
+                    val newCy = round(2f * gcy - ocy)
+                    flipped.withBox(x = o.x, y = round(newCy - o.h / 2f), w = o.w, h = o.h, rot = flipped.rot)
+                }
+            }
+        }
+    }
+
+    fun findJointConnectedIds(
+        seedIds: Set<Int>,
+        joints: List<EndpointJoint>,
+        validIds: Set<Int>,
+    ): Set<Int> {
+        val visited = LinkedHashSet<Int>()
+        val queue = ArrayDeque<Int>()
+        for (id in seedIds) {
+            if (id in validIds && visited.add(id)) queue.addLast(id)
+        }
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            for (j in joints) {
+                val other = when {
+                    j.objAId == cur -> j.objBId
+                    j.objBId == cur -> j.objAId
+                    else -> null
+                } ?: continue
+                if (other in validIds && visited.add(other)) {
+                    queue.addLast(other)
+                }
+            }
+        }
+        return visited
     }
 }

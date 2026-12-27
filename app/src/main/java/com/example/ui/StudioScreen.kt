@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.engine.AutoPicturesSaver
 import com.example.engine.DrawTool
+import com.example.engine.EdgeCleanupMode
 import com.example.engine.SdiDisFolders
 import com.example.engine.StitchPattern
 import com.example.i18n.LanguagePreferences
@@ -70,7 +71,9 @@ import com.example.ui.panels.BusyOverlay
 import com.example.ui.panels.ColorProtectionOptionsDialog
 import com.example.ui.panels.ContourDialog
 import com.example.ui.panels.CropCanvasDialog
+import com.example.ui.panels.DisconnectJointPickerDialog
 import com.example.ui.panels.EdgeCleanupDialog
+import com.example.ui.panels.EdgeCleanupSourcePickerDialog
 import com.example.ui.panels.FillConfirmOverlay
 import com.example.ui.panels.FixedRightColorRail
 import com.example.ui.panels.FloatingToolDock
@@ -120,6 +123,8 @@ fun StudioScreen(
     var showPerfectionStudio by remember { mutableStateOf(false) }
     var showBatchCompress by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showEdgeCleanupSourcePicker by remember { mutableStateOf(false) }
+    var pendingOpenEdgeCleanup by remember { mutableStateOf(false) }
     var activeTourStep by remember { mutableStateOf<GuidedTourStep?>(null) }
     var tourMenuRect by remember { mutableStateOf<Rect?>(null) }
     var tourToolsRect by remember { mutableStateOf<Rect?>(null) }
@@ -181,6 +186,28 @@ fun StudioScreen(
     }
 
     // Zero-permission SAF launchers
+    LaunchedEffect(state.isBusy, state.showHomeScreen, pendingOpenEdgeCleanup) {
+        if (pendingOpenEdgeCleanup && !state.isBusy && !state.showHomeScreen) {
+            pendingOpenEdgeCleanup = false
+            viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG)
+        }
+    }
+
+    val openBmpForCleanupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingOpenEdgeCleanup = true
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.loadImageFromUri(context.contentResolver, uri, context.applicationContext)
+        }
+    }
+
     val openBmpLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -386,6 +413,8 @@ fun StudioScreen(
             state.colorOptionsTargetIdx != null -> viewModel.dismissColorOptions()
             state.contourUi != null -> viewModel.dismissContourDialog()
             state.edgeCleanupUi != null -> viewModel.dismissEdgeCleanupDialog()
+            showEdgeCleanupSourcePicker -> showEdgeCleanupSourcePicker = false
+            state.disconnectJointCandidates != null -> viewModel.dismissDisconnectJointPicker()
             state.cropBounds != null -> viewModel.dismissCropDialog()
             state.showAppearanceDialog -> viewModel.setShowAppearanceDialog(false)
             state.showStudioMenu -> viewModel.setShowStudioMenu(false)
@@ -539,9 +568,13 @@ fun StudioScreen(
                 onOpenBmpClick = openBmpAction,
                 onGalleryClick = { viewModel.setShowGallery(true) },
                 onPickFolderClick = { treeLauncher.launch(null) },
-                onPerfectionClick = {
-                    viewModel.setShowHomeScreen(false)
-                    showPerfectionStudio = true
+                onEdgeCleanupClick = {
+                    if (state.hasEnteredStudio) {
+                        viewModel.setShowHomeScreen(false)
+                        viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG)
+                    } else {
+                        showEdgeCleanupSourcePicker = true
+                    }
                 },
                 onBatchCompressClick = { showBatchCompress = true },
             )
@@ -597,6 +630,22 @@ fun StudioScreen(
         BatchCompressionDialog(
             visible = showBatchCompress,
             onDismiss = { showBatchCompress = false },
+        )
+        DisconnectJointPickerDialog(state = state, viewModel = viewModel)
+        EdgeCleanupSourcePickerDialog(
+            visible = showEdgeCleanupSourcePicker,
+            onDismiss = { showEdgeCleanupSourcePicker = false },
+            onPickImage = {
+                showEdgeCleanupSourcePicker = false
+                openBmpForCleanupLauncher.launch(
+                    arrayOf("image/bmp", "image/x-ms-bmp", "image/png", "image/jpeg", "image/*", "*/*")
+                )
+            },
+            onUseCurrentCanvas = {
+                showEdgeCleanupSourcePicker = false
+                viewModel.setShowHomeScreen(false)
+                viewModel.openEdgeCleanupDialog(EdgeCleanupMode.DEJAG)
+            },
         )
         VectorizeSourcePickerDialog(
             visible = state.showVectorizeSourcePicker,

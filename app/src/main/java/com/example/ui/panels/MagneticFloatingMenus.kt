@@ -969,10 +969,9 @@ private fun BoxScope.FloatingToolsDock(
             ActionFanItem("stroke", "Grosor", "fab_tool_stroke", Icons.Filled.Tune, PhotonAmber, isActive = showStrokePopover, isHighlighted = highlightStroke, onClick = onToggleStrokePopover),
             ActionFanItem("layers", "Capas", "fab_tool_layers", Icons.Filled.Layers, PhotonMagenta, isHighlighted = highlightLayers, badgeCount = state.objects.size, onClick = onToggleLayers),
             ActionFanItem("patterns", "Patterns", "fab_tool_patterns", Icons.Filled.GridView, PhotonEmerald, isActive = state.activePattern != null, isHighlighted = highlightPatterns, onClick = { viewModel.setShowPatternLibrary(true) }),
-            ActionFanItem("perfection", "Perfección", "fab_tool_perfection", Icons.Filled.AutoAwesome, PhotonFuchsia, onClick = onPerfectionClick),
+            ActionFanItem("cleanup", "Refinar Bordes", "fab_tool_cleanup", Icons.Filled.AutoFixHigh, PhotonEmerald, onClick = onEdgeCleanupClick),
             ActionFanItem("vectorize", "Vectorizar", "fab_tool_vectorize", Icons.Filled.BorderOuter, PhotonCyan, onClick = onVectorizeClick),
             ActionFanItem("crop", "Recortar", "fab_tool_crop", Icons.Filled.Crop, PhotonCyan, onClick = onCropClick),
-            ActionFanItem("cleanup", "Refinar", "fab_tool_cleanup", Icons.Filled.AutoFixHigh, PhotonEmerald, onClick = onEdgeCleanupClick),
         )
     }
 

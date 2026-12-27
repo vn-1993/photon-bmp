@@ -29,6 +29,7 @@ import com.example.engine.AreaSelectionRect
 import com.example.engine.BoxVectorObject
 import com.example.engine.CurveObj
 import com.example.engine.EllipseObj
+import com.example.engine.EndpointJoint
 import com.example.engine.FreehandObj
 import com.example.engine.HandleKind
 import com.example.engine.ImageImportProcessor
@@ -846,6 +847,85 @@ fun DrawScope.drawAreaSelectionMarquee(
     // Bottom-right
     drawLine(accent, Offset(right, bottom), Offset(right - cornerLen, bottom), strokeWidth = bracketSw)
     drawLine(accent, Offset(right, bottom), Offset(right, bottom - cornerLen), strokeWidth = bracketSw)
+}
+
+fun DrawScope.drawGroupSelectionGizmo(
+    objects: List<VectorObject>,
+    endpointJoints: List<EndpointJoint>,
+    zoom: Float,
+    panX: Float,
+    panY: Float,
+    densityPx: Float,
+) {
+    if (objects.isEmpty()) return
+    fun imgToScr(ix: Float, iy: Float) = Offset(ix * zoom + panX, iy * zoom + panY)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(6f * densityPx, 5f * densityPx))
+    val memberDash = PathEffect.dashPathEffect(floatArrayOf(4f * densityPx, 4f * densityPx))
+
+    val groupBounds = VectorGeometry.computeCombinedBounds(objects) ?: return
+    val left = groupBounds.left * zoom + panX
+    val right = groupBounds.right * zoom + panX
+    val top = groupBounds.top * zoom + panY
+    val bottom = groupBounds.bottom * zoom + panY
+
+    // Green H/V alignment bands for the group
+    val bandFill = Color(0xFF22C55E).copy(alpha = 0.16f)
+    val bandEdge = Color(0xFF16A34A).copy(alpha = 0.45f)
+    drawRect(color = bandFill, topLeft = Offset(left, 0f), size = Size(max(1f, right - left), size.height))
+    drawRect(color = bandFill, topLeft = Offset(0f, top), size = Size(size.width, max(1f, bottom - top)))
+    drawLine(bandEdge, Offset(left, 0f), Offset(left, size.height), strokeWidth = 1f * densityPx)
+    drawLine(bandEdge, Offset(right, 0f), Offset(right, size.height), strokeWidth = 1f * densityPx)
+    drawLine(bandEdge, Offset(0f, top), Offset(size.width, top), strokeWidth = 1f * densityPx)
+    drawLine(bandEdge, Offset(0f, bottom), Offset(size.width, bottom), strokeWidth = 1f * densityPx)
+
+    // Individual subtle outlines for every member
+    val memberIds = objects.map { it.id }.toSet()
+    val allSameGroup = objects.first().groupId != null && objects.all { it.groupId == objects.first().groupId }
+    val groupAccent = if (allSameGroup) PhotonFuchsia else PhotonCyan
+    for (o in objects) {
+        val b = VectorGeometry.computeObjectBounds(o)
+        val ol = b.left * zoom + panX
+        val ot = b.top * zoom + panY
+        val ow = max(2f, (b.right - b.left) * zoom)
+        val oh = max(2f, (b.bottom - b.top) * zoom)
+        drawRect(
+            color = groupAccent.copy(alpha = 0.65f),
+            topLeft = Offset(ol, ot),
+            size = Size(ow, oh),
+            style = Stroke(width = 1.2f * densityPx, pathEffect = memberDash),
+        )
+    }
+
+    // Unified group bounding box
+    drawRect(
+        color = groupAccent,
+        topLeft = Offset(left, top),
+        size = Size(max(2f, right - left), max(2f, bottom - top)),
+        style = Stroke(width = 2.1f * densityPx, pathEffect = dash),
+    )
+
+    // Emerald joint diamonds for active EndpointJoints involving any selected member
+    val objMap = objects.associateBy { it.id }
+    val pinR = 8f * densityPx
+    val d = 3.5f * densityPx
+    for (j in endpointJoints) {
+        if (j.objAId !in memberIds && j.objBId !in memberIds) continue
+        val pt = objMap[j.objAId]?.let { VectorGeometry.getEndpointCoords(it, j.handleA) }
+            ?: objMap[j.objBId]?.let { VectorGeometry.getEndpointCoords(it, j.handleB) }
+            ?: continue
+        val sp = imgToScr(pt.x, pt.y)
+        drawCircle(color = PhotonEmerald.copy(alpha = 0.28f), radius = 12f * densityPx, center = sp)
+        drawCircle(color = PhotonEmerald, radius = pinR, center = sp)
+        drawCircle(color = Color.White, radius = pinR, center = sp, style = Stroke(width = 1.8f * densityPx))
+        val diamond = Path().apply {
+            moveTo(sp.x, sp.y - d)
+            lineTo(sp.x + d, sp.y)
+            lineTo(sp.x, sp.y + d)
+            lineTo(sp.x - d, sp.y)
+            close()
+        }
+        drawPath(path = diamond, color = Color.White)
+    }
 }
 
 fun DrawScope.drawOverlayHoldRing(

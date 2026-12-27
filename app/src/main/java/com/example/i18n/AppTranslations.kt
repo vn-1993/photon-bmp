@@ -1208,6 +1208,31 @@ object AppTranslations {
         "Guardar y salir" to p("Save & exit", "Enregistrer et quitter", "Salvar e sair", "Salva ed esci", "Kaydet ve çık", "حفظ وخروج", "保存并退出", "محفوظ کر کے باہر نکلیں"),
         "Salir sin guardar" to p("Exit without saving", "Quitter sans enregistrer", "Sair sem salvar", "Esci senza salvare", "Kaydetmeden çık", "خروج دون حفظ", "不保存退出", "محفوظ کیے بغیر باہر نکلیں"),
         "Seguir editando" to p("Keep editing", "Continuer l'édition", "Continuar editando", "Continua a modificare", "Düzenlemeye devam et", "متابعة التعديل", "继续编辑", "ایڈیٹنگ جاری رکھیں"),
+        "ag" to p("ndl", "aig", "ag", "aghi", "iğ", "إبر", "针", "سوئیاں"),
+        "pas" to p("crs", "rgs", "car", "righe", "sır", "صف", "行", "قطاریں"),
+        "capas" to p("layers", "calques", "camadas", "livelli", "katman", "طبقات", "图层", "لیئرز"),
+        "GRUPO" to p("GROUP", "GROUPE", "GRUPO", "GRUPPO", "GRUP", "مجموعة", "编组", "گروپ"),
+        "SELECCIÓN" to p("SELECTION", "SÉLECTION", "SELEÇÃO", "SELEZIONE", "SEÇİM", "تحديد", "选区", "انتخاب"),
+        "Refinar Bordes · Contornos Limpios" to p("Refine Edges · Clean Contours", "Affiner les bords · Contours nets", "Refinar bordas · Contornos limpos", "Rifinisci bordi · Contorni puliti", "Kenarları İyileştir · Temiz Hatlar", "تحسين الحواف · حدود نظيفة", "优化边缘 · 清晰轮廓", "کنارے صاف کریں · ہموار خاکے"),
+        "Abrir BMP / Imagen para limpiar…" to p("Open BMP / Image to refine…", "Ouvrir BMP / image à affiner…", "Abrir BMP / imagem para refinar…", "Apri BMP / immagine da rifinire…", "Temizlemek için BMP / Görsel aç…", "افتح BMP / صورة للتنقية…", "打开要优化的 BMP / 图片…", "صفائی کے لیے BMP / تصویر کھولیں…"),
+        "Refinar lienzo actual" to p("Refine current canvas", "Affiner le canevas actuel", "Refinar tela atual", "Rifinisci tela attuale", "Mevcut tuvali temizle", "تنقية اللوحة الحالية", "优化当前画布", "موجودہ کینوس صاف کریں"),
+        "Capas detectadas en el área" to p("Layers detected in area", "Calques détectés dans la zone", "Camadas detectadas na área", "Livelli rilevati nell'area", "Alanda katmanlar algılandı", "تم اكتشاف طبقات في المنطقة", "选区内检测到图层", "ایریا میں لیئرز موجود ہیں"),
+        "¿Dónde deseas trabajar?" to p("Where do you want to work?", "Où voulez-vous travailler ?", "Onde deseja trabalhar?", "Dove vuoi lavorare?", "Nerede çalışmak istersiniz?", "أين تريد العمل؟", "您想在哪里操作？", "آپ کہاں کام کرنا چاہتے ہیں؟"),
+        "Lienzo principal (quemadas)" to p("Main canvas (baked)", "Canevas principal (aplatis)", "Tela principal (queimadas)", "Tela principale (unite)", "Ana tuval (birleşik)", "اللوحة الرئيسية (مدمجة)", "主画布（已合并）", "مرکزی کینوس (مرج شدہ)"),
+        "Capas por encima" to p("Layers above", "Calques au-dessus", "Camadas acima", "Livelli sopra", "Üst katmanlar", "الطبقات العلوية", "上方图层", "اوپر کی لیئرز"),
+        "Lienzo base" to p("Base canvas", "Canevas de base", "Tela base", "Tela base", "Ana tuval", "اللوحة الأساسية", "基础画布", "بیس کینوس"),
+        "Agrupar" to p("Group", "Grouper", "Agrupar", "Raggruppa", "Grupla", "تجميع", "编组", "گروپ کریں"),
+        "Desagrupar todo" to p("Ungroup all", "Tout dissocier", "Desagrupar tudo", "Separa tutto", "Tüm grubu çöz", "فك جميع المجموعات", "全部取消编组", "سب ان گروپ کریں"),
+        "Desconectar unión" to p("Disconnect joint", "Déconnecter le joint", "Desconectar união", "Scollega giunzione", "Bağlantıyı ayır", "فصل الوصلة", "断开连接", "جوڑ الگ کریں"),
+        "Seleccionar unión a desconectar" to p("Select joint to disconnect", "Choisir le joint à déconnecter", "Selecionar união para desconectar", "Seleziona giunzione da scollegare", "Ayrılacak bağlantıyı seç", "اختر الوصلة لفصلها", "选择要断开的连接", "الگ کرنے کے لیے جوڑ منتخب کریں"),
+        "Desconectar" to p("Disconnect", "Déconnecter", "Desconectar", "Scollega", "Ayır", "فصل", "断开", "الگ کریں"),
+        "Unión desconectada" to p("Joint disconnected", "Joint déconnecté", "União desconectada", "Giunzione scollegata", "Bağlantı ayrıldı", "تم فصل الوصلة", "连接已断开", "جوڑ الگ ہو گیا"),
+        "Capas desagrupadas" to p("Layers ungrouped", "Calques dissociés", "Camadas desagrupadas", "Livelli separati", "Katmanlar ayrıldı", "تم فك تجميع الطبقات", "图层已取消编组", "لیئرز ان گروپ ہو گئیں"),
+        "Selección de área" to p("Area selection", "Sélection de zone", "Seleção de área", "Selezione area", "Alan seçimi", "تحديد المنطقة", "区域选区", "ایریا سلیکشن"),
+        "Selección confirmada" to p("Selection confirmed", "Sélection confirmée", "Seleção confirmada", "Selezione confermata", "Seçim onaylandı", "تم تأكيد التحديد", "已确认选区", "سلیکشن کی تصدیق ہو گئی"),
+        "No hay uniones activas en la selección" to p("No active joints in selection", "Aucun joint actif dans la sélection", "Não há uniões ativas na seleção", "Nessuna giunzione attiva nella selezione", "Seçimde aktif bağlantı yok", "لا توجد وصلات نشطة في التحديد", "选区内无有效连接", "سلیکشن میں کوئی جوڑ نہیں ہے"),
+        "Selecciona al menos 2 capas o une trazos para agrupar" to p("Select at least 2 layers or join strokes to group", "Sélectionnez au moins 2 calques ou joignez des tracés", "Selecione pelo menos 2 camadas ou una traços", "Seleziona almeno 2 livelli o unisci i tratti", "Gruplamak için en az 2 katman seçin veya çizgileri birleştirin", "حدد طبقتين على الأقل أو صل الخطوط للتجميع", "请至少选择 2 个图层或连接线条后再编组", "گروپ کرنے کے لیے کم از کم 2 لیئرز چنیں یا لائنیں جوڑیں"),
+        "Elige abajo: Lienzo principal o Capas por encima" to p("Choose below: Main canvas or Layers above", "Choisissez ci-dessous : Canevas ou Calques", "Escolha abaixo: Tela principal ou Camadas acima", "Scegli sotto: Tela principale o Livelli sopra", "Aşağıdan seçin: Ana tuval veya Üst katmanlar", "اختر بالأسفل: اللوحة أو الطبقات", "请在下方选择：主画布或上方图层", "نیچے سے چنیں: مرکزی کینوس یا اوپر کی لیئرز"),
     )
 
     private val colorNames: Map<String, Pack> = linkedMapOf(
@@ -1260,6 +1285,25 @@ object AppTranslations {
         }
         exact[text]?.let { return it.forLang(lang) }
 
+        // "N capas agrupadas"
+        Regex("^(\\d+) capas agrupadas$").matchEntire(text)?.let { m ->
+            val n = m.groupValues[1]
+            return p("$n layers grouped", "$n calques groupés", "$n camadas agrupadas", "$n livelli raggruppati", "$n katman gruplandı", "تم تجميع $n طبقات", "已编组 $n 个图层", "$n لیئرز گروپ ہو گئیں").forLang(lang)
+        }
+        // "Se detectaron N capas en el área..."
+        Regex("^Se detectaron (\\d+) capas en el área.*$").matchEntire(text)?.let { m ->
+            val n = m.groupValues[1]
+            return p(
+                "$n layers detected in area · Choose where to work",
+                "$n calques détectés · Choisissez où travailler",
+                "$n camadas detectadas · Escolha onde trabalhar",
+                "$n livelli rilevati · Scegli dove lavorare",
+                "Alanda $n katman algılandı · Nerede çalışılacağını seçin",
+                "تم اكتشاف $n طبقات · اختر مكان العمل",
+                "选区内检测到 $n 个图层 · 请选择操作对象",
+                "ایریا میں $n لیئرز موجود · کام کی جگہ منتخب کریں",
+            ).forLang(lang)
+        }
         // "N capas activas"
         Regex("^(\\d+) capas activas$").matchEntire(text)?.let { m ->
             val n = m.groupValues[1]

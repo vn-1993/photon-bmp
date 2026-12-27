@@ -28,6 +28,7 @@ import com.example.engine.LineObj
 import com.example.engine.Vec2
 import com.example.engine.VectorGeometry
 import com.example.engine.VectorObject
+import com.example.studio.AreaTargetMode
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CanvasDotColor
@@ -58,6 +59,11 @@ private sealed interface ActiveDrag {
         val startScr: Offset,
         val isMaterializedArea: Boolean = false,
         val didCutBase: Boolean = false,
+    ) : ActiveDrag
+    data class GroupMove(
+        val origMap: Map<Int, VectorObject>,
+        val startImg: Vec2,
+        val startScr: Offset,
     ) : ActiveDrag
     data class PointHandle(val origObj: VectorObject, val handleId: String) : ActiveDrag
     data class RotateHandle(
@@ -153,7 +159,26 @@ fun StudioCanvas(
                         }
                         DrawTool.AREA_SELECT -> {
                             val existingArea = st0.areaSelection
-                            if (existingArea != null && existingArea.contains(startImg.x, startImg.y)) {
+                            if (existingArea != null && st0.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) {
+                                val selList = st0.selectedObjects
+                                val tolImg = (20f * density) / max(0.05f, st0.zoom)
+                                val hitsGroup = selList.any { o ->
+                                    VectorGeometry.hitTestObject(o, startImg.x, startImg.y, tolImg)
+                                } || existingArea.contains(startImg.x, startImg.y)
+                                if (hitsGroup && selList.isNotEmpty()) {
+                                    activeDrag = ActiveDrag.GroupMove(selList.associateBy { it.id }, startImg, startScr)
+                                } else {
+                                    viewModel.clearAreaSelection()
+                                    activeDrag = ActiveDrag.AreaDraw(startImg)
+                                    viewModel.updateDraftAreaSelection(startImg.x, startImg.y, startImg.x, startImg.y)
+                                }
+                            } else if (existingArea != null && st0.areaTargetMode == AreaTargetMode.ASK_USER) {
+                                if (existingArea.contains(startImg.x, startImg.y)) {
+                                    viewModel.showToast("Elige abajo: Lienzo principal o Capas por encima", 2200)
+                                } else {
+                                    activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                                }
+                            } else if (existingArea != null && existingArea.contains(startImg.x, startImg.y)) {
                                 activeDrag = ActiveDrag.AreaPendingMove(existingArea, startImg, startScr)
                                 if (!existingArea.cutOriginal) {
                                     holdJob = scope.launch {
@@ -187,7 +212,7 @@ fun StudioCanvas(
                         }
                         DrawTool.SELECT -> {
                             val activeArea = st0.areaSelection
-                            if (activeArea != null && activeArea.contains(startImg.x, startImg.y)) {
+                            if (activeArea != null && st0.areaTargetMode == AreaTargetMode.BASE_CANVAS && activeArea.contains(startImg.x, startImg.y)) {
                                 activeDrag = ActiveDrag.AreaPendingMove(activeArea, startImg, startScr)
                                 if (!activeArea.cutOriginal) {
                                     holdJob = scope.launch {
@@ -214,7 +239,35 @@ fun StudioCanvas(
                                     }
                                 }
                             } else {
+                            val selList = st0.selectedObjects
                             val sel = st0.selectedObject
+                            val tolImg = (20f * density) / max(0.05f, st0.zoom)
+                            if (selList.size > 1) {
+                                val grpBounds = VectorGeometry.computeCombinedBounds(selList)
+                                val hitMember = selList.any { o -> VectorGeometry.hitTestObject(o, startImg.x, startImg.y, tolImg) }
+                                val insideGroupBox = grpBounds != null &&
+                                    startImg.x in (grpBounds.left - tolImg)..(grpBounds.right + tolImg) &&
+                                    startImg.y in (grpBounds.top - tolImg)..(grpBounds.bottom + tolImg)
+                                if (hitMember || insideGroupBox) {
+                                    activeDrag = ActiveDrag.GroupMove(selList.associateBy { it.id }, startImg, startScr)
+                                } else {
+                                    val hitObj = st0.objects.lastOrNull { o ->
+                                        VectorGeometry.hitTestObject(o, startImg.x, startImg.y, tolImg)
+                                    }
+                                    viewModel.selectObjectById(hitObj?.id)
+                                    if (hitObj != null) {
+                                        val nextSel = latestState.selectedObjects
+                                        if (nextSel.size > 1) {
+                                            activeDrag = ActiveDrag.GroupMove(nextSel.associateBy { it.id }, startImg, startScr)
+                                        } else {
+                                            liveObj = hitObj
+                                            activeDrag = ActiveDrag.Move(hitObj, startImg, startScr)
+                                        }
+                                    } else {
+                                        activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                                    }
+                                }
+                            } else {
                             val handleHitRadius = 24f * density
                             val hitHandle = if (sel != null) {
                                 VectorGeometry.getSelectionHandles(sel, st0.zoom).lastOrNull { h ->
@@ -246,7 +299,6 @@ fun StudioCanvas(
                                     }
                                 }
                             } else {
-                                val tolImg = (20f * density) / max(0.05f, st0.zoom)
                                 val hitObj = st0.objects.lastOrNull { o ->
                                     VectorGeometry.hitTestObject(o, startImg.x, startImg.y, tolImg)
                                 }
@@ -254,11 +306,18 @@ fun StudioCanvas(
                                     viewModel.selectObjectById(hitObj?.id)
                                 }
                                 if (hitObj != null) {
-                                    liveObj = hitObj
-                                    activeDrag = ActiveDrag.Move(hitObj, startImg, startScr)
+                                    val postSelectGroup = if (hitObj.groupId != null) {
+                                        st0.objects.filter { !it.hidden && !it.locked && it.groupId == hitObj.groupId }
+                                    } else emptyList()
+                                    if (postSelectGroup.size > 1) {
+                                        activeDrag = ActiveDrag.GroupMove(postSelectGroup.associateBy { it.id }, startImg, startScr)
+                                    } else {
+                                        liveObj = hitObj
+                                        activeDrag = ActiveDrag.Move(hitObj, startImg, startScr)
+                                    }
 
                                     // 2-second long-press on an ImageOverlayObj saves it to Pattern Containers!
-                                    if (hitObj is ImageOverlayObj) {
+                                    if (hitObj is ImageOverlayObj && postSelectGroup.size <= 1) {
                                         val overlayId = hitObj.id
                                         holdJob = scope.launch {
                                             val startTime = System.currentTimeMillis()
@@ -289,9 +348,10 @@ fun StudioCanvas(
                                 }
                             }
                             }
+                            }
                         }
                         else -> {
-                            val pendingObj = if (st0.tool != DrawTool.FREEHAND) st0.pendingConfirmObject else null
+                            val pendingObj = st0.pendingConfirmObject
                             if (pendingObj != null) {
                                 // Stay in current drawing tool, but manipulate the unconfirmed curve/line/shape directly like SELECT!
                                 val handleHitRadius = 26f * density
@@ -338,7 +398,7 @@ fun StudioCanvas(
                                     }
                                 }
                             } else {
-                                val snapRadiusImg = if (st0.tool == DrawTool.CURVE) {
+                                val snapRadiusImg = if (st0.tool == DrawTool.CURVE || st0.tool == DrawTool.LINE) {
                                     (28f * density) / max(0.05f, st0.zoom)
                                 } else {
                                     0f
@@ -467,6 +527,11 @@ fun StudioCanvas(
                                     }
                                 }
                             }
+                            is ActiveDrag.GroupMove -> {
+                                val dx = round(imgPt.x - drag.startImg.x)
+                                val dy = round(imgPt.y - drag.startImg.y)
+                                viewModel.translateObjectsLive(drag.origMap, dx, dy, imgPt.x, imgPt.y, scrPos.x, scrPos.y)
+                            }
                             is ActiveDrag.Move -> {
                                 val moveScrDist = hypot(
                                     (scrPos.x - drag.startScr.x).toDouble(),
@@ -480,8 +545,15 @@ fun StudioCanvas(
                                     val dy = round(imgPt.y - drag.startImg.y)
                                     val moved = drag.origObj.translated(dx, dy)
                                     liveObj = moved
-                                    viewModel.replaceObjectLive(moved)
-                                    viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = false)
+                                    viewModel.translateObjectsLive(
+                                        origObjects = mapOf(drag.origObj.id to drag.origObj),
+                                        dx = dx,
+                                        dy = dy,
+                                        ptrX = imgPt.x,
+                                        ptrY = imgPt.y,
+                                        scrX = scrPos.x,
+                                        scrY = scrPos.y,
+                                    )
                                 }
                             }
                             is ActiveDrag.PointHandle -> {
@@ -516,13 +588,25 @@ fun StudioCanvas(
                                     else -> current
                                 }
                                 liveObj = updated
-                                viewModel.replaceObjectLive(
-                                    updated = updated,
-                                    loupeImg = Vec2(tx, ty),
-                                    scrX = scrPos.x,
-                                    scrY = scrPos.y,
-                                    measure = measure,
-                                )
+                                if (drag.handleId == "p1" || drag.handleId == "p2") {
+                                    viewModel.moveEndpointHandleLive(
+                                        updated = updated,
+                                        handleId = drag.handleId,
+                                        tx = tx,
+                                        ty = ty,
+                                        scrX = scrPos.x,
+                                        scrY = scrPos.y,
+                                        measure = measure,
+                                    )
+                                } else {
+                                    viewModel.replaceObjectLive(
+                                        updated = updated,
+                                        loupeImg = Vec2(tx, ty),
+                                        scrX = scrPos.x,
+                                        scrY = scrPos.y,
+                                        measure = measure,
+                                    )
+                                }
                             }
                             is ActiveDrag.RotateHandle -> {
                                 val ang = atan2((imgPt.y - drag.cy).toDouble(), (imgPt.x - drag.cx).toDouble()).toFloat()
@@ -565,6 +649,7 @@ fun StudioCanvas(
                             is ActiveDrag.Create -> viewModel.commitDraft(snapRadiusImg = snapRadiusImg)
                             is ActiveDrag.AreaDraw -> viewModel.commitDraftAreaSelection()
                             is ActiveDrag.AreaPendingMove -> viewModel.hideLoupeAndMeasure()
+                            is ActiveDrag.GroupMove -> viewModel.commitTransform()
                             is ActiveDrag.Move -> {
                                 if (finished.isMaterializedArea) {
                                     viewModel.commitMaterializedAreaDrag(finished.didCutBase)
@@ -577,7 +662,7 @@ fun StudioCanvas(
                             is ActiveDrag.PointHandle -> {
                                 viewModel.commitTransform()
                                 val movedObj = liveObj
-                                if (movedObj is CurveObj && (finished.handleId == "p1" || finished.handleId == "p2")) {
+                                if ((movedObj is CurveObj || movedObj is LineObj) && (finished.handleId == "p1" || finished.handleId == "p2")) {
                                     viewModel.checkCurveHandleJoinOnRelease(
                                         curveId = movedObj.id,
                                         handleId = finished.handleId,
@@ -690,8 +775,8 @@ fun StudioCanvas(
             }
         }
 
-        // 2B. Connectable curve/line endpoint markers when using CURVE tool
-        if (state.tool == DrawTool.CURVE && state.objects.isNotEmpty()) {
+        // 2B. Connectable curve/line endpoint markers when using CURVE or LINE tool
+        if ((state.tool == DrawTool.CURVE || state.tool == DrawTool.LINE) && state.objects.isNotEmpty()) {
             drawCurveSnapTargets(
                 objects = state.objects,
                 excludeObjId = state.pendingConfirmObjectId ?: state.draftObject?.id,
@@ -702,19 +787,41 @@ fun StudioCanvas(
             )
         }
 
-        // 3. Selection Gizmo (with pinned join markers & unconfirmed join snap halos)
-        val sel = state.selectedObject
-        if (sel != null) {
-            val isPending = sel.id == state.pendingConfirmObjectId
-            drawSelectionGizmo(
-                obj = sel,
+        // 3. Selection Gizmo (single object OR grouped multi-selection + joint diamonds)
+        val selList = state.selectedObjects
+        if (selList.size > 1 && state.areaTargetMode != AreaTargetMode.ASK_USER) {
+            drawGroupSelectionGizmo(
+                objects = selList,
+                endpointJoints = state.endpointJoints,
                 zoom = state.zoom,
                 panX = state.panX,
                 panY = state.panY,
                 densityPx = density,
-                pinnedHandleIds = if (isPending) state.pinnedCurveHandleIds else emptySet(),
-                pendingCurveJoin = if (isPending) state.pendingCurveJoin else null,
             )
+        } else {
+            val sel = selList.firstOrNull()
+            if (sel != null) {
+                val isPending = sel.id == state.pendingConfirmObjectId
+                val joinedHandles = state.endpointJoints
+                    .mapNotNull { j ->
+                        when {
+                            j.objAId == sel.id -> j.handleA
+                            j.objBId == sel.id -> j.handleB
+                            else -> null
+                        }
+                    }
+                    .toSet()
+                val pinSet = if (isPending) state.pinnedCurveHandleIds + joinedHandles else joinedHandles
+                drawSelectionGizmo(
+                    obj = sel,
+                    zoom = state.zoom,
+                    panX = state.panX,
+                    panY = state.panY,
+                    densityPx = density,
+                    pinnedHandleIds = pinSet,
+                    pendingCurveJoin = if (isPending) state.pendingCurveJoin else null,
+                )
+            }
         }
 
         // 4. Area Selection Marquee (Copy = Emerald/Cyan, 2-Second Cut = Amber)

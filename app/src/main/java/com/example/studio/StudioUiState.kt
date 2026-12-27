@@ -8,8 +8,10 @@ import com.example.engine.CropBounds
 import com.example.engine.DejagOptions
 import com.example.engine.DrawTool
 import com.example.engine.EdgeCleanupMode
+import com.example.engine.EndpointJoint
 import com.example.engine.ImageOverlayObj
 import com.example.engine.KnitCourseColorStats
+import com.example.engine.LineObj
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
 import com.example.engine.PatternContainer
@@ -20,6 +22,7 @@ import com.example.engine.StitchPattern
 import com.example.engine.StraightenHVOptions
 import com.example.engine.TraceParams
 import com.example.engine.TracePreviewMode
+import com.example.engine.VectorGeometry
 import com.example.engine.VectorObject
 import com.example.engine.VectorTraceResult
 import com.example.i18n.AppLanguage
@@ -27,6 +30,16 @@ import com.example.library.GitHubTemplateItem
 import com.example.library.LibraryCategory
 import com.example.ui.theme.StudioAppearanceConfig
 import com.example.update.GitHubReleaseInfo
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class AreaTargetMode {
+    BASE_CANVAS,
+    ASK_USER,
+    FLOATING_LAYERS,
+}
 
 data class LoupeState(
     val active: Boolean = false,
@@ -119,7 +132,7 @@ data class EdgeCleanupUiState(
     val straightenOptions: StraightenHVOptions = StraightenHVOptions(),
     val clashOptions: ClashCloseOptions = ClashCloseOptions(),
     val viewMode: CleanupViewMode = CleanupViewMode.AFTER,
-    val zoomToFocus: Boolean = true,
+    val zoomToFocus: Boolean = false,
     val focusIndex: Int = 0,
     val focusPoints: List<Pair<Int, Int>> = emptyList(),
     val previewBitmap: ImageBitmap? = null,
@@ -194,11 +207,14 @@ data class StudioUiState(
     val objects: List<VectorObject> = emptyList(),
     val draftObject: VectorObject? = null,
     val selectedId: Int? = null,
+    val selectedIds: Set<Int> = emptySet(),
+    val endpointJoints: List<EndpointJoint> = emptyList(),
 
-    // Post-Draw Live Manipulation & Curve Endpoint Join Workflow
+    // Post-Draw Live Manipulation & Curve/Line Endpoint Join Workflow
     val pendingConfirmObjectId: Int? = null,
     val pendingCurveJoin: CurveJoinState? = null,
     val pinnedCurveHandleIds: Set<String> = emptySet(),
+    val disconnectJointCandidates: List<EndpointJoint>? = null,
 
     // Viewport transform
     val zoom: Float = 0.2f,
@@ -235,9 +251,11 @@ data class StudioUiState(
     val showPatternLibrary: Boolean = false,
     val editingPatternTarget: Pair<PatternContainer, StitchPattern?>? = null,
 
-    // Area Selection (Copy on Move/Mirror/Rotate; 2-second hold = Cut to Transparent)
+    // Area Selection (Copy on Move/Mirror/Rotate; 2-second hold = Cut to Transparent; Layer Detection Prompt)
     val areaSelection: AreaSelectionRect? = null,
     val draftAreaRect: AreaSelectionRect? = null,
+    val areaTargetMode: AreaTargetMode = AreaTargetMode.BASE_CANVAS,
+    val areaDetectedLayerIds: List<Int> = emptyList(),
     val hasTransparentCutouts: Boolean = false,
 
     // Import Overlay, Pixel Alignment & Save-to-Pattern Dialogs
@@ -307,9 +325,48 @@ data class StudioUiState(
     val selectedObject: VectorObject?
         get() = objects.firstOrNull { it.id == selectedId && !it.locked && !it.hidden }
 
+    val selectedObjects: List<VectorObject>
+        get() = if (selectedIds.isNotEmpty()) {
+            objects.filter { it.id in selectedIds && !it.locked && !it.hidden }
+        } else {
+            listOfNotNull(selectedObject)
+        }
+
     val pendingConfirmObject: VectorObject?
         get() = pendingConfirmObjectId?.let { id ->
             objects.firstOrNull { it.id == id && !it.locked && !it.hidden }
+        }
+
+    val hasActiveConfirmableWork: Boolean
+        get() = pendingConfirmObject != null || areaSelection != null
+
+    val persistentNeedlesCourses: Pair<Int, Int>?
+        get() {
+            val d = draftObject
+            if (d != null) return VectorGeometry.computeNeedlesAndCourses(d)
+            val p = pendingConfirmObject
+            if (p != null) return VectorGeometry.computeNeedlesAndCourses(p)
+            val da = draftAreaRect
+            if (da != null) return da.width to da.height
+            val a = areaSelection
+            if (a != null) {
+                if (areaTargetMode == AreaTargetMode.FLOATING_LAYERS && selectedObjects.isNotEmpty()) {
+                    val b = VectorGeometry.computeCombinedBounds(selectedObjects)
+                    if (b != null) {
+                        return b.width.roundToInt().coerceAtLeast(1) to b.height.roundToInt().coerceAtLeast(1)
+                    }
+                }
+                return a.width to a.height
+            }
+            return null
+        }
+
+    val persistentLineExtra: String?
+        get() {
+            val line = (draftObject ?: pendingConfirmObject) as? LineObj ?: return null
+            val len = hypot((line.x2 - line.x1).toDouble(), (line.y2 - line.y1).toDouble()).roundToInt()
+            val ang = (atan2((line.y2 - line.y1).toDouble(), (line.x2 - line.x1).toDouble()) * 180.0 / PI).roundToInt()
+            return "L:${len} · $ang°"
         }
 
     val activePatternFillSpec: PatternFillSpec?

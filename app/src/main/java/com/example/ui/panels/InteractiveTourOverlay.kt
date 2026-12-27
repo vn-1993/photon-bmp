@@ -70,7 +70,7 @@ enum class GuidedTourStep(
     FLOATING_TOOLS(
         stepNumber = 2,
         titleEs = "2/5 · Herramientas (y ayuda al mantener presionado)",
-        bodyEs = "Incluye dibujo, formas, Perfección, Vectorizar, Recortar y Capas. Arrástralo a cualquier lado o esquina: en esquina se abre en Modo Abanico y cada anillo gira de forma independiente con el dedo. Mantén presionada cualquier herramienta para ver su explicación y demo.",
+        bodyEs = "Incluye dibujo, formas, Refinar Bordes, Vectorizar, Recortar y Capas. Arrástralo a cualquier lado o esquina: en esquina se abre en Modo Abanico y cada anillo gira de forma independiente con el dedo. Mantén presionada cualquier herramienta para ver su explicación y demo.",
         actionHintEs = "Toca el botón iluminado para probarlo",
     ),
     FLOATING_COLORS(

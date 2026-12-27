@@ -135,14 +135,14 @@ fun EdgeCleanupDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("Refinar Bordes · 1:1 Pro"),
+                                text = tr("Refinar Bordes · Contornos Limpios"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = StudioOnSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${state.canvasWidth}×${state.canvasHeight} px · 1:1 · 0% anti-aliasing",
+                                text = "${state.canvasWidth}×${state.canvasHeight} px · 0% anti-aliasing",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -211,10 +211,9 @@ fun EdgeCleanupDialog(
                 ) {
                     val preview = ui.previewBitmap
                     if (preview != null) {
-                        val focusKey = "${ui.mode}_${ui.zoomToFocus}_${ui.focusIndex}"
                         ZoomableBitmapPreview(
                             bitmap = preview,
-                            previewKey = focusKey,
+                            previewKey = "edge_cleanup_session",
                             contentDescription = tr("Vista previa de limpieza"),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -259,23 +258,6 @@ fun EdgeCleanupDialog(
                             accent = PhotonAmber,
                             onClick = { viewModel.setEdgeCleanupViewMode(CleanupViewMode.BEFORE) },
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        CompactFilterChip(
-                            label = tr("Zoom cambio"),
-                            selected = ui.zoomToFocus,
-                            accent = PhotonCyan,
-                            leadingIcon = Icons.Filled.ZoomIn,
-                            onClick = { viewModel.toggleEdgeCleanupZoomToFocus() },
-                        )
-                        if (ui.focusPoints.size > 1) {
-                            CompactFilterChip(
-                                label = "${ui.focusIndex + 1}/${ui.focusPoints.size}",
-                                selected = false,
-                                accent = PhotonCyan,
-                                leadingIcon = Icons.AutoMirrored.Filled.NavigateNext,
-                                onClick = { viewModel.nextEdgeCleanupFocus() },
-                            )
-                        }
                     }
 
                     // Resumen numérico en vivo

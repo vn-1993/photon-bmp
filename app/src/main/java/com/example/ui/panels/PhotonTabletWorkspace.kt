@@ -196,7 +196,7 @@ fun PhotonTabletWorkspace(
                             InlineAreaSelectionBar(state = state, viewModel = viewModel)
                             Spacer(modifier = Modifier.height(6.dp))
                         }
-                        if (state.selectedObject != null) {
+                        if (state.selectedObjects.isNotEmpty() && state.areaTargetMode != com.example.studio.AreaTargetMode.ASK_USER) {
                             InlineSelectionQuickBar(state = state, viewModel = viewModel)
                         }
                     }
@@ -897,9 +897,17 @@ private fun PhotonTabletStatusBar(
                     )
                 }
                 val measure = state.measureText
-                if (measure != null) {
+                val agLabel = tr("ag")
+                val pasLabel = tr("pas")
+                val persistentMeasure = state.persistentNeedlesCourses?.let { (ag, pas) ->
+                    val base = "↔$ag $agLabel × ↕$pas $pasLabel"
+                    val extra = state.persistentLineExtra
+                    if (extra != null) "$base · $extra" else base
+                }
+                val effMeasure = persistentMeasure ?: measure
+                if (effMeasure != null) {
                     Text(
-                        text = measure,
+                        text = effMeasure,
                         style = MaterialTheme.typography.labelSmall,
                         color = PhotonEmerald,
                         modifier = Modifier.padding(start = 6.dp),

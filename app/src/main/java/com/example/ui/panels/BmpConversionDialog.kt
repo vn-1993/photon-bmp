@@ -182,7 +182,7 @@ fun BmpConversionDialog(
                 // Vista previa con zoom (pinch + pan, doble toque = restablecer, ⤢ = pantalla completa)
                 ZoomableBitmapPreview(
                     bitmap = conv.previewBitmap,
-                    previewKey = draft.sourceName + draft.slots.size.toString(),
+                    previewKey = "conv_${draft.sourceName}",
                     contentDescription = "Vista previa de la conversión",
                     modifier = Modifier
                         .fillMaxWidth()

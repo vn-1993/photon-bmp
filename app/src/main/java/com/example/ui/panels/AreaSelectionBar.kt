@@ -45,6 +45,7 @@ import com.example.engine.CropBounds
 import com.example.engine.DrawTool
 import com.example.engine.PhotonPalette
 import com.example.i18n.tr
+import com.example.studio.AreaTargetMode
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CadPanelBrush
@@ -81,9 +82,81 @@ fun InlineAreaSelectionBar(
     if (state.aligningOverlay != null) return
     val area = state.areaSelection
     if (area == null && state.tool != DrawTool.AREA_SELECT) return
+    if (area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) return
     var showPrecisionEditor by remember { mutableStateOf(false) }
 
     val barShape = RoundedCornerShape(12.dp)
+    if (area != null && state.areaTargetMode == AreaTargetMode.ASK_USER) {
+        val count = state.areaDetectedLayerIds.size
+        val layersDetectedTitle = tr("Capas detectadas en el área")
+        val whereWorkTitle = tr("¿Dónde deseas trabajar?")
+        val baseLabel = tr("Lienzo principal (quemadas)")
+        val overLabel = tr("Capas por encima")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .testTag("area_layer_choice_bar"),
+            shape = barShape,
+            color = Color.Transparent,
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(barShape)
+                    .background(CadPanelBrush)
+                    .border(width = 1.4.dp, color = PhotonCyan, shape = barShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "$layersDetectedTitle ($count) · $whereWorkTitle",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudioOnSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AreaActionChip(
+                        label = tr("Quitar"),
+                        icon = Icons.Filled.Close,
+                        accent = PhotonRose,
+                        selected = false,
+                        testTag = "btn_area_choice_cancel",
+                        onClick = { viewModel.clearAreaSelection() },
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AreaActionChip(
+                        label = baseLabel,
+                        icon = Icons.Filled.CropFree,
+                        accent = PhotonAmber,
+                        selected = true,
+                        testTag = "btn_area_choose_base",
+                        onClick = { viewModel.chooseAreaTargetBaseCanvas() },
+                    )
+                    AreaActionChip(
+                        label = "$overLabel ($count)",
+                        icon = Icons.Filled.ContentCopy,
+                        accent = PhotonEmerald,
+                        selected = true,
+                        testTag = "btn_area_choose_layers",
+                        onClick = { viewModel.chooseAreaTargetFloatingLayers() },
+                    )
+                }
+            }
+        }
+        return
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()

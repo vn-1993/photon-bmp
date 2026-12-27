@@ -508,7 +508,7 @@ fun PerfectionStudioDialog(
                         if (bmp != null) {
                             ZoomableBitmapPreview(
                                 bitmap = bmp,
-                                previewKey = "perfection_${workingW}x${workingH}_$previewRev",
+                                previewKey = "perfection_session",
                                 contentDescription = tr("Vista global"),
                                 showCheckerboard = backdrop == LayerBackdrop.CHECKER,
                                 showPixelGrid = true,

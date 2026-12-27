@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.i18n.tr
+import com.example.studio.AreaTargetMode
 import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.PhotonAmber
@@ -63,10 +64,27 @@ fun BoxScope.ShapeConfirmOverlay(
     endPadding: Dp = 74.dp,
     applyStatusBarPadding: Boolean = true,
 ) {
-    val pendingObj = state.pendingConfirmObject ?: return
+    val pendingObj = state.pendingConfirmObject
+    val area = state.areaSelection
+    val dimPair = state.persistentNeedlesCourses
+    val showConfirm = pendingObj != null || area != null
+    if (!showConfirm && dimPair == null) return
     val join = state.pendingCurveJoin
+    val agLabel = tr("ag")
+    val pasLabel = tr("pas")
+    val dimReadout = dimPair?.let { (ag, pas) ->
+        val base = "↔$ag $agLabel × ↕$pas $pasLabel"
+        val extra = state.persistentLineExtra
+        if (extra != null) "$base · $extra" else base
+    }
+    val confirmSubtitle = when {
+        pendingObj != null -> "${tr(pendingObj.displayName)} #${pendingObj.id}"
+        area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS ->
+            "${state.selectedObjects.size} ${tr("capas")}"
+        else -> tr("Selección de área")
+    }
 
-    // 1. Corner Confirm Button (Finish editing current curve/line/shape -> start new one next)
+    // 1. Corner Confirm Button + Persistent Needles × Courses Readout
     Column(
         modifier = Modifier
             .align(Alignment.TopEnd)
@@ -75,44 +93,64 @@ fun BoxScope.ShapeConfirmOverlay(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Surface(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("btn_confirm_pending_shape")
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { viewModel.confirmPendingObject() },
-            shape = RoundedCornerShape(10.dp),
-            color = PhotonEmerald,
-            border = BorderStroke(1.5.dp, StudioOnPrimary.copy(alpha = 0.85f)),
-            shadowElevation = 8.dp,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (showConfirm) {
+            Surface(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("btn_confirm_pending_shape")
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { viewModel.confirmActiveWork() },
+                shape = RoundedCornerShape(10.dp),
+                color = PhotonEmerald,
+                border = BorderStroke(1.5.dp, StudioOnPrimary.copy(alpha = 0.85f)),
+                shadowElevation = 8.dp,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = "${tr("Confirmar")} ${tr(pendingObj.displayName)}",
-                    tint = StudioOnPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Column {
-                    Text(
-                        text = tr("Confirmar"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudioOnPrimary,
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "${tr("Confirmar")} $confirmSubtitle",
+                        tint = StudioOnPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
-                    Text(
-                        text = "${tr(pendingObj.displayName)} #${pendingObj.id}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = StudioOnPrimary.copy(alpha = 0.88f),
-                    )
+                    Column {
+                        Text(
+                            text = tr("Confirmar"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StudioOnPrimary,
+                        )
+                        Text(
+                            text = confirmSubtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioOnPrimary.copy(alpha = 0.88f),
+                        )
+                    }
                 }
             }
         }
 
-        // Compact status badge when a curve join is already confirmed/pinned
+        // Persistent needles × courses badge — disappears ONLY when confirmed or tool changed
+        if (dimReadout != null) {
+            Surface(
+                modifier = Modifier.testTag("badge_persistent_needles_courses"),
+                shape = RoundedCornerShape(8.dp),
+                color = StudioSurfaceElevated,
+                border = BorderStroke(1.2.dp, PhotonEmerald),
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    text = dimReadout,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PhotonEmerald,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        // Compact status badge when a curve/line join is already confirmed/pinned
         if (join != null && join.confirmed && state.pinnedCurveHandleIds.isNotEmpty()) {
             Surface(
                 modifier = Modifier

@@ -161,7 +161,11 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             onBackToStudio = { cards.show(rootCards, "STUDIO") },
             onShowAndroidQr = { DesktopQrDialog(this).isVisible = true },
             onBatchCompress = { DesktopBatchCompressDialog(this).isVisible = true },
-            onPerfectionClick = { openPerfectionDialog() },
+            onEdgeCleanupClick = {
+                homePanel.setStudioOpen(true)
+                cards.show(rootCards, "STUDIO")
+                openCleanupDialog(DesktopCleanupMode.DEJAG)
+            },
         )
 
         val studioPanel = buildStudioPanel()
@@ -206,7 +210,6 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         topBar.add(barBtn("Rehacer") { redo() })
         topBar.add(barBtn("Ajustar") { canvasView.fitToScreen() })
         topBar.add(barBtn("Recortar", Color(2, 132, 199), Color(56, 189, 248)) { openCropDialog() })
-        topBar.add(barBtn("Perfección", Color(147, 51, 234), Color(216, 180, 254)) { openPerfectionDialog() })
         topBar.add(Box.createHorizontalStrut(4))
 
         // Botones estrella: Limpieza 1:1 (Refinar Bordes, Ortogonales H/V, Colisiones 8S) y Contorno
@@ -353,11 +356,6 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
                 })
                 add(Box.createVerticalStrut(3))
             }
-            add(FlatButton("Perfección", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254), cornerRadius = 8).apply {
-                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
-                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openPerfectionDialog() }
-            })
-            add(Box.createVerticalStrut(3))
             add(FlatButton("Refinar Bordes", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 8).apply {
                 maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
                 addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openCleanupDialog(DesktopCleanupMode.DEJAG) }
@@ -466,12 +464,15 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
 
     private fun setTool(t: DesktopTool) {
         activeTool = t
+        lastShapeDimHud = null
         for ((tool, btn) in toolButtons) {
             btn.fillColor = if (tool == t) Color(2, 132, 199) else Color(40, 50, 68)
             btn.strokeColor = if (tool == t) Color(56, 189, 248) else Color(66, 84, 114)
         }
         canvasView.cursor = if (t == DesktopTool.PAN) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
     }
+
+    private var lastShapeDimHud: String? = null
 
     private fun setActiveColor(idx: Int) {
         activeColorIdx = idx and 0xFF
@@ -543,7 +544,6 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         item("Nuevo lienzo") { showNewCanvasDialog() }
         item("Abrir archivo…") { showOpenFileDialog() }
         menu.addSeparator()
-        item("Perfección (Auto + Capas)") { openPerfectionDialog() }
         item("Refinar Bordes (De-jag)") { openCleanupDialog(DesktopCleanupMode.DEJAG) }
         item("Ortogonales H/V") { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) }
         item("Colisiones 8S") { openCleanupDialog(DesktopCleanupMode.CLASH) }
@@ -878,6 +878,8 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_O, KeyEvent.CTRL_DOWN_MASK), "open") { showOpenFileDialog() }
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save") { autoSaveBmpToPicturesPhoton() }
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_N, KeyEvent.CTRL_DOWN_MASK), "new") { showNewCanvasDialog() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "confirmShapeHud") { lastShapeDimHud = null; canvasView.repaint() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "clearShapeHud") { lastShapeDimHud = null; canvasView.repaint() }
     }
 
     private fun installDragAndDrop() {
@@ -982,6 +984,10 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
                                 DesktopTool.ELLIPSE -> DesktopDrawingEngine.drawEllipse(baseIdx, canvasW, canvasH, st.first, st.second, ix, iy, filled, strokeWidth, activeColorIdx, protectedColors, mirrorMode)
                                 else -> Unit
                             }
+                            val dw = max(1, kotlin.math.abs(ix - st.first))
+                            val dh = max(1, kotlin.math.abs(iy - st.second))
+                            lastShapeDimHud = "↔$dw ag × ↕$dh pas"
+                            updateCoordsHud(ix, iy)
                             refreshBackingImage()
                         }
                         else -> Unit
@@ -1021,7 +1027,8 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
                 val c = DesktopPalette.colorForIndex(baseIdx[iy * canvasW + ix].toInt() and 0xFF)
                 "#${c.idx} ${c.name}"
             } else "—"
-            coordsLabel.text = "${canvasW}×${canvasH} | ${(zoom * 100).roundToInt()}% | X:$ix, Y:$iy | $idxStr"
+            val dimSuffix = lastShapeDimHud?.let { " | $it" } ?: ""
+            coordsLabel.text = "${canvasW}×${canvasH} | ${(zoom * 100).roundToInt()}% | X:$ix, Y:$iy | $idxStr$dimSuffix"
             mobileZoomBtn.text = "${(zoom * 100).roundToInt()}%"
         }
 

@@ -36,7 +36,7 @@ class DesktopHomePanel(
     private val onBackToStudio: () -> Unit,
     private val onShowAndroidQr: () -> Unit = {},
     private val onBatchCompress: () -> Unit = {},
-    private val onPerfectionClick: () -> Unit = {},
+    private val onEdgeCleanupClick: () -> Unit = {},
 ) : JPanel(BorderLayout()) {
 
     private var allFiles: List<File> = emptyList()
@@ -83,8 +83,8 @@ class DesktopHomePanel(
         val folderBtn = FlatButton("Elegir carpeta…", bg = Color(44, 56, 76)).apply {
             addActionListener { chooseFolder() }
         }
-        val perfBtn = FlatButton("Perfección", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254)).apply {
-            addActionListener { onPerfectionClick() }
+        val refineBtn = FlatButton("Refinar Bordes", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248)).apply {
+            addActionListener { onEdgeCleanupClick() }
         }
         val batchBtn = FlatButton("Comprimir Lote (RLE8)", bg = Color(15, 118, 110), borderColor = Color(45, 212, 191)).apply {
             addActionListener { onBatchCompress() }
@@ -95,7 +95,7 @@ class DesktopHomePanel(
         val refreshBtn = FlatButton("Actualizar", bg = Color(44, 56, 76)).apply {
             addActionListener { scanLocalFiles() }
         }
-        rightActions.add(folderBtn); rightActions.add(perfBtn); rightActions.add(batchBtn)
+        rightActions.add(folderBtn); rightActions.add(refineBtn); rightActions.add(batchBtn)
         rightActions.add(qrBtn); rightActions.add(backBtn); rightActions.add(refreshBtn)
         titleRow.add(brand, BorderLayout.WEST)
         titleRow.add(rightActions, BorderLayout.EAST)

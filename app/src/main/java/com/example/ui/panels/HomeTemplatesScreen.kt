@@ -228,7 +228,7 @@ fun HomeTemplatesScreen(
     onOpenBmpClick: () -> Unit,
     onGalleryClick: () -> Unit = {},
     onPickFolderClick: () -> Unit = {},
-    onPerfectionClick: () -> Unit = {},
+    onEdgeCleanupClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -366,7 +366,7 @@ fun HomeTemplatesScreen(
                     }
                 }
 
-                // 2. Accesos pro: Perfección | Vectorizar | Comprimir
+                // 2. Accesos pro: Refinar Bordes | Vectorizar | Comprimir
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -374,12 +374,12 @@ fun HomeTemplatesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     HomeProActionChip(
-                        title = tr("Perfección"),
-                        icon = Icons.Filled.AutoAwesome,
-                        accent = PhotonFuchsia,
-                        testTag = "btn_home_perfection",
+                        title = tr("Refinar Bordes"),
+                        icon = Icons.Filled.AutoFixHigh,
+                        accent = PhotonEmerald,
+                        testTag = "btn_home_edge_cleanup",
                         modifier = Modifier.weight(1f),
-                        onClick = onPerfectionClick,
+                        onClick = onEdgeCleanupClick,
                     )
                     HomeProActionChip(
                         title = tr("Vectorizar"),

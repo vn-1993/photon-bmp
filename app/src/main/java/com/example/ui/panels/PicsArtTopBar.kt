@@ -267,7 +267,14 @@ fun BoxScope.PicsArtTopBar(
                     style = MaterialTheme.typography.labelSmall,
                     color = StudioOnSurface,
                 )
-                val measure = state.measureText
+                val agLabel = tr("ag")
+                val pasLabel = tr("pas")
+                val persistentMeasure = state.persistentNeedlesCourses?.let { (ag, pas) ->
+                    val base = "↔$ag $agLabel × ↕$pas $pasLabel"
+                    val extra = state.persistentLineExtra
+                    if (extra != null) "$base · $extra" else base
+                }
+                val measure = persistentMeasure ?: state.measureText
                 if (measure != null) {
                     Box(
                         modifier = Modifier

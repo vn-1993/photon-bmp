@@ -21,8 +21,8 @@ android {
     applicationId = "dev.frijol.photonbmp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 31
-    versionName = "31.0-v22"
+    versionCode = 32
+    versionName = "32.0-v23"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

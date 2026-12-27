@@ -46,12 +46,12 @@ class DesktopCleanupDialog(
     private val protectedColors: Set<Int>,
     initialMode: DesktopCleanupMode = DesktopCleanupMode.DEJAG,
     private val onApply: (ByteArray, String) -> Unit,
-) : JDialog(owner, "Limpieza 1:1 · Dentado, Rectas H/V y Choques 8S", true) {
+) : JDialog(owner, "Refinar Bordes · Dentado, Ortogonales H/V y Colisiones 8S", true) {
 
     private val canvasColors = DesktopEdgeCleanupEngine.detectCanvasColors(srcIdx, 20).map { it.first }
     private var mode = initialMode
     private var viewMode = DesktopCleanupView.AFTER
-    private var zoomToFocus = true
+    private var zoomToFocus = false
     private var focusIndex = 0
     private var lastResult: DesktopCleanupResult? = null
     private var workerGen = 0
@@ -64,8 +64,7 @@ class DesktopCleanupDialog(
     private val previewPanel = ZoomableImagePanel()
     private val statsLabel = JLabel("Calculando vista previa…")
     private val applyBtn = FlatButton("Aplicar al BMP", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153))
-    private val nextFocusBtn = FlatButton("Siguiente zona >", bg = Color(46, 56, 74))
-    private val zoomCheck = JCheckBox("Zoom cambio", true)
+    private val resetZoomBtn = FlatButton("100% / Encajar", bg = Color(46, 56, 74))
     private val tabs = JTabbedPane()
 
     init {
@@ -101,23 +100,9 @@ class DesktopCleanupDialog(
         btnBefore.addActionListener { viewMode = DesktopCleanupView.BEFORE; refreshViewBtns(); rerenderPreviewOnly() }
         refreshViewBtns()
 
-        zoomCheck.apply {
-            isOpaque = false; foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 12)
-            addActionListener { zoomToFocus = isSelected; rerenderPreviewOnly() }
-        }
-        nextFocusBtn.apply {
-            isEnabled = false
-            addActionListener {
-                val pts = lastResult?.focusPoints ?: return@addActionListener
-                if (pts.size > 1) {
-                    focusIndex = (focusIndex + 1) % pts.size
-                    zoomToFocus = true; zoomCheck.isSelected = true
-                    rerenderPreviewOnly()
-                }
-            }
-        }
+        resetZoomBtn.addActionListener { previewPanel.resetView() }
         viewBar.add(btnAfter); viewBar.add(btnDiff); viewBar.add(btnBefore)
-        viewBar.add(zoomCheck); viewBar.add(nextFocusBtn)
+        viewBar.add(resetZoomBtn)
 
         statsLabel.foreground = Color(110, 231, 183)
         statsLabel.font = Font("Segoe UI", Font.BOLD, 12)
@@ -353,8 +338,6 @@ class DesktopCleanupDialog(
                 focusIndex = 0
                 previewPanel.setImage(img)
                 applyBtn.isEnabled = res.changedPixels > 0
-                nextFocusBtn.isEnabled = res.focusPoints.size > 1
-                nextFocusBtn.text = if (res.focusPoints.size > 1) "Zona 1/${res.focusPoints.size} ▶" else "Siguiente zona ▶"
                 statsLabel.text = when {
                     res.changedPixels == 0 -> "Sin cambios con esta configuración"
                     m == DesktopCleanupMode.CLASH -> "Choques cerrados: ${res.regionsAffected} bloques · ${res.changedPixels} px"
@@ -371,11 +354,10 @@ class DesktopCleanupDialog(
             srcIdx, res.indices, res.diffMask, width, height, palette, viewMode, zoomToFocus, pt
         )
         previewPanel.setImage(img)
-        if (res.focusPoints.size > 1) nextFocusBtn.text = "Zona ${focusIndex + 1}/${res.focusPoints.size} ▶"
     }
 }
 
-/** Panel ligero con zoom de rueda del mouse y arrastre para inspeccionar el preview al píxel. */
+/** Panel ligero con zoom de rueda del mouse (hasta 80× hacia el cursor) y arrastre; conserva zoom/pan en ajustes en vivo. */
 class ZoomableImagePanel : JPanel() {
     private var img: BufferedImage? = null
     private var zoom = 1.0
@@ -388,7 +370,15 @@ class ZoomableImagePanel : JPanel() {
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         addMouseWheelListener { e ->
             val factor = if (e.wheelRotation < 0) 1.25 else 1.0 / 1.25
-            zoom = (zoom * factor).coerceIn(0.4, 24.0)
+            val oldZoom = zoom
+            val newZoom = (zoom * factor).coerceIn(0.4, 80.0)
+            val cx = width / 2.0
+            val cy = height / 2.0
+            val relX = e.x - cx
+            val relY = e.y - cy
+            panX = relX - (relX - panX) * (newZoom / oldZoom)
+            panY = relY - (relY - panY) * (newZoom / oldZoom)
+            zoom = newZoom
             repaint()
         }
         val ma = object : MouseAdapter() {
@@ -400,13 +390,26 @@ class ZoomableImagePanel : JPanel() {
                 dragStart = e.x to e.y; repaint()
             }
             override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2) { zoom = 1.0; panX = 0.0; panY = 0.0; repaint() }
+                if (e.clickCount == 2) resetView()
             }
         }
         addMouseListener(ma); addMouseMotionListener(ma)
     }
 
+    fun resetView() {
+        zoom = 1.0
+        panX = 0.0
+        panY = 0.0
+        repaint()
+    }
+
     fun setImage(newImg: BufferedImage) {
+        val prev = img
+        if (prev != null && (prev.width != newImg.width || prev.height != newImg.height)) {
+            zoom = 1.0
+            panX = 0.0
+            panY = 0.0
+        }
         img = newImg
         repaint()
     }
@@ -417,10 +420,34 @@ class ZoomableImagePanel : JPanel() {
         val g2 = g as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
         val fit = min(width.toDouble() / max(1, b.width), height.toDouble() / max(1, b.height)) * 0.96
-        val drawW = (b.width * fit * zoom).toInt()
-        val drawH = (b.height * fit * zoom).toInt()
+        val effPx = fit * zoom
+        val drawW = (b.width * effPx).toInt()
+        val drawH = (b.height * effPx).toInt()
         val dx = ((width - drawW) / 2.0 + panX).toInt()
         val dy = ((height - drawH) / 2.0 + panY).toInt()
         g2.drawImage(b, dx, dy, drawW, drawH, null)
+
+        // Cuadrícula de píxeles automática cuando cada píxel mide >= 6 px en pantalla
+        if (effPx >= 6.0) {
+            val visX0 = max(0, kotlin.math.floor((0.0 - dx) / effPx).toInt())
+            val visX1 = min(b.width, kotlin.math.ceil((width - dx) / effPx).toInt())
+            val visY0 = max(0, kotlin.math.floor((0.0 - dy) / effPx).toInt())
+            val visY1 = min(b.height, kotlin.math.ceil((height - dy) / effPx).toInt())
+            if ((visX1 - visX0) <= 220 && (visY1 - visY0) <= 220) {
+                g2.color = Color(100, 116, 139, 92)
+                val yTop = max(0, dy)
+                val yBot = min(height, dy + drawH)
+                val xLeft = max(0, dx)
+                val xRight = min(width, dx + drawW)
+                for (px in visX0..visX1) {
+                    val sx = (dx + px * effPx).toInt()
+                    g2.drawLine(sx, yTop, sx, yBot)
+                }
+                for (py in visY0..visY1) {
+                    val sy = (dy + py * effPx).toInt()
+                    g2.drawLine(xLeft, sy, xRight, sy)
+                }
+            }
+        }
     }
 }

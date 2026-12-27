@@ -5,9 +5,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,8 +71,8 @@ fun ZoomableBitmapPreview(
     showCheckerboard: Boolean = true,
     showPixelGrid: Boolean = true,
 ) {
-    var scale by remember(previewKey) { mutableFloatStateOf(1f) }
-    var offset by remember(previewKey) { mutableStateOf(Offset.Zero) }
+    var scale by remember(previewKey, bitmap.width, bitmap.height) { mutableFloatStateOf(1f) }
+    var offset by remember(previewKey, bitmap.width, bitmap.height) { mutableStateOf(Offset.Zero) }
     var showFullscreen by remember(previewKey) { mutableStateOf(false) }
 
     Box(
@@ -78,13 +81,13 @@ fun ZoomableBitmapPreview(
             .border(1.dp, PhotonCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
             .background(StudioBackground)
             .clipToBounds()
-            .pointerInput(previewKey) {
+            .pointerInput(previewKey, bitmap.width, bitmap.height) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(0.5f, 80f)
                     offset += pan
                 }
             }
-            .pointerInput(previewKey) {
+            .pointerInput(previewKey, bitmap.width, bitmap.height) {
                 detectTapGestures(onDoubleTap = {
                     scale = 1f
                     offset = Offset.Zero
@@ -120,20 +123,44 @@ fun ZoomableBitmapPreview(
                 modifier = Modifier.matchParentSize(),
             )
         }
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = StudioSurfaceElevated,
-            border = BorderStroke(1.dp, StudioBorder),
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "${(scale * 100).roundToInt()}% · ${tr("doble toque = restablecer")}",
-                style = MaterialTheme.typography.labelSmall,
-                color = PhotonCyan,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = StudioSurfaceElevated,
+                border = BorderStroke(1.dp, StudioBorder),
+            ) {
+                Text(
+                    text = "${(scale * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PhotonCyan,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = StudioSurfaceElevated,
+                border = BorderStroke(1.dp, PhotonCyan.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        scale = 1f
+                        offset = Offset.Zero
+                    }
+                    .testTag("zoomable_preview_reset"),
+            ) {
+                Text(
+                    text = "100%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PhotonCyan,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
         }
         IconButton(
             onClick = { showFullscreen = true },
@@ -166,6 +193,12 @@ fun ZoomableBitmapPreview(
             contentDescription = contentDescription,
             showCheckerboard = showCheckerboard,
             showPixelGrid = showPixelGrid,
+            initialScale = scale,
+            initialOffset = offset,
+            onTransformChanged = { s, o ->
+                scale = s
+                offset = o
+            },
             onDismiss = { showFullscreen = false },
         )
     }
@@ -178,10 +211,13 @@ fun ZoomableBitmapFullscreenDialog(
     contentDescription: String = "Vista previa",
     showCheckerboard: Boolean = true,
     showPixelGrid: Boolean = true,
+    initialScale: Float = 1f,
+    initialOffset: Offset = Offset.Zero,
+    onTransformChanged: ((Float, Offset) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(bitmap.width, bitmap.height) { mutableFloatStateOf(initialScale) }
+    var offset by remember(bitmap.width, bitmap.height) { mutableStateOf(initialOffset) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -191,16 +227,18 @@ fun ZoomableBitmapFullscreenDialog(
                 .fillMaxSize()
                 .background(StudioBackground)
                 .clipToBounds()
-                .pointerInput(Unit) {
+                .pointerInput(bitmap.width, bitmap.height) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         scale = (scale * zoom).coerceIn(0.5f, 80f)
                         offset += pan
+                        onTransformChanged?.invoke(scale, offset)
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(bitmap.width, bitmap.height) {
                     detectTapGestures(onDoubleTap = {
                         scale = 1f
                         offset = Offset.Zero
+                        onTransformChanged?.invoke(scale, offset)
                     })
                 }
                 .testTag("zoomable_preview_fullscreen"),

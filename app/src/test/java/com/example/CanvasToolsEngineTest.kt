@@ -3,13 +3,24 @@ package com.example
 import com.example.engine.BmpCodec
 import com.example.engine.CanvasCropEngine
 import com.example.engine.CropBounds
+import com.example.engine.CurveObj
+import com.example.engine.EndpointJoint
+import com.example.engine.FreehandObj
 import com.example.engine.LayerBackdrop
+import com.example.engine.LineObj
+import com.example.engine.PathSegment
 import com.example.engine.PerfectionConfig
 import com.example.engine.PerfectionEngine
 import com.example.engine.PhotonPalette
+import com.example.engine.RectObj
+import com.example.engine.Vec2
+import com.example.engine.VectorGeometry
+import com.example.engine.VectorPathObj
+import com.example.engine.VectorSubpath
 import com.example.ui.panels.MagneticAnchor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -138,5 +149,122 @@ class CanvasToolsEngineTest {
         val pal = PhotonPalette.buildMasterPalette(null)
         val argb = PerfectionEngine.compositeColorLayersToArgb(src, w, h, pal, hideRed, LayerBackdrop.WHITE)
         assertEquals(0xFFFFFFFF.toInt(), argb[12 * w + 26])
+    }
+
+    @Test
+    fun lineAndCurveEndpoints_snapJoinAndDisconnectSingleJoint() {
+        val line1 = LineObj(id = 1, colorIdx = 1, strokeWidth = 2, x1 = 10f, y1 = 10f, x2 = 100f, y2 = 100f)
+        val curve2 = CurveObj(id = 2, colorIdx = 3, strokeWidth = 2, x1 = 100f, y1 = 100f, cx = 140f, cy = 60f, x2 = 200f, y2 = 100f)
+        val line3 = LineObj(id = 3, colorIdx = 4, strokeWidth = 2, x1 = 200f, y1 = 100f, x2 = 260f, y2 = 140f)
+        val all = listOf(line1, curve2, line3)
+
+        val snap = VectorGeometry.findNearestCurveEndpoint(105f, 97f, all, excludeObjId = 99, maxDistImg = 15f)
+        assertNotNull(snap)
+        assertEquals(100f, snap!!.x, 0.01f)
+        assertEquals(100f, snap.y, 0.01f)
+
+        val moved = VectorGeometry.withEndpointCoords(line1, "p2", 120f, 110f)
+        assertEquals(Vec2(120f, 110f), VectorGeometry.getEndpointCoords(moved, "p2"))
+
+        val j12 = EndpointJoint(id = 1, objAId = 1, handleA = "p2", objBId = 2, handleB = "p1")
+        val j23 = EndpointJoint(id = 2, objAId = 2, handleA = "p2", objBId = 3, handleB = "p1")
+        val valid = setOf(1, 2, 3)
+
+        assertEquals(setOf(1, 2, 3), VectorGeometry.findJointConnectedIds(setOf(1), listOf(j12, j23), valid))
+        // Disconnecting ONLY j12 leaves 2-3 connected and isolates 1
+        assertEquals(setOf(1), VectorGeometry.findJointConnectedIds(setOf(1), listOf(j23), valid))
+        assertEquals(setOf(2, 3), VectorGeometry.findJointConnectedIds(setOf(2), listOf(j23), valid))
+    }
+
+    @Test
+    fun objectGroupingAndGroupTransforms_preserveRelativeLayout() {
+        val line = LineObj(id = 1, colorIdx = 1, strokeWidth = 2, groupId = 7, x1 = 0f, y1 = 0f, x2 = 40f, y2 = 0f)
+        val vec = VectorPathObj(
+            id = 2,
+            name = "Logo",
+            colorIdx = 3,
+            groupId = 7,
+            subpaths = listOf(
+                VectorSubpath(0f, 0f, listOf(PathSegment(20f, 0f), PathSegment(20f, 20f), PathSegment(0f, 20f)), closed = true)
+            ),
+            x = 20f,
+            y = 10f,
+            w = 20f,
+            h = 20f,
+            origW = 20f,
+            origH = 20f,
+        )
+        val bounds = VectorGeometry.computeCombinedBounds(listOf(line, vec))!!
+        assertEquals(0f, bounds.left, 0.01f)
+        assertEquals(0f, bounds.top, 0.01f)
+        assertEquals(40f, bounds.right, 0.01f)
+        assertEquals(30f, bounds.bottom, 0.01f)
+
+        val flipped = VectorGeometry.flipObjectsHorizontalAroundCenter(listOf(line, vec))
+        val flippedLine = flipped[0] as LineObj
+        val flippedVec = flipped[1] as VectorPathObj
+        assertEquals(40f, flippedLine.x1, 0.01f)
+        assertEquals(0f, flippedLine.x2, 0.01f)
+        assertTrue(flippedVec.flippedX)
+
+        val rotated = VectorGeometry.rotateObjectsAroundCenter(listOf(line, vec), (Math.PI / 2.0).toFloat())
+        val rotBounds = VectorGeometry.computeCombinedBounds(rotated)!!
+        assertEquals(bounds.centerX, rotBounds.centerX, 1.5f)
+        assertEquals(bounds.centerY, rotBounds.centerY, 1.5f)
+    }
+
+    @Test
+    fun areaSelectionLayerIntersection_detectsIntersectingLayersOnly() {
+        val insideLine = LineObj(id = 1, colorIdx = 1, strokeWidth = 2, x1 = 10f, y1 = 10f, x2 = 80f, y2 = 80f)
+        val outsideLine = LineObj(id = 2, colorIdx = 1, strokeWidth = 2, x1 = 200f, y1 = 200f, x2 = 250f, y2 = 250f)
+        val hiddenCurve = CurveObj(id = 3, colorIdx = 2, strokeWidth = 2, hidden = true, x1 = 20f, y1 = 20f, cx = 50f, cy = 10f, x2 = 60f, y2 = 60f)
+        val lockedRect = RectObj(id = 4, colorIdx = 3, strokeWidth = 2, locked = true, x = 20f, y = 20f, w = 30f, h = 30f)
+        val vec = VectorPathObj(
+            id = 5,
+            colorIdx = 4,
+            subpaths = listOf(VectorSubpath(0f, 0f, listOf(PathSegment(10f, 0f), PathSegment(10f, 10f)), closed = true)),
+            x = 40f,
+            y = 40f,
+            w = 30f,
+            h = 30f,
+            origW = 10f,
+            origH = 10f,
+        )
+        val hits = VectorGeometry.findObjectsIntersectingRect(
+            objects = listOf(insideLine, outsideLine, hiddenCurve, lockedRect, vec),
+            left = 0f,
+            top = 0f,
+            right = 100f,
+            bottom = 100f,
+        )
+        assertEquals(listOf(1, 5), hits.map { it.id })
+    }
+
+    @Test
+    fun needlesAndCoursesReadout_computesExactDimensionsForAllShapes() {
+        val rect = RectObj(id = 1, colorIdx = 1, strokeWidth = 2, x = 0f, y = 0f, w = 268f, h = 845f)
+        assertEquals(268 to 845, VectorGeometry.computeNeedlesAndCourses(rect))
+
+        val diagLine = LineObj(id = 2, colorIdx = 1, strokeWidth = 4, x1 = 10f, y1 = 20f, x2 = 110f, y2 = 220f)
+        assertEquals(100 to 200, VectorGeometry.computeNeedlesAndCourses(diagLine))
+
+        val vertLine = LineObj(id = 3, colorIdx = 1, strokeWidth = 6, x1 = 50f, y1 = 0f, x2 = 50f, y2 = 120f)
+        assertEquals(6 to 120, VectorGeometry.computeNeedlesAndCourses(vertLine))
+
+        val fh = FreehandObj(
+            id = 4,
+            colorIdx = 1,
+            strokeWidth = 2,
+            pts = listOf(Vec2(10f, 10f), Vec2(45f, 30f), Vec2(60f, 90f)),
+            x = 10f,
+            y = 10f,
+            w = 50f,
+            h = 80f,
+            origCx = 35f,
+            origCy = 50f,
+            origW = 50f,
+            origH = 80f,
+        )
+        assertEquals(50 to 80, VectorGeometry.computeNeedlesAndCourses(fh))
     }
 }

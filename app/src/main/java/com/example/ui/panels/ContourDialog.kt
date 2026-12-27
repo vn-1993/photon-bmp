@@ -160,7 +160,7 @@ fun ContourDialog(
                 if (preview != null) {
                     ZoomableBitmapPreview(
                         bitmap = preview,
-                        previewKey = "contour_${cu.targetIdx}",
+                        previewKey = "contour_session",
                         contentDescription = "Vista previa del contorno",
                         modifier = Modifier
                             .fillMaxWidth()

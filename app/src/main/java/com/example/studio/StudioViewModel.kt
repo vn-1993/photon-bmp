@@ -35,6 +35,7 @@ import com.example.engine.DejagOptions
 import com.example.engine.DrawTool
 import com.example.engine.EdgeCleanupEngine
 import com.example.engine.EdgeCleanupMode
+import com.example.engine.EndpointJoint
 import com.example.engine.EllipseObj
 import com.example.engine.FreehandObj
 import com.example.engine.HardRasterizer
@@ -101,6 +102,8 @@ private data class HistoryEntry(
     val selectedId: Int?,
     val baseIdxSnapshot: ByteArray?,
     val baseTransparentSnapshot: BooleanArray? = null,
+    val selectedIds: Set<Int> = emptySet(),
+    val endpointJoints: List<EndpointJoint> = emptyList(),
 )
 
 class StudioViewModel : ViewModel() {
@@ -125,6 +128,8 @@ class StudioViewModel : ViewModel() {
     private var repoLoaded: Boolean = false
 
     private var nextId: Int = 1
+    private var nextGroupId: Int = 1
+    private var nextJointId: Int = 1
     // Contorno (v6): buffer compuesto sobre el que trabaja el modal + generación anti-obsoleta
     private var contourBase: ByteArray? = null
     private var contourBaseTransparent: BooleanArray? = null
@@ -147,6 +152,7 @@ class StudioViewModel : ViewModel() {
     private var hasAutoFitted: Boolean = false
     private var toastJob: Job? = null
     private var draftStartJoinCandidate: CurveJoinState? = null
+    private var queuedSecondJoinCandidate: CurveJoinState? = null
 
     init {
         createBlankCanvas(
@@ -265,6 +271,8 @@ class StudioViewModel : ViewModel() {
             backingBitmap = result.third
             backingProtectedBitmap = null
             nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
             history.clear()
             historyPos = -1
 
@@ -279,11 +287,16 @@ class StudioViewModel : ViewModel() {
                     objects = emptyList(),
                     draftObject = null,
                     selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = false,
                     isBusy = false,
                 )
@@ -340,6 +353,8 @@ class StudioViewModel : ViewModel() {
             backingBitmap = bmp
             backingProtectedBitmap = null
             nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
             history.clear()
             historyPos = -1
 
@@ -354,11 +369,16 @@ class StudioViewModel : ViewModel() {
                     objects = emptyList(),
                     draftObject = null,
                     selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = false,
                     showHomeScreen = false,
                     hasEnteredStudio = true,
@@ -680,15 +700,17 @@ class StudioViewModel : ViewModel() {
             for (xx in l until r) counts[comp[ro + xx].toInt() and 0xFF]++
         }
         val detected = (0 until 256).filter { counts[it] > 0 }.sortedByDescending { counts[it] }.take(12)
+        val updatedRect = cur.copy(
+            x = l,
+            y = t,
+            width = newW,
+            height = newH,
+            detectedColors = detected,
+        )
         _uiState.update {
             it.copy(
-                areaSelection = cur.copy(
-                    x = l,
-                    y = t,
-                    width = newW,
-                    height = newH,
-                    detectedColors = detected,
-                )
+                areaSelection = updatedRect,
+                areaDetectedLayerIds = detectLayersForArea(st, updatedRect),
             )
         }
     }
@@ -1188,7 +1210,7 @@ class StudioViewModel : ViewModel() {
                     straightenOptions = StraightenHVOptions(protectedColors = prot),
                     clashOptions = ClashCloseOptions(protectedColors = prot),
                     viewMode = CleanupViewMode.AFTER,
-                    zoomToFocus = true,
+                    zoomToFocus = false,
                     working = true,
                 ),
             )
@@ -1304,7 +1326,7 @@ class StudioViewModel : ViewModel() {
         val cur = _uiState.value.edgeCleanupUi ?: return
         if (cur.focusPoints.size <= 1) return
         val nextIdx = (cur.focusIndex + 1) % cur.focusPoints.size
-        _uiState.update { it.copy(edgeCleanupUi = cur.copy(focusIndex = nextIdx, zoomToFocus = true)) }
+        _uiState.update { it.copy(edgeCleanupUi = cur.copy(focusIndex = nextIdx, zoomToFocus = false)) }
         rerenderEdgeCleanupPreviewOnly()
     }
 
@@ -2438,6 +2460,8 @@ class StudioViewModel : ViewModel() {
             backingBitmap = result.third
             backingProtectedBitmap = null
             nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
             history.clear()
             historyPos = -1
             _uiState.update {
@@ -2451,11 +2475,16 @@ class StudioViewModel : ViewModel() {
                     objects = emptyList(),
                     draftObject = null,
                     selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = false,
                     showHomeScreen = false,
                     hasEnteredStudio = true,
@@ -3177,6 +3206,8 @@ class StudioViewModel : ViewModel() {
             backingBitmap = result.third
             backingProtectedBitmap = null
             nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
             history.clear()
             historyPos = -1
 
@@ -3191,11 +3222,16 @@ class StudioViewModel : ViewModel() {
                     objects = emptyList(),
                     draftObject = null,
                     selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = false,
                     isBusy = false,
                 )
@@ -3337,6 +3373,8 @@ class StudioViewModel : ViewModel() {
             backingBitmap = bmp
             backingProtectedBitmap = null
             nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
             history.clear()
             historyPos = -1
 
@@ -3351,11 +3389,16 @@ class StudioViewModel : ViewModel() {
                     objects = emptyList(),
                     draftObject = null,
                     selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = false,
                     showHomeScreen = false,
                     hasEnteredStudio = true,
@@ -3875,6 +3918,57 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    private fun detectLayersForArea(st: StudioUiState, rect: AreaSelectionRect): List<Int> {
+        val hits = VectorGeometry.findObjectsIntersectingRect(
+            objects = st.objects,
+            left = rect.x.toFloat(),
+            top = rect.y.toFloat(),
+            right = rect.right.toFloat(),
+            bottom = rect.bottom.toFloat(),
+        )
+        if (hits.isEmpty()) return emptyList()
+        val hitGroups = hits.mapNotNull { it.groupId }.toSet()
+        val hitIds = hits.map { it.id }.toSet()
+        return st.objects
+            .filter { !it.hidden && !it.locked && (it.id in hitIds || (it.groupId != null && it.groupId in hitGroups)) }
+            .map { it.id }
+    }
+
+    fun chooseAreaTargetBaseCanvas() {
+        _uiState.update {
+            it.copy(
+                areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                selectedId = null,
+                selectedIds = emptySet(),
+            )
+        }
+    }
+
+    fun chooseAreaTargetFloatingLayers() {
+        val st = _uiState.value
+        val ids = st.areaDetectedLayerIds.filter { id ->
+            st.objects.any { it.id == id && !it.hidden && !it.locked }
+        }
+        if (ids.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
+                    selectedId = null,
+                    selectedIds = emptySet(),
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                areaTargetMode = AreaTargetMode.FLOATING_LAYERS,
+                selectedIds = ids.toSet(),
+                selectedId = ids.last(),
+            )
+        }
+    }
+
     fun commitDraftAreaSelection() {
         val st = _uiState.value
         val draft = st.draftAreaRect
@@ -3891,15 +3985,24 @@ class StudioViewModel : ViewModel() {
             transparentMask = baseTransparent,
         )
         val committed = draft.copy(detectedColors = detected)
+        val hitLayerIds = detectLayersForArea(st, committed)
+        val nextMode = if (hitLayerIds.isNotEmpty()) AreaTargetMode.ASK_USER else AreaTargetMode.BASE_CANVAS
         _uiState.update {
             it.copy(
                 areaSelection = committed,
                 draftAreaRect = null,
+                areaTargetMode = nextMode,
+                areaDetectedLayerIds = hitLayerIds,
                 selectedId = null,
+                selectedIds = emptySet(),
                 measureText = null,
             )
         }
-        showToast("Área ${committed.width}×${committed.height}px · Arrastra para COPIAR · Mantén 2s para CORTAR", 3200)
+        if (hitLayerIds.isNotEmpty()) {
+            showToast("Se detectaron ${hitLayerIds.size} capas en el área · Elige dónde trabajar", 3400)
+        } else {
+            showToast("Área ${committed.width}×${committed.height}px · Arrastra para COPIAR · Mantén 2s para CORTAR", 3200)
+        }
     }
 
     fun selectEntireCanvasArea() {
@@ -3920,15 +4023,25 @@ class StudioViewModel : ViewModel() {
             rect = fullRect,
             transparentMask = baseTransparent,
         )
+        val committed = fullRect.copy(detectedColors = detected)
+        val hitLayerIds = detectLayersForArea(st, committed)
+        val nextMode = if (hitLayerIds.isNotEmpty()) AreaTargetMode.ASK_USER else AreaTargetMode.BASE_CANVAS
         _uiState.update {
             it.copy(
                 tool = DrawTool.AREA_SELECT,
-                areaSelection = fullRect.copy(detectedColors = detected),
+                areaSelection = committed,
                 draftAreaRect = null,
+                areaTargetMode = nextMode,
+                areaDetectedLayerIds = hitLayerIds,
                 selectedId = null,
+                selectedIds = emptySet(),
             )
         }
-        showToast("Área entera seleccionada (${st.canvasWidth}×${st.canvasHeight}) · Elige color visible y pulsa Espejo H", 3200)
+        if (hitLayerIds.isNotEmpty()) {
+            showToast("Se detectaron ${hitLayerIds.size} capas en el área · Elige dónde trabajar", 3400)
+        } else {
+            showToast("Área entera seleccionada (${st.canvasWidth}×${st.canvasHeight}) · Elige color visible y pulsa Espejo H", 3200)
+        }
     }
 
     fun activateAreaCutMode() {
@@ -3965,10 +4078,14 @@ class StudioViewModel : ViewModel() {
     }
 
     fun clearAreaSelection() {
-        _uiState.update {
-            it.copy(
+        _uiState.update { st ->
+            st.copy(
                 areaSelection = null,
                 draftAreaRect = null,
+                areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                areaDetectedLayerIds = emptyList(),
+                selectedId = if (st.tool == DrawTool.AREA_SELECT) null else st.selectedId,
+                selectedIds = if (st.tool == DrawTool.AREA_SELECT) emptySet() else st.selectedIds,
                 measureText = null,
             )
         }
@@ -4407,18 +4524,30 @@ class StudioViewModel : ViewModel() {
     fun toggleRightDrawer(open: Boolean? = null) = _uiState.update { it.copy(rightDrawerOpen = open ?: !it.rightDrawerOpen) }
     fun setShowNewDialog(show: Boolean) = _uiState.update { it.copy(showNewDialog = show) }
     fun setTool(tool: DrawTool) {
-        val cancelsPendingFill = _uiState.value.tool != tool && _uiState.value.pendingFill != null
+        queuedSecondJoinCandidate = null
+        draftStartJoinCandidate = null
         _uiState.update { st ->
             if (st.tool == tool) st
-            else st.copy(
-                tool = tool,
-                pendingConfirmObjectId = null,
-                pendingCurveJoin = null,
-                pinnedCurveHandleIds = emptySet(),
-                pendingFill = null,
-            )
+            else {
+                val clearPendingSel = st.pendingConfirmObjectId != null && st.selectedId == st.pendingConfirmObjectId
+                val leavingArea = st.tool == DrawTool.AREA_SELECT && tool != DrawTool.AREA_SELECT
+                st.copy(
+                    tool = tool,
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    pendingFill = null,
+                    selectedId = if (clearPendingSel || leavingArea) null else st.selectedId,
+                    selectedIds = if (clearPendingSel || leavingArea) emptySet() else st.selectedIds,
+                    areaSelection = if (leavingArea) null else st.areaSelection,
+                    draftAreaRect = if (leavingArea) null else st.draftAreaRect,
+                    areaTargetMode = if (leavingArea) AreaTargetMode.BASE_CANVAS else st.areaTargetMode,
+                    areaDetectedLayerIds = if (leavingArea) emptyList() else st.areaDetectedLayerIds,
+                    loupe = st.loupe.copy(active = false),
+                    measureText = null,
+                )
+            }
         }
-        if (cancelsPendingFill) hideLoupeAndMeasure()
     }
     fun setPaletteMode(mode: PaletteMode) = _uiState.update { it.copy(paletteMode = mode) }
 
@@ -4445,9 +4574,9 @@ class StudioViewModel : ViewModel() {
     fun setStrokeWidth(width: Int) {
         val clamped = width.coerceIn(1, 120)
         _uiState.update { st ->
-            val selId = st.selectedId
-            val updated = if (selId != null) {
-                st.objects.map { o -> if (o.id == selId && !o.locked) o.withStrokeWidth(clamped) else o }
+            val targetIds = activeSelectedIds(st)
+            val updated = if (targetIds.isNotEmpty()) {
+                st.objects.map { o -> if (o.id in targetIds && !o.locked) o.withStrokeWidth(clamped) else o }
             } else {
                 st.objects
             }
@@ -4458,10 +4587,10 @@ class StudioViewModel : ViewModel() {
     fun setFilled(filled: Boolean) {
         var changedObj = false
         _uiState.update { st ->
-            val selId = st.selectedId
-            val updated = if (selId != null) {
+            val targetIds = activeSelectedIds(st)
+            val updated = if (targetIds.isNotEmpty()) {
                 st.objects.map { o ->
-                    if (o.id == selId && !o.locked && (o is RectObj || o is EllipseObj || o is TriangleObj)) {
+                    if (o.id in targetIds && !o.locked && (o is RectObj || o is EllipseObj || o is TriangleObj)) {
                         changedObj = true
                         o.withFilled(filled)
                     } else {
@@ -4506,9 +4635,10 @@ class StudioViewModel : ViewModel() {
                 )
                 val nextPatterns = st.patterns.map { if (it.id == updatedPat.id) updatedPat else it }
                 val spec = com.example.engine.PatternFillSpec(updatedPat, nextC1, nextC2, st.patternTransparentBg)
-                val nextObjs = if (applyToSelected && st.selectedId != null) {
+                val nextObjs = if (applyToSelected && st.selectedObjects.isNotEmpty()) {
+                    val targetIds = activeSelectedIds(st)
                     st.objects.map { o ->
-                        if (o.id == st.selectedId && !o.locked && o !is ImageOverlayObj) {
+                        if (o.id in targetIds && !o.locked && o !is ImageOverlayObj) {
                             modified = true
                             o.withPatternFill(spec)
                         } else {
@@ -4535,9 +4665,10 @@ class StudioViewModel : ViewModel() {
         var modified = false
         _uiState.update { st ->
             val selId = st.selectedId
-            val updated = if (applyToSelected && selId != null) {
+            val updated = if (applyToSelected && st.selectedObjects.isNotEmpty()) {
+                val targetIds = activeSelectedIds(st)
                 st.objects.map { o ->
-                    if (o.id == selId && !o.locked) {
+                    if (o.id in targetIds && !o.locked) {
                         modified = true
                         o.withColorIdx(color.idx).withPatternFill(null)
                     } else {
@@ -4737,25 +4868,47 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    private fun activeSelectedIds(st: StudioUiState): Set<Int> =
+        if (st.selectedIds.isNotEmpty()) {
+            st.objects.filter { it.id in st.selectedIds && !it.hidden && !it.locked }.map { it.id }.toSet()
+        } else {
+            val id = st.selectedId
+            if (id != null && st.objects.any { it.id == id && !it.hidden && !it.locked }) setOf(id) else emptySet()
+        }
+
     fun selectObjectById(id: Int?) {
+        val st0 = _uiState.value
         if (id != null) {
-            val obj = _uiState.value.objects.firstOrNull { it.id == id }
+            val obj = st0.objects.firstOrNull { it.id == id }
             if (obj?.locked == true) {
                 showToast("Objeto bloqueado — desbloquéalo en TOOLS o manteniendo 2s el color")
                 return
             }
+            val groupMembers = if (obj?.groupId != null) {
+                st0.objects.filter { !it.hidden && !it.locked && it.groupId == obj.groupId }.map { it.id }.toSet()
+            } else {
+                setOf(id)
+            }
+            _uiState.update { it.copy(selectedId = id, selectedIds = groupMembers) }
+        } else {
+            _uiState.update { it.copy(selectedId = null, selectedIds = emptySet()) }
         }
-        _uiState.update { it.copy(selectedId = id) }
     }
 
     fun selectObjectFromLayer(id: Int) {
-        val obj = _uiState.value.objects.firstOrNull { it.id == id } ?: return
+        val st0 = _uiState.value
+        val obj = st0.objects.firstOrNull { it.id == id } ?: return
         if (obj.locked) {
             showToast("Objeto bloqueado — toca el candado para desbloquearlo")
             return
         }
-        if (_uiState.value.pendingFill != null) cancelPendingFill()
-        _uiState.update { it.copy(selectedId = id, tool = DrawTool.SELECT) }
+        if (st0.pendingFill != null) cancelPendingFill()
+        val groupMembers = if (obj.groupId != null) {
+            st0.objects.filter { !it.hidden && !it.locked && it.groupId == obj.groupId }.map { it.id }.toSet()
+        } else {
+            setOf(id)
+        }
+        _uiState.update { it.copy(selectedId = id, selectedIds = groupMembers, tool = DrawTool.SELECT) }
     }
 
     fun startDraftObject(tool: DrawTool, startImg: Vec2, snapRadiusImg: Float = 0f): VectorObject? {
@@ -4765,17 +4918,40 @@ class StudioViewModel : ViewModel() {
         val ry = round(startImg.y)
         val patSpec = st.activePatternFillSpec
         draftStartJoinCandidate = null
+        queuedSecondJoinCandidate = null
         val draft: VectorObject = when (tool) {
-            DrawTool.LINE -> LineObj(
-                id = id,
-                colorIdx = st.colorIdx,
-                strokeWidth = st.strokeWidth,
-                patternFill = patSpec,
-                x1 = rx,
-                y1 = ry,
-                x2 = rx,
-                y2 = ry,
-            )
+            DrawTool.LINE -> {
+                val match = if (snapRadiusImg > 0f) {
+                    VectorGeometry.findNearestCurveEndpoint(rx, ry, st.objects, excludeObjId = id, maxDistImg = snapRadiusImg)
+                } else {
+                    null
+                }
+                val sx = match?.x ?: rx
+                val sy = match?.y ?: ry
+                if (match != null) {
+                    draftStartJoinCandidate = CurveJoinState(
+                        curveId = id,
+                        handleId = "p1",
+                        targetObjId = match.targetObjId,
+                        targetHandleId = match.targetHandleId,
+                        joinX = match.x,
+                        joinY = match.y,
+                        origX = rx,
+                        origY = ry,
+                        confirmed = false,
+                    )
+                }
+                LineObj(
+                    id = id,
+                    colorIdx = st.colorIdx,
+                    strokeWidth = st.strokeWidth,
+                    patternFill = patSpec,
+                    x1 = sx,
+                    y1 = sy,
+                    x2 = sx,
+                    y2 = sy,
+                )
+            }
             DrawTool.CURVE -> {
                 val match = if (snapRadiusImg > 0f) {
                     VectorGeometry.findNearestCurveEndpoint(rx, ry, st.objects, excludeObjId = id, maxDistImg = snapRadiusImg)
@@ -4970,6 +5146,7 @@ class StudioViewModel : ViewModel() {
 
     fun cancelDraft() {
         draftStartJoinCandidate = null
+        queuedSecondJoinCandidate = null
         _uiState.update { it.copy(draftObject = null, loupe = it.loupe.copy(active = false), measureText = null) }
     }
 
@@ -4978,6 +5155,7 @@ class StudioViewModel : ViewModel() {
         var draft = st.draftObject ?: return
         val startJoin = draftStartJoinCandidate
         draftStartJoinCandidate = null
+        queuedSecondJoinCandidate = null
 
         val valid = when (draft) {
             is LineObj -> hypot((draft.x2 - draft.x1).toDouble(), (draft.y2 - draft.y1).toDouble()) >= 2.0
@@ -4990,45 +5168,77 @@ class StudioViewModel : ViewModel() {
             return
         }
 
-        // Check if curve endpoint snapped at start (p1) or end (p2) to another curve/line
-        var detectedJoin: CurveJoinState? = null
-        if (draft is CurveObj) {
-            if (startJoin != null && startJoin.curveId == draft.id) {
-                detectedJoin = startJoin
-            } else if (snapRadiusImg > 0f) {
-                val endMatch = VectorGeometry.findNearestCurveEndpoint(
-                    x = draft.x2,
-                    y = draft.y2,
-                    objects = st.objects,
-                    excludeObjId = draft.id,
-                    maxDistImg = snapRadiusImg,
-                )
-                if (endMatch != null) {
-                    val origX2 = draft.x2
-                    val origY2 = draft.y2
-                    val mx = (draft.x1 + endMatch.x) / 2f
-                    val my = (draft.y1 + endMatch.y) / 2f
-                    val dx = endMatch.x - draft.x1
-                    val dy = endMatch.y - draft.y1
-                    draft = draft.copy(
-                        x2 = endMatch.x,
-                        y2 = endMatch.y,
-                        cx = round(mx - dy * 0.22f),
-                        cy = round(my + dx * 0.22f),
+        // Check if curve or line endpoint snapped at start (p1) and/or end (p2) to another curve/line
+        var endJoin: CurveJoinState? = null
+        if (snapRadiusImg > 0f) {
+            when (val cur = draft) {
+                is CurveObj -> {
+                    val endMatch = VectorGeometry.findNearestCurveEndpoint(
+                        x = cur.x2,
+                        y = cur.y2,
+                        objects = st.objects,
+                        excludeObjId = cur.id,
+                        maxDistImg = snapRadiusImg,
                     )
-                    detectedJoin = CurveJoinState(
-                        curveId = draft.id,
-                        handleId = "p2",
-                        targetObjId = endMatch.targetObjId,
-                        targetHandleId = endMatch.targetHandleId,
-                        joinX = endMatch.x,
-                        joinY = endMatch.y,
-                        origX = origX2,
-                        origY = origY2,
-                        confirmed = false,
-                    )
+                    if (endMatch != null) {
+                        val origX2 = cur.x2
+                        val origY2 = cur.y2
+                        val mx = (cur.x1 + endMatch.x) / 2f
+                        val my = (cur.y1 + endMatch.y) / 2f
+                        val dx = endMatch.x - cur.x1
+                        val dy = endMatch.y - cur.y1
+                        draft = cur.copy(
+                            x2 = endMatch.x,
+                            y2 = endMatch.y,
+                            cx = round(mx - dy * 0.22f),
+                            cy = round(my + dx * 0.22f),
+                        )
+                        endJoin = CurveJoinState(
+                            curveId = cur.id,
+                            handleId = "p2",
+                            targetObjId = endMatch.targetObjId,
+                            targetHandleId = endMatch.targetHandleId,
+                            joinX = endMatch.x,
+                            joinY = endMatch.y,
+                            origX = origX2,
+                            origY = origY2,
+                            confirmed = false,
+                        )
+                    }
                 }
+                is LineObj -> {
+                    val endMatch = VectorGeometry.findNearestCurveEndpoint(
+                        x = cur.x2,
+                        y = cur.y2,
+                        objects = st.objects,
+                        excludeObjId = cur.id,
+                        maxDistImg = snapRadiusImg,
+                    )
+                    if (endMatch != null) {
+                        val origX2 = cur.x2
+                        val origY2 = cur.y2
+                        draft = cur.copy(x2 = endMatch.x, y2 = endMatch.y)
+                        endJoin = CurveJoinState(
+                            curveId = cur.id,
+                            handleId = "p2",
+                            targetObjId = endMatch.targetObjId,
+                            targetHandleId = endMatch.targetHandleId,
+                            joinX = endMatch.x,
+                            joinY = endMatch.y,
+                            origX = origX2,
+                            origY = origY2,
+                            confirmed = false,
+                        )
+                    }
+                }
+                else -> Unit
             }
+        }
+
+        val validStartJoin = startJoin?.takeIf { it.curveId == draft.id }
+        val detectedJoin = validStartJoin ?: endJoin
+        if (validStartJoin != null && endJoin != null) {
+            queuedSecondJoinCandidate = endJoin
         }
 
         val added = ArrayList<VectorObject>(2)
@@ -5041,13 +5251,15 @@ class StudioViewModel : ViewModel() {
             draft is LineObj ||
             draft is RectObj ||
             draft is EllipseObj ||
-            draft is TriangleObj
+            draft is TriangleObj ||
+            draft is FreehandObj
 
         _uiState.update {
             it.copy(
                 objects = it.objects + added,
                 draftObject = null,
                 selectedId = draft.id,
+                selectedIds = setOf(draft.id),
                 pendingConfirmObjectId = if (entersLiveConfirm) draft.id else null,
                 pendingCurveJoin = detectedJoin,
                 pinnedCurveHandleIds = emptySet(),
@@ -5061,15 +5273,44 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    fun confirmActiveWork() {
+        val st = _uiState.value
+        if (st.pendingConfirmObjectId != null) {
+            confirmPendingObject()
+        } else if (st.areaSelection != null) {
+            confirmAreaSelection()
+        }
+    }
+
+    fun confirmAreaSelection() {
+        val st = _uiState.value
+        if (st.areaSelection == null) return
+        _uiState.update {
+            it.copy(
+                areaSelection = null,
+                draftAreaRect = null,
+                areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                areaDetectedLayerIds = emptyList(),
+                selectedId = null,
+                selectedIds = emptySet(),
+                loupe = it.loupe.copy(active = false),
+                measureText = null,
+            )
+        }
+        showToast("Selección confirmada", 2000)
+    }
+
     fun confirmPendingObject() {
         val st = _uiState.value
         if (st.pendingConfirmObjectId == null) return
+        queuedSecondJoinCandidate = null
         _uiState.update {
             it.copy(
                 pendingConfirmObjectId = null,
                 pendingCurveJoin = null,
                 pinnedCurveHandleIds = emptySet(),
                 selectedId = null,
+                selectedIds = emptySet(),
                 loupe = it.loupe.copy(active = false),
                 measureText = null,
             )
@@ -5085,9 +5326,11 @@ class StudioViewModel : ViewModel() {
         if (handleId != "p1" && handleId != "p2") return
         val st = _uiState.value
         if (handleId in st.pinnedCurveHandleIds) return
-        val curve = st.objects.firstOrNull { it.id == curveId } as? CurveObj ?: return
-        val curX = if (handleId == "p1") curve.x1 else curve.x2
-        val curY = if (handleId == "p1") curve.y1 else curve.y2
+        val obj = st.objects.firstOrNull { it.id == curveId } ?: return
+        if (obj !is CurveObj && obj !is LineObj) return
+        val ep = VectorGeometry.getEndpointCoords(obj, handleId) ?: return
+        val curX = ep.x
+        val curY = ep.y
         val match = VectorGeometry.findNearestCurveEndpoint(
             x = curX,
             y = curY,
@@ -5096,11 +5339,11 @@ class StudioViewModel : ViewModel() {
             maxDistImg = snapRadiusImg,
         )
         if (match != null) {
-            val snappedCurve = if (handleId == "p1") {
-                curve.copy(x1 = match.x, y1 = match.y)
-            } else {
-                curve.copy(x2 = match.x, y2 = match.y)
+            val alreadyJoined = st.endpointJoints.any { j ->
+                j.involvesEndpoint(curveId, handleId) && j.involvesEndpoint(match.targetObjId, match.targetHandleId)
             }
+            if (alreadyJoined) return
+            val snappedObj = VectorGeometry.withEndpointCoords(obj, handleId, match.x, match.y)
             val join = CurveJoinState(
                 curveId = curveId,
                 handleId = handleId,
@@ -5114,11 +5357,11 @@ class StudioViewModel : ViewModel() {
             )
             _uiState.update { s ->
                 s.copy(
-                    objects = s.objects.map { if (it.id == curveId) snappedCurve else it },
+                    objects = s.objects.map { if (it.id == curveId) snappedObj else it },
                     pendingCurveJoin = join,
                 )
             }
-            pushHistory("Aproximar unión curva")
+            pushHistory("Aproximar unión")
             showToast("Unión detectada · Confirma o anula la unión", 3200)
         } else if (st.pendingCurveJoin?.curveId == curveId && st.pendingCurveJoin.handleId == handleId && !st.pendingCurveJoin.confirmed) {
             _uiState.update { it.copy(pendingCurveJoin = null) }
@@ -5128,56 +5371,323 @@ class StudioViewModel : ViewModel() {
     fun confirmCurveJoin() {
         val st = _uiState.value
         val join = st.pendingCurveJoin ?: return
+        val alreadyExists = st.endpointJoints.any { j ->
+            j.involvesEndpoint(join.curveId, join.handleId) &&
+                j.involvesEndpoint(join.targetObjId, join.targetHandleId)
+        }
+        val nextJoints = if (alreadyExists) {
+            st.endpointJoints
+        } else {
+            st.endpointJoints + EndpointJoint(
+                id = nextJointId++,
+                objAId = join.curveId,
+                handleA = join.handleId,
+                objBId = join.targetObjId,
+                handleB = join.targetHandleId,
+            )
+        }
+        val nextPending = queuedSecondJoinCandidate?.also { queuedSecondJoinCandidate = null }
+            ?: join.copy(confirmed = true)
         _uiState.update {
             it.copy(
-                pendingCurveJoin = join.copy(confirmed = true),
+                endpointJoints = nextJoints,
+                pendingCurveJoin = nextPending,
                 pinnedCurveHandleIds = it.pinnedCurveHandleIds + join.handleId,
             )
         }
-        pushHistory("Confirmar unión curva")
-        showToast("Unión confirmada · Punto fijo, ajusta el resto de la curva", 3200)
+        pushHistory("Confirmar unión")
+        showToast("Unión confirmada · Punto fijo, ajusta el resto del trazo", 3200)
     }
 
     fun cancelCurveJoin() {
         val st = _uiState.value
         val join = st.pendingCurveJoin ?: return
-        val curve = st.objects.firstOrNull { it.id == join.curveId } as? CurveObj
-        val updatedCurve = if (curve != null) {
+        val obj = st.objects.firstOrNull { it.id == join.curveId }
+        val updatedObj = if (obj is CurveObj || obj is LineObj) {
             var freeX = join.origX
             var freeY = join.origY
-            // If the user started/dropped right on top of the target point, nudge slightly along curve so detachment is clear
             val distFromJoin = hypot((freeX - join.joinX).toDouble(), (freeY - join.joinY).toDouble()).toFloat()
             if (distFromJoin < 10f) {
-                val otherX = if (join.handleId == "p1") curve.x2 else curve.x1
-                val otherY = if (join.handleId == "p1") curve.y2 else curve.y1
-                val vx = otherX - join.joinX
-                val vy = otherY - join.joinY
+                val otherHandle = if (join.handleId == "p1") "p2" else "p1"
+                val otherEp = VectorGeometry.getEndpointCoords(obj, otherHandle) ?: Vec2(freeX + 10f, freeY)
+                val vx = otherEp.x - join.joinX
+                val vy = otherEp.y - join.joinY
                 val vLen = max(1f, hypot(vx.toDouble(), vy.toDouble()).toFloat())
                 val nudge = (20f / max(0.05f, st.zoom)).coerceIn(8f, 44f)
                 freeX = round(join.joinX + (vx / vLen) * nudge)
                 freeY = round(join.joinY + (vy / vLen) * nudge)
             }
-            if (join.handleId == "p1") {
-                curve.copy(x1 = freeX, y1 = freeY)
-            } else {
-                curve.copy(x2 = freeX, y2 = freeY)
-            }
+            VectorGeometry.withEndpointCoords(obj, join.handleId, freeX, freeY)
         } else {
             null
         }
+        val nextJoints = st.endpointJoints.filterNot { j ->
+            j.involvesEndpoint(join.curveId, join.handleId) &&
+                j.involvesEndpoint(join.targetObjId, join.targetHandleId)
+        }
+        val nextPending = queuedSecondJoinCandidate?.also { queuedSecondJoinCandidate = null }
         _uiState.update { s ->
             s.copy(
-                objects = if (updatedCurve != null) {
-                    s.objects.map { if (it.id == updatedCurve.id) updatedCurve else it }
+                objects = if (updatedObj != null) {
+                    s.objects.map { if (it.id == updatedObj.id) updatedObj else it }
                 } else {
                     s.objects
                 },
-                pendingCurveJoin = null,
+                endpointJoints = nextJoints,
+                pendingCurveJoin = nextPending,
                 pinnedCurveHandleIds = s.pinnedCurveHandleIds - join.handleId,
             )
         }
-        pushHistory("Anular unión curva")
+        pushHistory("Anular unión")
         showToast("Unión anulada · Punto libre", 2200)
+    }
+
+    fun moveEndpointHandleLive(
+        updated: VectorObject,
+        handleId: String,
+        tx: Float,
+        ty: Float,
+        scrX: Float = 0f,
+        scrY: Float = 0f,
+        measure: String? = null,
+    ) {
+        _uiState.update { st ->
+            // Transitive BFS over joints connected to (updated.id, handleId)
+            val endpointUpdates = LinkedHashMap<Pair<Int, String>, Vec2>()
+            val queue = ArrayDeque<Pair<Int, String>>()
+            val startKey = updated.id to handleId
+            endpointUpdates[startKey] = Vec2(tx, ty)
+            queue.addLast(startKey)
+            while (queue.isNotEmpty()) {
+                val (oid, hid) = queue.removeFirst()
+                for (j in st.endpointJoints) {
+                    val partner = j.partnerOf(oid, hid) ?: continue
+                    if (partner !in endpointUpdates) {
+                        endpointUpdates[partner] = Vec2(tx, ty)
+                        queue.addLast(partner)
+                    }
+                }
+            }
+            val nextObjs = st.objects.map { o ->
+                var cur = if (o.id == updated.id) updated else o
+                if (cur is LineObj || cur is CurveObj) {
+                    for (hid in listOf("p1", "p2")) {
+                        val pos = endpointUpdates[cur.id to hid]
+                        if (pos != null && cur.id != updated.id) {
+                            cur = VectorGeometry.withEndpointCoords(cur, hid, pos.x, pos.y)
+                        }
+                    }
+                }
+                cur
+            }
+            val nextLoupe = if (st.loupeEnabled) {
+                LoupeState(
+                    active = true,
+                    imgX = tx,
+                    imgY = ty,
+                    scrX = scrX,
+                    scrY = scrY,
+                    pixelIdx = getPixelIndexAt(tx, ty),
+                )
+            } else {
+                st.loupe.copy(active = false)
+            }
+            st.copy(objects = nextObjs, loupe = nextLoupe, measureText = measure)
+        }
+    }
+
+    fun translateObjectsLive(
+        origObjects: Map<Int, VectorObject>,
+        dx: Float,
+        dy: Float,
+        ptrX: Float,
+        ptrY: Float,
+        scrX: Float,
+        scrY: Float,
+    ) {
+        if (origObjects.isEmpty()) return
+        _uiState.update { st ->
+            val movedIds = origObjects.keys
+            val movedById = origObjects.mapValues { (_, orig) -> orig.translated(dx, dy) }
+            // Keep any external endpoints welded via EndpointJoint attached to moving group
+            val externalUpdates = LinkedHashMap<Pair<Int, String>, Vec2>()
+            for (j in st.endpointJoints) {
+                if (j.objAId in movedIds && j.objBId !in movedIds) {
+                    val movedObj = movedById[j.objAId] ?: continue
+                    VectorGeometry.getEndpointCoords(movedObj, j.handleA)?.let {
+                        externalUpdates[j.objBId to j.handleB] = it
+                    }
+                } else if (j.objBId in movedIds && j.objAId !in movedIds) {
+                    val movedObj = movedById[j.objBId] ?: continue
+                    VectorGeometry.getEndpointCoords(movedObj, j.handleB)?.let {
+                        externalUpdates[j.objAId to j.handleA] = it
+                    }
+                }
+            }
+            val nextObjs = st.objects.map { o ->
+                val moved = movedById[o.id]
+                if (moved != null) {
+                    moved
+                } else if (o is LineObj || o is CurveObj) {
+                    var cur = o
+                    for (hid in listOf("p1", "p2")) {
+                        externalUpdates[cur.id to hid]?.let { pt ->
+                            cur = VectorGeometry.withEndpointCoords(cur, hid, pt.x, pt.y)
+                        }
+                    }
+                    cur
+                } else {
+                    o
+                }
+            }
+            st.copy(
+                objects = nextObjs,
+                pointerX = ptrX.roundToInt(),
+                pointerY = ptrY.roundToInt(),
+                loupe = st.loupe.copy(active = false),
+            )
+        }
+    }
+
+    fun groupSelectedObjects() {
+        val st = _uiState.value
+        val baseIds = activeSelectedIds(st)
+        val validIds = st.objects.filter { !it.hidden && !it.locked }.map { it.id }.toSet()
+        val targetIds = if (baseIds.size == 1) {
+            val connected = VectorGeometry.findJointConnectedIds(baseIds, st.endpointJoints, validIds)
+            if (connected.size >= 2) connected else baseIds
+        } else {
+            baseIds
+        }
+        if (targetIds.size < 2) {
+            showToast("Selecciona al menos 2 capas o une trazos para agrupar", 2800)
+            return
+        }
+        val gid = nextGroupId++
+        _uiState.update { s ->
+            s.copy(
+                objects = s.objects.map { o -> if (o.id in targetIds) o.withGroupId(gid) else o },
+                selectedIds = targetIds,
+                selectedId = s.selectedId?.takeIf { it in targetIds } ?: targetIds.last(),
+            )
+        }
+        pushHistory("Agrupar (${targetIds.size} capas)")
+        showToast("${targetIds.size} capas agrupadas", 2400)
+    }
+
+    fun ungroupSelectedObjects() {
+        val st = _uiState.value
+        val baseIds = activeSelectedIds(st)
+        if (baseIds.isEmpty()) return
+        val groups = st.objects.filter { it.id in baseIds }.mapNotNull { it.groupId }.toSet()
+        val targetIds = st.objects
+            .filter { it.id in baseIds || (it.groupId != null && it.groupId in groups) }
+            .map { it.id }
+            .toSet()
+
+        val singleObj = if (targetIds.size == 1) st.objects.firstOrNull { it.id == targetIds.first() } else null
+        if (singleObj is VectorPathObj && singleObj.groupId == null && singleObj.subpaths.size > 1 && st.endpointJoints.none { it.involvesObject(singleObj.id) }) {
+            // Split multi-subpath vector path into independent editable VectorPathObj layers
+            val splitObjs = singleObj.subpaths.mapIndexed { idx, sp ->
+                singleObj.copy(
+                    id = nextId++,
+                    name = "${singleObj.name}_${idx + 1}",
+                    groupId = null,
+                    subpaths = listOf(sp),
+                )
+            }
+            _uiState.update { s ->
+                s.copy(
+                    objects = s.objects.filterNot { it.id == singleObj.id } + splitObjs,
+                    selectedId = splitObjs.last().id,
+                    selectedIds = setOf(splitObjs.last().id),
+                )
+            }
+            pushHistory("Desagrupar trazado (${splitObjs.size})")
+            showToast("Capas desagrupadas", 2400)
+            return
+        }
+
+        val lastId = targetIds.lastOrNull()
+        _uiState.update { s ->
+            s.copy(
+                objects = s.objects.map { o -> if (o.id in targetIds) o.withGroupId(null) else o },
+                endpointJoints = s.endpointJoints.filterNot { it.objAId in targetIds || it.objBId in targetIds },
+                selectedId = lastId,
+                selectedIds = setOfNotNull(lastId),
+                pinnedCurveHandleIds = emptySet(),
+                pendingCurveJoin = null,
+                disconnectJointCandidates = null,
+            )
+        }
+        pushHistory("Desagrupar todo")
+        showToast("Capas desagrupadas", 2400)
+    }
+
+    fun requestDisconnectJoint() {
+        val st = _uiState.value
+        val selIds = activeSelectedIds(st)
+        val joints = st.endpointJoints.filter { j -> j.objAId in selIds || j.objBId in selIds }
+        when {
+            joints.isEmpty() -> showToast("No hay uniones activas en la selección", 2400)
+            joints.size == 1 -> disconnectSingleJoint(joints[0].id)
+            else -> _uiState.update { it.copy(disconnectJointCandidates = joints) }
+        }
+    }
+
+    fun dismissDisconnectJointPicker() {
+        _uiState.update { it.copy(disconnectJointCandidates = null) }
+    }
+
+    fun disconnectSingleJoint(jointId: Int) {
+        val st = _uiState.value
+        val joint = st.endpointJoints.firstOrNull { it.id == jointId } ?: return
+        val remainingJoints = st.endpointJoints.filterNot { it.id == jointId }
+
+        val objA = st.objects.firstOrNull { it.id == joint.objAId }
+        val objB = st.objects.firstOrNull { it.id == joint.objBId }
+        var nextObjects = st.objects
+
+        // If objA and objB shared a groupId and are no longer connected via remaining joints, split into connected components
+        val sharedGroup = objA?.groupId?.takeIf { it == objB?.groupId }
+        if (sharedGroup != null) {
+            val groupMembers = st.objects.filter { it.groupId == sharedGroup }.map { it.id }.toSet()
+            val compA = VectorGeometry.findJointConnectedIds(setOf(joint.objAId), remainingJoints, groupMembers)
+            if (joint.objBId !in compA) {
+                val unassigned = groupMembers.toMutableSet()
+                val groupUpdates = LinkedHashMap<Int, Int?>()
+                while (unassigned.isNotEmpty()) {
+                    val seed = unassigned.first()
+                    val comp = VectorGeometry.findJointConnectedIds(setOf(seed), remainingJoints, unassigned)
+                    unassigned.removeAll(comp)
+                    val newGid = if (comp.size >= 2) nextGroupId++ else null
+                    for (id in comp) groupUpdates[id] = newGid
+                }
+                nextObjects = st.objects.map { o ->
+                    if (o.id in groupUpdates) o.withGroupId(groupUpdates[o.id]) else o
+                }
+            }
+        }
+
+        _uiState.update { s ->
+            val clearPendingJoin = s.pendingCurveJoin?.let { pj ->
+                (pj.curveId == joint.objAId && pj.handleId == joint.handleA && pj.targetObjId == joint.objBId) ||
+                    (pj.curveId == joint.objBId && pj.handleId == joint.handleB && pj.targetObjId == joint.objAId)
+            } == true
+            s.copy(
+                objects = nextObjects,
+                endpointJoints = remainingJoints,
+                disconnectJointCandidates = null,
+                pendingCurveJoin = if (clearPendingJoin) null else s.pendingCurveJoin,
+                pinnedCurveHandleIds = if (clearPendingJoin) {
+                    s.pinnedCurveHandleIds - s.pendingCurveJoin.handleId
+                } else {
+                    s.pinnedCurveHandleIds
+                },
+            )
+        }
+        pushHistory("Desconectar unión")
+        showToast("Unión desconectada", 2400)
     }
 
     fun replaceObjectLive(
@@ -5231,8 +5741,16 @@ class StudioViewModel : ViewModel() {
     }
 
     fun lockSelectedObject() {
-        val selId = _uiState.value.selectedId ?: return
-        toggleObjectLock(selId)
+        val targetIds = activeSelectedIds(_uiState.value)
+        if (targetIds.isEmpty()) return
+        _uiState.update { st ->
+            st.copy(
+                objects = st.objects.map { o -> if (o.id in targetIds) o.withLocked(true) else o },
+                selectedId = null,
+                selectedIds = emptySet(),
+            )
+        }
+        pushHistory("Bloquear")
         showToast("Objeto bloqueado (desbloquéalo en panel TOOLS)")
     }
 
@@ -5248,7 +5766,8 @@ class StudioViewModel : ViewModel() {
                 }
             }
             val nextSel = if (nowHidden && st.selectedId == id) null else st.selectedId
-            st.copy(objects = nextObjs, selectedId = nextSel)
+            val nextSelIds = if (nowHidden) st.selectedIds - id else st.selectedIds
+            st.copy(objects = nextObjs, selectedId = nextSel, selectedIds = nextSelIds)
         }
     }
 
@@ -5257,7 +5776,9 @@ class StudioViewModel : ViewModel() {
             val clearPending = st.pendingConfirmObjectId == id
             st.copy(
                 objects = st.objects.filterNot { it.id == id },
+                endpointJoints = st.endpointJoints.filterNot { it.involvesObject(id) },
                 selectedId = if (st.selectedId == id) null else st.selectedId,
+                selectedIds = st.selectedIds - id,
                 pendingConfirmObjectId = if (clearPending) null else st.pendingConfirmObjectId,
                 pendingCurveJoin = if (clearPending || st.pendingCurveJoin?.targetObjId == id) null else st.pendingCurveJoin,
                 pinnedCurveHandleIds = if (clearPending) emptySet() else st.pinnedCurveHandleIds,
@@ -5267,36 +5788,86 @@ class StudioViewModel : ViewModel() {
     }
 
     fun deleteSelectedObject() {
-        val selId = _uiState.value.selectedId ?: return
-        deleteObject(selId)
+        val st0 = _uiState.value
+        val targetIds = activeSelectedIds(st0)
+        if (targetIds.isEmpty()) return
+        if (targetIds.size == 1) {
+            deleteObject(targetIds.first())
+            return
+        }
+        _uiState.update { st ->
+            val clearPending = st.pendingConfirmObjectId != null && st.pendingConfirmObjectId in targetIds
+            st.copy(
+                objects = st.objects.filterNot { it.id in targetIds },
+                endpointJoints = st.endpointJoints.filterNot { it.objAId in targetIds || it.objBId in targetIds },
+                selectedId = null,
+                selectedIds = emptySet(),
+                pendingConfirmObjectId = if (clearPending) null else st.pendingConfirmObjectId,
+                pendingCurveJoin = null,
+                pinnedCurveHandleIds = emptySet(),
+                areaSelection = if (st.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) null else st.areaSelection,
+                areaTargetMode = if (st.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) AreaTargetMode.BASE_CANVAS else st.areaTargetMode,
+                areaDetectedLayerIds = emptyList(),
+            )
+        }
+        pushHistory("Eliminar (${targetIds.size})")
     }
 
     fun duplicateSelectedObject() {
-        val sel = _uiState.value.selectedObject ?: return
-        val copy = sel.duplicated(nextId++, 24f)
+        val selList = _uiState.value.selectedObjects
+        if (selList.isEmpty()) return
+        if (selList.size == 1) {
+            val copy = selList[0].duplicated(nextId++, 24f)
+            _uiState.update {
+                it.copy(
+                    objects = it.objects + copy,
+                    selectedId = copy.id,
+                    selectedIds = setOf(copy.id),
+                    tool = DrawTool.SELECT,
+                )
+            }
+            pushHistory("Duplicar")
+            showToast("Objeto copiado — arrastra para moverlo libremente")
+            return
+        }
+        val newGid = if (selList.first().groupId != null && selList.all { it.groupId == selList.first().groupId }) nextGroupId++ else null
+        val idMap = LinkedHashMap<Int, Int>()
+        val copies = selList.map { orig ->
+            val cid = nextId++
+            idMap[orig.id] = cid
+            orig.duplicated(cid, 24f).withGroupId(newGid)
+        }
+        val st0 = _uiState.value
+        val newJoints = st0.endpointJoints.mapNotNull { j ->
+            val na = idMap[j.objAId]
+            val nb = idMap[j.objBId]
+            if (na != null && nb != null) {
+                EndpointJoint(nextJointId++, na, j.handleA, nb, j.handleB)
+            } else null
+        }
+        val copyIds = copies.map { it.id }.toSet()
         _uiState.update {
             it.copy(
-                objects = it.objects + copy,
-                selectedId = copy.id,
+                objects = it.objects + copies,
+                endpointJoints = it.endpointJoints + newJoints,
+                selectedId = copies.last().id,
+                selectedIds = copyIds,
                 tool = DrawTool.SELECT,
             )
         }
-        pushHistory("Duplicar")
+        pushHistory("Duplicar (${copies.size})")
         showToast("Objeto copiado — arrastra para moverlo libremente")
     }
 
     fun rotateSelectedObject(degrees: Float = 90f) {
-        val sel = _uiState.value.selectedObject ?: return
-        if (sel.locked) {
-            showToast("Objeto bloqueado — desbloquéalo para rotar")
-            return
-        }
+        val selList = _uiState.value.selectedObjects
+        if (selList.isEmpty()) return
         val rad = (degrees * PI / 180.0).toFloat()
-        val rotated = VectorGeometry.rotateObject(sel, rad)
+        val rotatedMap = VectorGeometry.rotateObjectsAroundCenter(selList, rad).associateBy { it.id }
         _uiState.update { st ->
             st.copy(
-                objects = st.objects.map { if (it.id == rotated.id) rotated else it },
-                tool = DrawTool.SELECT,
+                objects = st.objects.map { rotatedMap[it.id] ?: it },
+                tool = if (st.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) st.tool else DrawTool.SELECT,
             )
         }
         pushHistory("Rotar ${degrees.roundToInt()}°")
@@ -5304,16 +5875,13 @@ class StudioViewModel : ViewModel() {
     }
 
     fun flipSelectedHorizontal() {
-        val sel = _uiState.value.selectedObject ?: return
-        if (sel.locked) {
-            showToast("Objeto bloqueado — desbloquéalo para voltear")
-            return
-        }
-        val flipped = VectorGeometry.flipObjectHorizontal(sel)
+        val selList = _uiState.value.selectedObjects
+        if (selList.isEmpty()) return
+        val flippedMap = VectorGeometry.flipObjectsHorizontalAroundCenter(selList).associateBy { it.id }
         _uiState.update { st ->
             st.copy(
-                objects = st.objects.map { if (it.id == flipped.id) flipped else it },
-                tool = DrawTool.SELECT,
+                objects = st.objects.map { flippedMap[it.id] ?: it },
+                tool = if (st.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) st.tool else DrawTool.SELECT,
             )
         }
         pushHistory("Espejo horizontal")
@@ -5321,16 +5889,13 @@ class StudioViewModel : ViewModel() {
     }
 
     fun flipSelectedVertical() {
-        val sel = _uiState.value.selectedObject ?: return
-        if (sel.locked) {
-            showToast("Objeto bloqueado — desbloquéalo para voltear")
-            return
-        }
-        val flipped = VectorGeometry.flipObjectVertical(sel)
+        val selList = _uiState.value.selectedObjects
+        if (selList.isEmpty()) return
+        val flippedMap = VectorGeometry.flipObjectsVerticalAroundCenter(selList).associateBy { it.id }
         _uiState.update { st ->
             st.copy(
-                objects = st.objects.map { if (it.id == flipped.id) flipped else it },
-                tool = DrawTool.SELECT,
+                objects = st.objects.map { flippedMap[it.id] ?: it },
+                tool = if (st.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) st.tool else DrawTool.SELECT,
             )
         }
         pushHistory("Espejo vertical")
@@ -5403,33 +5968,122 @@ class StudioViewModel : ViewModel() {
 
     fun mirrorSelectedObject() {
         val st = _uiState.value
-        val sel = st.selectedObject ?: return
+        val selList = st.selectedObjects
+        if (selList.isEmpty()) return
         val mode = if (st.mirrorMode == MirrorMode.CYLINDER) MirrorMode.CYLINDER else MirrorMode.FACE
-        val mirrored = VectorGeometry.createMirroredCopy(sel, nextId++, st.canvasWidth, mode)
-        _uiState.update { it.copy(objects = it.objects + mirrored, selectedId = mirrored.id, tool = DrawTool.SELECT) }
-        pushHistory("Espejar objeto")
+        if (selList.size == 1) {
+            val mirrored = VectorGeometry.createMirroredCopy(selList[0], nextId++, st.canvasWidth, mode)
+            _uiState.update { it.copy(objects = it.objects + mirrored, selectedId = mirrored.id, selectedIds = setOf(mirrored.id), tool = DrawTool.SELECT) }
+            pushHistory("Espejar objeto")
+            showToast("Copia en espejo creada")
+            return
+        }
+        val newGid = if (selList.first().groupId != null && selList.all { it.groupId == selList.first().groupId }) nextGroupId++ else null
+        val idMap = LinkedHashMap<Int, Int>()
+        val copies = selList.map { orig ->
+            val cid = nextId++
+            idMap[orig.id] = cid
+            VectorGeometry.createMirroredCopy(orig, cid, st.canvasWidth, mode).withGroupId(newGid)
+        }
+        val newJoints = st.endpointJoints.mapNotNull { j ->
+            val na = idMap[j.objAId]
+            val nb = idMap[j.objBId]
+            if (na != null && nb != null) EndpointJoint(nextJointId++, na, j.handleA, nb, j.handleB) else null
+        }
+        _uiState.update {
+            it.copy(
+                objects = it.objects + copies,
+                endpointJoints = it.endpointJoints + newJoints,
+                selectedId = copies.last().id,
+                selectedIds = copies.map { c -> c.id }.toSet(),
+                tool = DrawTool.SELECT,
+            )
+        }
+        pushHistory("Espejar grupo")
         showToast("Copia en espejo creada")
+    }
+
+    fun bakeSelectedObjectsToBase() {
+        val st = _uiState.value
+        val targetObjs = st.selectedObjects
+        if (targetObjs.isEmpty()) return
+        if (targetObjs.size == 1) {
+            bakeObjectToBase(targetObjs[0].id)
+            return
+        }
+        val targetIds = targetObjs.map { it.id }.toSet()
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val baseSnap = baseIdx.copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+        val cleanObjs = targetObjs.map { o -> if (o is ImageOverlayObj) o.copy(previewAlpha = 1f) else o }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true) }
+            val result = withContext(Dispatchers.Default) {
+                val merged = HardRasterizer.rasterizeAllToIndexBuffer(
+                    baseIdx = baseSnap,
+                    width = w,
+                    height = h,
+                    objects = cleanObjs,
+                    protectedColors = protColors,
+                )
+                val nextTrans = if (transSnap != null) {
+                    var anyRemaining = false
+                    for (i in merged.indices) {
+                        if (transSnap[i] && merged[i] != baseSnap[i]) transSnap[i] = false
+                        if (transSnap[i]) anyRemaining = true
+                    }
+                    if (anyRemaining) transSnap else null
+                } else null
+                val bmp = BmpCodec.indicesToBitmap(merged, w, h, palSnap, nextTrans)
+                Triple(merged, nextTrans, bmp)
+            }
+            baseIdx = result.first
+            baseTransparent = result.second
+            val oldBmp = backingBitmap
+            backingBitmap = result.third
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = result.third.asImageBitmap(),
+                    objects = s.objects.filterNot { it.id in targetIds },
+                    endpointJoints = s.endpointJoints.filterNot { it.objAId in targetIds || it.objBId in targetIds },
+                    selectedId = null,
+                    selectedIds = emptySet(),
+                    areaSelection = if (s.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) null else s.areaSelection,
+                    areaTargetMode = if (s.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) AreaTargetMode.BASE_CANVAS else s.areaTargetMode,
+                    areaDetectedLayerIds = emptyList(),
+                    hasTransparentCutouts = result.second != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            pushHistory("Aplicar grupo al BMP", includeBase = true)
+            showToast("Capa aplicada al BMP base")
+        }
     }
 
     fun bringSelectedToFront() {
         val st = _uiState.value
-        val selId = st.selectedId ?: return
-        val idx = st.objects.indexOfFirst { it.id == selId }
-        if (idx < 0 || idx == st.objects.lastIndex) return
-        val list = st.objects.toMutableList()
-        list.add(list.removeAt(idx))
-        _uiState.update { it.copy(objects = list) }
+        val targetIds = activeSelectedIds(st)
+        if (targetIds.isEmpty()) return
+        val rest = st.objects.filterNot { it.id in targetIds }
+        val moved = st.objects.filter { it.id in targetIds }
+        if (rest.size == st.objects.size) return
+        _uiState.update { it.copy(objects = rest + moved) }
         pushHistory("Al frente")
     }
 
     fun sendSelectedToBack() {
         val st = _uiState.value
-        val selId = st.selectedId ?: return
-        val idx = st.objects.indexOfFirst { it.id == selId }
-        if (idx <= 0) return
-        val list = st.objects.toMutableList()
-        list.add(0, list.removeAt(idx))
-        _uiState.update { it.copy(objects = list) }
+        val targetIds = activeSelectedIds(st)
+        if (targetIds.isEmpty()) return
+        val moved = st.objects.filter { it.id in targetIds }
+        val rest = st.objects.filterNot { it.id in targetIds }
+        if (moved.isEmpty()) return
+        _uiState.update { it.copy(objects = moved + rest) }
         pushHistory("Atrás")
     }
 
@@ -5448,10 +6102,13 @@ class StudioViewModel : ViewModel() {
         _uiState.update {
             it.copy(
                 objects = emptyList(),
+                endpointJoints = emptyList(),
                 selectedId = null,
+                selectedIds = emptySet(),
                 pendingConfirmObjectId = null,
                 pendingCurveJoin = null,
                 pinnedCurveHandleIds = emptySet(),
+                disconnectJointCandidates = null,
             )
         }
         pushHistory("Limpiar objetos")
@@ -5470,6 +6127,8 @@ class StudioViewModel : ViewModel() {
                 selectedId = st.selectedId,
                 baseIdxSnapshot = if (includeBase) baseIdx.copyOf() else null,
                 baseTransparentSnapshot = if (includeBase) baseTransparent?.copyOf() else null,
+                selectedIds = st.selectedIds,
+                endpointJoints = st.endpointJoints,
             )
         )
         if (history.size > 35) history.removeAt(0)
@@ -5508,12 +6167,17 @@ class StudioViewModel : ViewModel() {
                     baseBitmap = bmp.asImageBitmap(),
                     objects = snap.objects,
                     selectedId = snap.selectedId,
+                    selectedIds = snap.selectedIds,
+                    endpointJoints = snap.endpointJoints,
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     draftObject = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                     hasTransparentCutouts = baseTransparent != null,
                 )
             }
@@ -5524,12 +6188,17 @@ class StudioViewModel : ViewModel() {
                 it.copy(
                     objects = snap.objects,
                     selectedId = snap.selectedId,
+                    selectedIds = snap.selectedIds,
+                    endpointJoints = snap.endpointJoints,
                     pendingConfirmObjectId = null,
                     pendingCurveJoin = null,
                     pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
                     draftObject = null,
                     areaSelection = null,
                     draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
                 )
             }
         }
