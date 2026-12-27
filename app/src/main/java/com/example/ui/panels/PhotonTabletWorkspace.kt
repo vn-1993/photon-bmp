@@ -329,12 +329,6 @@ private fun PhotonTabletTopBars(
                 onClick = onSaveBmpClick,
             )
             CadSmallToggleChip(
-                label = "SDI→DIS",
-                selected = false,
-                testTag = "btn_convert_dis",
-                onClick = onConvertClick,
-            )
-            CadSmallToggleChip(
                 label = tr("Limpiar Dentado"),
                 selected = state.edgeCleanupUi?.mode == EdgeCleanupMode.DEJAG,
                 testTag = "btn_tablet_dejag",

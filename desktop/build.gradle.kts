@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.frijol.photonbmp"
-version = "30.0.21"
+version = "31.0.22"
 
 kotlin {
     jvmToolchain(21)

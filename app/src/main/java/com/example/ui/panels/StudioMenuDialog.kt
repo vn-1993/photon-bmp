@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.HorizontalDivider
@@ -251,8 +252,8 @@ fun StudioMenuDialog(
                     )
                     MenuOptionCard(
                         id = "save",
-                        title = tr("Guardar / Exportar"),
-                        info = tr("Guarda en BMP 8-bit clásico, comprimido sin pérdida (RLE8, hasta 85% menos peso) u otros formatos compatibles."),
+                        title = tr("Guardar BMP (Pictures/Photon)"),
+                        info = tr("Guarda tu diseño automáticamente en la carpeta Pictures/Photon sin pedir carpeta cada vez."),
                         icon = Icons.Filled.Save,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
@@ -320,6 +321,18 @@ fun StudioMenuDialog(
                                 MirrorMode.CYLINDER -> MirrorMode.NONE
                             }
                             viewModel.setMirrorMode(next)
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "keep_screen_on",
+                        title = if (state.appearance.keepScreenOn) "${tr("Pantalla activa")}: ON" else "${tr("Pantalla activa")}: OFF",
+                        info = tr("Mantiene encendida la pantalla del celular mientras trabajas en tu diseño."),
+                        icon = Icons.Filled.ScreenLockPortrait,
+                        accent = PhotonEmerald,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.updateAppearance(context) { it.copy(keepScreenOn = !it.keepScreenOn) }
                         },
                     )
                     MenuOptionCard(

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,12 +39,27 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.engine.AutoPicturesSaver
 import com.example.engine.DrawTool
 import com.example.engine.SdiDisFolders
 import com.example.engine.StitchPattern
 import com.example.i18n.LanguagePreferences
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalLocalizedContext
+import com.example.i18n.tr
+import com.example.ui.theme.PhotonCyan
+import com.example.ui.theme.PhotonEmerald
+import com.example.ui.theme.StudioBorder
+import com.example.ui.theme.StudioOnPrimary
+import com.example.ui.theme.StudioOnSurface
+import com.example.ui.theme.StudioOnSurfaceMuted
+import com.example.ui.theme.StudioSurfaceElevated
 import com.example.studio.StudioViewModel
 import com.example.ui.canvas.LoupeOverlay
 import com.example.ui.canvas.StudioCanvas
@@ -103,6 +119,7 @@ fun StudioScreen(
     var showLayersSheet by remember { mutableStateOf(false) }
     var showPerfectionStudio by remember { mutableStateOf(false) }
     var showBatchCompress by remember { mutableStateOf(false) }
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
     var activeTourStep by remember { mutableStateOf<GuidedTourStep?>(null) }
     var tourMenuRect by remember { mutableStateOf<Rect?>(null) }
     var tourToolsRect by remember { mutableStateOf<Rect?>(null) }
@@ -127,12 +144,19 @@ fun StudioScreen(
         }
     }
 
-    // Sincronizar contraste de íconos de barra de estado/navegación con el tema completo elegido
+    // Sincronizar contraste de íconos de barra de estado/navegación y mantener pantalla activa
     val view = LocalView.current
     val isDarkTheme = state.appearance.theme.isDark
+    val keepScreenOn = state.appearance.keepScreenOn
     SideEffect {
+        view.keepScreenOn = keepScreenOn
         val window = (view.context as? Activity)?.window
         if (window != null) {
+            if (keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
             val ctrl = WindowCompat.getInsetsController(window, view)
             ctrl.isAppearanceLightStatusBars = !isDarkTheme
             ctrl.isAppearanceLightNavigationBars = !isDarkTheme
@@ -260,8 +284,29 @@ fun StudioScreen(
             arrayOf("image/png", "image/jpeg", "image/bmp", "image/webp", "image/*", "*/*")
         )
     }
+    val savedInPicturesPrefix = tr("Guardado en")
+    val savePicturesErrorMsg = tr("No se pudo guardar en Pictures/Photon")
+
+    // Guardado directo automático en Pictures/Photon/<nombre>.bmp sin pedir carpeta cada vez
+    fun autoSaveToPicturesPhoton(onSaved: (() -> Unit)? = null) {
+        val targetName = state.fileName
+        scope.launch {
+            val (savedUri, savedName) = withContext(Dispatchers.IO) {
+                val bytes = viewModel.saveCurrentCanvasBmpBytes() ?: return@withContext (null to "")
+                AutoPicturesSaver.saveBmpToPicturesPhoton(context, targetName, bytes)
+            }
+            if (savedUri != null) {
+                viewModel.refreshGallery(context)
+                viewModel.showToast("$savedInPicturesPrefix: Pictures/Photon/$savedName", 3200)
+                onSaved?.invoke()
+            } else {
+                viewModel.showToast(savePicturesErrorMsg, 3200)
+            }
+        }
+    }
+
     val saveBmpAction: () -> Unit = {
-        saveBmpLauncher.launch(viewModel.suggestedExportFileName())
+        autoSaveToPicturesPhoton()
     }
 
     // Guarda el diseño actual como machote en la subcarpeta SDI de la carpeta base
@@ -321,8 +366,9 @@ fun StudioScreen(
         state.pendingConfirmObjectId != null ||
         state.selectedId != null
 
-    BackHandler(enabled = hasOpenOverlay) {
+    BackHandler(enabled = true) {
         when {
+            showExitConfirmDialog -> showExitConfirmDialog = false
             activeTourStep != null -> {
                 activeTourStep = null
                 GuidedTourPreferences.markCompleted(context)
@@ -359,6 +405,7 @@ fun StudioScreen(
             state.tool == DrawTool.AREA_SELECT -> viewModel.setTool(DrawTool.SELECT)
             state.pendingConfirmObjectId != null -> viewModel.confirmPendingObject()
             state.selectedId != null -> viewModel.selectObjectById(null)
+            else -> showExitConfirmDialog = true
         }
     }
 
@@ -404,8 +451,8 @@ fun StudioScreen(
                 viewModel = viewModel,
                 onOpenBmpClick = openBmpAction,
                 onImportOverlayClick = importOverlayAction,
-                onConvertClick = { showConversion = true },
-                onSaveBmpClick = saveBmpAction,
+                onConvertClick = { autoSaveToPicturesPhoton() },
+                onSaveBmpClick = { autoSaveToPicturesPhoton() },
                 onGalleryClick = { viewModel.setShowGallery(true) },
             )
         } else {
@@ -426,7 +473,7 @@ fun StudioScreen(
                     onConvertClick = {
                         toolsMenuExpanded = false
                         colorsMenuExpanded = false
-                        showSaveHub = true
+                        autoSaveToPicturesPhoton()
                     },
                     onSaveBmpClick = saveBmpAction,
                     onGalleryClick = { viewModel.setShowGallery(true) },
@@ -530,7 +577,7 @@ fun StudioScreen(
             viewModel = viewModel,
             onOpenBmpClick = openBmpAction,
             onImportOverlayClick = importOverlayAction,
-            onSaveHubClick = { showSaveHub = true },
+            onSaveHubClick = { autoSaveToPicturesPhoton() },
             onGalleryClick = { viewModel.setShowGallery(true) },
             onStartGuidedTour = {
                 viewModel.setShowHomeScreen(false)
@@ -620,6 +667,59 @@ fun StudioScreen(
                 saveBmpRle8Launcher.launch(viewModel.suggestedExportFileName(compressedRle8 = true))
             },
         )
+
+        if (showExitConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirmDialog = false },
+                containerColor = StudioSurfaceElevated,
+                title = {
+                    Text(
+                        text = tr("¿Salir de Photon BMP?"),
+                        color = StudioOnSurface,
+                    )
+                },
+                text = {
+                    Text(
+                        text = tr("¿Quieres guardar tu trabajo en Pictures/Photon antes de salir?"),
+                        color = StudioOnSurfaceMuted,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showExitConfirmDialog = false
+                            autoSaveToPicturesPhoton {
+                                (context as? Activity)?.finish()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PhotonEmerald,
+                            contentColor = StudioOnPrimary,
+                        ),
+                    ) {
+                        Text(tr("Guardar y salir"))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.foundation.layout.Row {
+                        TextButton(
+                            onClick = { showExitConfirmDialog = false },
+                        ) {
+                            Text(tr("Seguir editando"), color = PhotonCyan)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showExitConfirmDialog = false
+                                (context as? Activity)?.finish()
+                            },
+                            border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
+                        ) {
+                            Text(tr("Salir sin guardar"), color = StudioOnSurface)
+                        }
+                    }
+                },
+            )
+        }
 
         // 9. Visita guiada interactiva paso a paso (Coach Marks)
         if (!state.showHomeScreen && !isTabletWorkspace) {

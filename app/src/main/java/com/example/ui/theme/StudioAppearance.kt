@@ -83,6 +83,7 @@ data class StudioAppearanceConfig(
     val backdrop: CanvasBackdropPreset = CanvasBackdropPreset.AUTO,
     val showDraftingGrid: Boolean = true,
     val showPixelGrid: Boolean = true,
+    val keepScreenOn: Boolean = true,
 ) {
     val effectiveBackdropColor: Color
         get() = backdrop.color ?: theme.defaultBackdrop
@@ -94,6 +95,7 @@ object AppearancePreferences {
     private const val KEY_BACKDROP = "backdrop_id"
     private const val KEY_DRAFT_GRID = "show_draft_grid"
     private const val KEY_PIXEL_GRID = "show_pixel_grid"
+    private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
 
     fun load(context: Context): StudioAppearanceConfig {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -102,6 +104,7 @@ object AppearancePreferences {
             backdrop = CanvasBackdropPreset.fromId(p.getString(KEY_BACKDROP, null)),
             showDraftingGrid = p.getBoolean(KEY_DRAFT_GRID, true),
             showPixelGrid = p.getBoolean(KEY_PIXEL_GRID, true),
+            keepScreenOn = p.getBoolean(KEY_KEEP_SCREEN_ON, true),
         )
     }
 
@@ -112,6 +115,7 @@ object AppearancePreferences {
             .putString(KEY_BACKDROP, config.backdrop.id)
             .putBoolean(KEY_DRAFT_GRID, config.showDraftingGrid)
             .putBoolean(KEY_PIXEL_GRID, config.showPixelGrid)
+            .putBoolean(KEY_KEEP_SCREEN_ON, config.keepScreenOn)
             .apply()
     }
 }

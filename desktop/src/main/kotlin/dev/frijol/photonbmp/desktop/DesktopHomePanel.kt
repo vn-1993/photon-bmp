@@ -136,6 +136,18 @@ class DesktopHomePanel(
 
         rebuildFilterTabs()
         scanLocalFiles()
+
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent?) {
+                val targetCols = if (height > width || width < 640) 2 else 4
+                val current = gridContainer.layout as? GridLayout
+                if (current != null && current.columns != targetCols && allFiles.isNotEmpty()) {
+                    gridContainer.layout = GridLayout(0, targetCols, 14, 14)
+                    gridContainer.revalidate()
+                    gridContainer.repaint()
+                }
+            }
+        })
     }
 
     fun setStudioOpen(open: Boolean) {
@@ -230,7 +242,8 @@ class DesktopHomePanel(
                 foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 14)
             })
         } else {
-            gridContainer.layout = GridLayout(0, 4, 14, 14)
+            val targetCols = if (height > width || width < 640) 2 else 4
+            gridContainer.layout = GridLayout(0, targetCols, 14, 14)
             for (file in shown.take(80)) gridContainer.add(buildCard(file))
         }
         gridContainer.revalidate(); gridContainer.repaint()

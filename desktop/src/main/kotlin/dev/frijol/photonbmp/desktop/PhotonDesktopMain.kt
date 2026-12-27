@@ -19,9 +19,13 @@ import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDropEvent
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -37,8 +41,11 @@ import javax.swing.JComponent
 import javax.swing.JFileChooser
 import javax.swing.JFrame
 import javax.swing.JLabel
+import javax.swing.JLayeredPane
+import javax.swing.JMenuItem
 import javax.swing.JOptionPane
 import javax.swing.JPanel
+import javax.swing.JPopupMenu
 import javax.swing.JScrollPane
 import javax.swing.JSpinner
 import javax.swing.KeyStroke
@@ -114,12 +121,36 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
     private val toolButtons = LinkedHashMap<DesktopTool, FlatButton>()
     private var lastDir: File? = null
 
+    // Dual responsive layout (Desktop horizontal vs Mobile vertical when height > width)
+    private lateinit var studioRoot: JPanel
+    private lateinit var desktopTopBar: JPanel
+    private lateinit var mobileTopBar: JPanel
+    private lateinit var leftRail: JPanel
+    private lateinit var rightDock: JPanel
+    private lateinit var bottomBar: JPanel
+    private lateinit var canvasLayeredHost: JLayeredPane
+    private lateinit var mobileToolsOrb: FlatButton
+    private lateinit var mobileToolsDrawer: JPanel
+    private lateinit var mobileColorsOrb: FlatButton
+    private lateinit var mobileColorsDrawer: JScrollPane
+    private val mobileColorsGrid = JPanel()
+    private val mobileZoomBtn = FlatButton("25%", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8)
+    private var mobileToolsExpanded = false
+    private var mobileColorsExpanded = false
+    private var isMobileLayout = false
+
     init {
-        defaultCloseOperation = EXIT_ON_CLOSE
+        defaultCloseOperation = DO_NOTHING_ON_CLOSE
         setSize(1280, 820)
-        minimumSize = Dimension(960, 640)
+        minimumSize = Dimension(360, 520)
         setLocationRelativeTo(null)
         loadAppImage()?.let { iconImage = it }
+
+        addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(e: WindowEvent?) {
+                confirmExit()
+            }
+        })
 
         pushHistory("Lienzo inicial")
 
@@ -139,19 +170,28 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         contentPane = rootCards
         cards.show(rootCards, "HOME")
 
+        addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent?) {
+                applyResponsiveStudioLayout()
+            }
+        })
+
         installKeyShortcuts()
         installDragAndDrop()
+        SwingUtilities.invokeLater { applyResponsiveStudioLayout() }
     }
 
     private fun buildStudioPanel(): JPanel {
         val studio = JPanel(BorderLayout())
         studio.background = Color(20, 26, 36)
 
-        // 1. Barra superior clásica CAD
+        studioRoot = studio
+        // 1. Barra superior clásica CAD (horizontal)
         val topBar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 6)).apply {
             background = Color(28, 36, 50)
             border = BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90))
         }
+        desktopTopBar = topBar
         val logoBtn = FlatButton("Inicio", loadAppIcon(18), bg = Color(42, 54, 74)).apply {
             toolTipText = "Volver a plantillas y diseños"
             addActionListener { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
@@ -159,8 +199,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         topBar.add(logoBtn)
         topBar.add(barBtn("Nuevo") { showNewCanvasDialog() })
         topBar.add(barBtn("Abrir") { showOpenFileDialog() })
-        topBar.add(barBtn("Guardar BMP", Color(5, 150, 105), Color(16, 185, 129)) { showSaveBmpDialog(compressedRle8 = false) })
-        topBar.add(barBtn("Guardar RLE8", Color(15, 118, 110), Color(45, 212, 191)) { showSaveBmpDialog(compressedRle8 = true) })
+        topBar.add(barBtn("Guardar", Color(5, 150, 105), Color(16, 185, 129)) { autoSaveBmpToPicturesPhoton() })
         topBar.add(barBtn("Lote RLE8", Color(15, 118, 110), Color(45, 212, 191)) { DesktopBatchCompressDialog(this).isVisible = true })
         topBar.add(Box.createHorizontalStrut(4))
         topBar.add(barBtn("Deshacer") { undo() })
@@ -220,8 +259,34 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         })
         studio.add(topBar, BorderLayout.NORTH)
 
+        // 1B. Barra superior compacta (modo móvil vertical: height > width)
+        mobileTopBar = JPanel(BorderLayout(4, 0)).apply {
+            background = Color(28, 36, 50)
+            border = BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
+                BorderFactory.createEmptyBorder(5, 6, 5, 6),
+            )
+            val leftGrp = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
+            val menuBtn = FlatButton("☰", loadAppIcon(16), bg = Color(30, 41, 59), borderColor = Color(56, 189, 248), cornerRadius = 8).apply {
+                addActionListener { showMobileMenuPopup(this) }
+            }
+            val undoBtn = FlatButton("↶", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8).apply {
+                addActionListener { undo() }
+            }
+            val redoBtn = FlatButton("↷", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8).apply {
+                addActionListener { redo() }
+            }
+            mobileZoomBtn.addActionListener { canvasView.fitToScreen() }
+            leftGrp.add(menuBtn); leftGrp.add(undoBtn); leftGrp.add(redoBtn); leftGrp.add(mobileZoomBtn)
+            val saveMobBtn = FlatButton("Guardar", bg = Color(5, 150, 105), borderColor = Color(16, 185, 129), cornerRadius = 8).apply {
+                addActionListener { autoSaveBmpToPicturesPhoton() }
+            }
+            add(leftGrp, BorderLayout.WEST)
+            add(saveMobBtn, BorderLayout.EAST)
+        }
+
         // 2. Barra izquierda de herramientas CAD + grosor + relleno
-        val leftRail = JPanel().apply {
+        leftRail = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             background = Color(24, 31, 44)
             border = BorderFactory.createCompoundBorder(
@@ -259,11 +324,79 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         leftRail.add(Box.createVerticalGlue())
         studio.add(leftRail, BorderLayout.WEST)
 
-        // 3. Lienzo central interactivo
-        studio.add(canvasView, BorderLayout.CENTER)
+        // 3. Lienzo central interactivo dentro de JLayeredPane (soporta botones flotantes en modo móvil vertical)
+        canvasLayeredHost = JLayeredPane()
+        canvasLayeredHost.add(canvasView, JLayeredPane.DEFAULT_LAYER)
+
+        mobileToolsOrb = FlatButton("✎", bg = Color(30, 41, 59), borderColor = Color(56, 189, 248), cornerRadius = 24).apply {
+            font = Font("Segoe UI", Font.BOLD, 18)
+            toolTipText = "Herramientas"
+            isVisible = false
+            addActionListener {
+                mobileToolsExpanded = !mobileToolsExpanded
+                if (mobileToolsExpanded) mobileColorsExpanded = false
+                layoutMobileOverlays()
+            }
+        }
+        mobileToolsDrawer = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            background = Color(24, 31, 44, 240)
+            border = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Color(56, 189, 248), 1),
+                BorderFactory.createEmptyBorder(6, 6, 6, 6),
+            )
+            isVisible = false
+            for (tool in DesktopTool.entries) {
+                add(FlatButton(tool.label, bg = Color(40, 50, 68), cornerRadius = 8).apply {
+                    maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
+                    addActionListener { setTool(tool); mobileToolsExpanded = false; layoutMobileOverlays() }
+                })
+                add(Box.createVerticalStrut(3))
+            }
+            add(FlatButton("Perfección", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254), cornerRadius = 8).apply {
+                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
+                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openPerfectionDialog() }
+            })
+            add(Box.createVerticalStrut(3))
+            add(FlatButton("Refinar Bordes", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 8).apply {
+                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
+                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openCleanupDialog(DesktopCleanupMode.DEJAG) }
+            })
+            add(Box.createVerticalStrut(3))
+            add(FlatButton("Recortar", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248), cornerRadius = 8).apply {
+                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
+                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openCropDialog() }
+            })
+        }
+
+        mobileColorsOrb = FlatButton("", bg = DesktopPalette.colorForIndex(activeColorIdx).awtColor, borderColor = Color.WHITE, cornerRadius = 24).apply {
+            toolTipText = "Colores"
+            isVisible = false
+            addActionListener {
+                mobileColorsExpanded = !mobileColorsExpanded
+                if (mobileColorsExpanded) mobileToolsExpanded = false
+                layoutMobileOverlays()
+            }
+        }
+        mobileColorsGrid.background = Color(24, 31, 44)
+        mobileColorsDrawer = JScrollPane(mobileColorsGrid).apply {
+            border = BorderFactory.createLineBorder(Color(56, 189, 248), 1)
+            viewport.background = Color(24, 31, 44)
+            isVisible = false
+        }
+        canvasLayeredHost.add(mobileToolsOrb, JLayeredPane.PALETTE_LAYER)
+        canvasLayeredHost.add(mobileToolsDrawer, JLayeredPane.MODAL_LAYER)
+        canvasLayeredHost.add(mobileColorsOrb, JLayeredPane.PALETTE_LAYER)
+        canvasLayeredHost.add(mobileColorsDrawer, JLayeredPane.MODAL_LAYER)
+        canvasLayeredHost.addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent?) {
+                layoutMobileOverlays()
+            }
+        })
+        studio.add(canvasLayeredHost, BorderLayout.CENTER)
 
         // 4. Paleta derecha Photon TOP2 / EVO (clic izq = color, clic der = proteger)
-        val rightDock = JPanel(BorderLayout(4, 6)).apply {
+        rightDock = JPanel(BorderLayout(4, 6)).apply {
             background = Color(24, 31, 44)
             border = BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 1, 0, 0, Color(52, 66, 90)),
@@ -306,7 +439,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         studio.add(rightDock, BorderLayout.EAST)
 
         // 5. Barra de estado inferior
-        val bottomBar = JPanel(BorderLayout()).apply {
+        bottomBar = JPanel(BorderLayout()).apply {
             background = Color(28, 36, 50)
             border = BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90)),
@@ -345,7 +478,135 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         val pc = DesktopPalette.colorForIndex(activeColorIdx)
         activeColorBox.background = pc.awtColor
         activeColorText.text = "#${pc.idx} ${pc.name}"
+        if (::mobileColorsOrb.isInitialized) {
+            mobileColorsOrb.fillColor = pc.awtColor
+            mobileColorsOrb.repaint()
+        }
         rebuildPaletteSwatches()
+    }
+
+    private fun applyResponsiveStudioLayout() {
+        if (!::studioRoot.isInitialized) return
+        val mobile = height > width
+        if (mobile != isMobileLayout) {
+            isMobileLayout = mobile
+            studioRoot.remove(desktopTopBar)
+            studioRoot.remove(mobileTopBar)
+            if (mobile) {
+                studioRoot.add(mobileTopBar, BorderLayout.NORTH)
+                leftRail.isVisible = false
+                rightDock.isVisible = false
+                statusLabel.isVisible = false
+            } else {
+                studioRoot.add(desktopTopBar, BorderLayout.NORTH)
+                leftRail.isVisible = true
+                rightDock.isVisible = true
+                statusLabel.isVisible = true
+                mobileToolsExpanded = false
+                mobileColorsExpanded = false
+            }
+            studioRoot.revalidate()
+            studioRoot.repaint()
+        }
+        layoutMobileOverlays()
+    }
+
+    private fun layoutMobileOverlays() {
+        if (!::canvasLayeredHost.isInitialized) return
+        val cw = canvasLayeredHost.width
+        val ch = canvasLayeredHost.height
+        canvasView.setBounds(0, 0, cw, ch)
+        mobileToolsOrb.isVisible = isMobileLayout
+        mobileColorsOrb.isVisible = isMobileLayout
+        mobileToolsDrawer.isVisible = isMobileLayout && mobileToolsExpanded
+        mobileColorsDrawer.isVisible = isMobileLayout && mobileColorsExpanded
+        if (isMobileLayout && cw > 0 && ch > 0) {
+            val orbSz = 48
+            val yOrb = ((ch - orbSz) / 2).coerceAtLeast(10)
+            mobileToolsOrb.setBounds(10, yOrb, orbSz, orbSz)
+            mobileColorsOrb.setBounds(cw - orbSz - 10, yOrb, orbSz, orbSz)
+            val drawerH = (ch - 36).coerceIn(220, 400)
+            val drawerY = ((ch - drawerH) / 2).coerceAtLeast(8)
+            mobileToolsDrawer.setBounds(64, drawerY, 148, drawerH)
+            mobileColorsDrawer.setBounds((cw - 144).coerceAtLeast(10), drawerY, 76, drawerH)
+        }
+        canvasLayeredHost.revalidate()
+        canvasLayeredHost.repaint()
+    }
+
+    private fun showMobileMenuPopup(invoker: JComponent) {
+        val menu = JPopupMenu()
+        fun item(label: String, action: () -> Unit) {
+            menu.add(JMenuItem(label).apply { addActionListener { action() } })
+        }
+        item("Inicio · Galería") { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
+        item("Nuevo lienzo") { showNewCanvasDialog() }
+        item("Abrir archivo…") { showOpenFileDialog() }
+        menu.addSeparator()
+        item("Perfección (Auto + Capas)") { openPerfectionDialog() }
+        item("Refinar Bordes (De-jag)") { openCleanupDialog(DesktopCleanupMode.DEJAG) }
+        item("Ortogonales H/V") { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) }
+        item("Colisiones 8S") { openCleanupDialog(DesktopCleanupMode.CLASH) }
+        item("Contorno inteligente") { openContourDialog() }
+        item("Recortar lienzo") { openCropDialog() }
+        item("Compresión Masiva (Lote RLE8)") { DesktopBatchCompressDialog(this).isVisible = true }
+        menu.addSeparator()
+        item("Cambiar paleta (${if (paletteMode == DesktopPaletteMode.TOP2) "TOP2 → EVO" else "EVO → TOP2"})") {
+            paletteMode = if (paletteMode == DesktopPaletteMode.TOP2) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
+            rebuildPaletteSwatches()
+        }
+        item("Espejo: ${when (mirrorMode) { DesktopMirrorMode.NONE -> "Off"; DesktopMirrorMode.FACE -> "360|360"; DesktopMirrorMode.CYLINDER -> "720|720" }}") {
+            mirrorMode = when (mirrorMode) {
+                DesktopMirrorMode.NONE -> DesktopMirrorMode.FACE
+                DesktopMirrorMode.FACE -> DesktopMirrorMode.CYLINDER
+                DesktopMirrorMode.CYLINDER -> DesktopMirrorMode.NONE
+            }
+            canvasView.repaint()
+        }
+        item("Guías: ${if (showGuides) "ON" else "OFF"}") { showGuides = !showGuides; canvasView.repaint() }
+        item("Cuadrícula de píxeles: ${if (showPixelGrid) "ON" else "OFF"}") { showPixelGrid = !showPixelGrid; canvasView.repaint() }
+        item("App Android (QR)") { DesktopQrDialog(this).isVisible = true }
+        menu.show(invoker, 0, invoker.height)
+    }
+
+    private fun confirmExit() {
+        val options = arrayOf("Guardar y salir", "Salir sin guardar", "Seguir editando")
+        val choice = JOptionPane.showOptionDialog(
+            this,
+            "¿Quieres guardar tu trabajo en Pictures\\Photon antes de salir?",
+            "Salir de Photon BMP",
+            JOptionPane.YES_NO_CANCEL_OPTION,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            options,
+            options[0],
+        )
+        when (choice) {
+            0 -> if (autoSaveBmpToPicturesPhoton()) dispose()
+            1 -> dispose()
+            else -> Unit
+        }
+    }
+
+    private fun autoSaveBmpToPicturesPhoton(): Boolean {
+        val safeBase = fileName.trim()
+            .removeSuffix(".bmp").removeSuffix(".BMP")
+            .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+            .trim(' ', '.', '_')
+            .ifBlank { "diseno_photon" }
+        val targetDir = File(File(System.getProperty("user.home")), "Pictures/Photon")
+        return runCatching {
+            targetDir.mkdirs()
+            val target = File(targetDir, "$safeBase.bmp")
+            val bytes = DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, baseIdx, palette)
+            target.writeBytes(bytes)
+            statusLabel.text = "Guardado automático: Pictures\\Photon\\${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
+            homePanel.scanLocalFiles()
+            true
+        }.getOrElse {
+            JOptionPane.showMessageDialog(this, "No se pudo guardar en Pictures\\Photon", "Error", JOptionPane.ERROR_MESSAGE)
+            false
+        }
     }
 
     private fun rebuildPaletteSwatches() {
@@ -373,6 +634,28 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             paletteGridPanel.add(btn)
         }
         paletteGridPanel.revalidate(); paletteGridPanel.repaint()
+        if (::mobileColorsDrawer.isInitialized) {
+            mobileColorsGrid.removeAll()
+            mobileColorsGrid.layout = GridLayout(0, 1, 4, 4)
+            for (pc in colors) {
+                mobileColorsGrid.add(ColorSwatchButton(pc, pc.idx == activeColorIdx, pc.idx in protectedColors).apply {
+                    preferredSize = Dimension(48, 30)
+                    addMouseListener(object : MouseAdapter() {
+                        override fun mousePressed(e: MouseEvent) {
+                            if (SwingUtilities.isRightMouseButton(e)) {
+                                if (pc.idx in protectedColors) protectedColors.remove(pc.idx) else protectedColors.add(pc.idx)
+                                rebuildPaletteSwatches()
+                            } else {
+                                setActiveColor(pc.idx)
+                                mobileColorsExpanded = false
+                                layoutMobileOverlays()
+                            }
+                        }
+                    })
+                })
+            }
+            mobileColorsGrid.revalidate(); mobileColorsGrid.repaint()
+        }
     }
 
     private fun openGitHubTemplate(item: DesktopTemplateItem) {
@@ -593,7 +876,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_Z, KeyEvent.CTRL_DOWN_MASK), "undo") { undo() }
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_Y, KeyEvent.CTRL_DOWN_MASK), "redo") { redo() }
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_O, KeyEvent.CTRL_DOWN_MASK), "open") { showOpenFileDialog() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save") { showSaveBmpDialog() }
+        bind(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save") { autoSaveBmpToPicturesPhoton() }
         bind(KeyStroke.getKeyStroke(KeyEvent.VK_N, KeyEvent.CTRL_DOWN_MASK), "new") { showNewCanvasDialog() }
     }
 
@@ -739,6 +1022,7 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
                 "#${c.idx} ${c.name}"
             } else "—"
             coordsLabel.text = "${canvasW}×${canvasH} | ${(zoom * 100).roundToInt()}% | X:$ix, Y:$iy | $idxStr"
+            mobileZoomBtn.text = "${(zoom * 100).roundToInt()}%"
         }
 
         override fun paintComponent(g: Graphics) {
