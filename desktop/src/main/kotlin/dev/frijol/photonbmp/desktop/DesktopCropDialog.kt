@@ -152,23 +152,24 @@ class DesktopCropDialog(
     private val previewCanvas = CropPreviewCanvas()
 
     init {
+        val tc = DesktopThemeManager.colors
         setSize(860, 680)
         minimumSize = Dimension(680, 520)
         setLocationRelativeTo(owner)
         layout = BorderLayout()
-        contentPane.background = Color(20, 26, 36)
+        contentPane.background = tc.bg
 
         // Encabezado
         val header = JPanel(BorderLayout()).apply {
-            background = Color(28, 36, 50)
+            background = tc.surface
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border),
                 BorderFactory.createEmptyBorder(10, 14, 10, 14),
             )
             add(JLabel("Recortar Lienzo (Crop) — Arrastra los 4 bordes o ajusta al píxel exacto").apply {
-                foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 14)
+                foreground = tc.textPrimary; font = Font("Segoe UI", Font.BOLD, 14)
             }, BorderLayout.WEST)
-            dimLabel.foreground = Color(56, 189, 248)
+            dimLabel.foreground = tc.accent
             dimLabel.font = Font("Consolas", Font.BOLD, 14)
             add(dimLabel, BorderLayout.EAST)
         }
@@ -177,16 +178,16 @@ class DesktopCropDialog(
 
         // Controles inferiores
         val controls = JPanel(BorderLayout(10, 8)).apply {
-            background = Color(24, 31, 44)
+            background = tc.surface
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(1, 0, 0, 0, tc.border),
                 BorderFactory.createEmptyBorder(10, 14, 10, 14),
             )
         }
 
         val numGrid = JPanel(GridLayout(2, 4, 10, 6)).apply { isOpaque = false }
         fun addField(label: String, spin: JSpinner) {
-            val l = JLabel(label).apply { foreground = Color(203, 213, 225); font = Font("Segoe UI", Font.BOLD, 12) }
+            val l = JLabel(label).apply { foreground = tc.textMuted; font = Font("Segoe UI", Font.BOLD, 12) }
             numGrid.add(l); numGrid.add(spin)
         }
         addField("Izquierda (X1):", leftSpin)

@@ -1,19 +1,15 @@
 package dev.frijol.photonbmp.desktop
 
-import java.awt.BasicStroke
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Color
-import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FileDialog
 import java.awt.FlowLayout
 import java.awt.Font
-import java.awt.Graphics
-import java.awt.Graphics2D
 import java.awt.GridLayout
 import java.awt.Image
-import java.awt.RenderingHints
+import java.awt.KeyboardFocusManager
 import java.awt.datatransfer.DataFlavor
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
@@ -22,727 +18,1062 @@ import java.awt.dnd.DropTargetDropEvent
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.KeyEvent
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
-import javax.swing.AbstractAction
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.ImageIcon
-import javax.swing.JButton
-import javax.swing.JCheckBox
+import javax.swing.JCheckBoxMenuItem
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JDialog
-import javax.swing.JProgressBar
-import javax.swing.JFileChooser
 import javax.swing.JFrame
 import javax.swing.JLabel
-import javax.swing.JLayeredPane
+import javax.swing.JMenu
+import javax.swing.JMenuBar
 import javax.swing.JMenuItem
 import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JPopupMenu
-import javax.swing.JScrollPane
+import javax.swing.JProgressBar
 import javax.swing.JSpinner
 import javax.swing.KeyStroke
 import javax.swing.SpinnerNumberModel
 import javax.swing.SwingUtilities
 import javax.swing.SwingWorker
-import javax.swing.UIManager
-import javax.swing.filechooser.FileNameExtensionFilter
-import kotlin.math.floor
+import javax.swing.text.JTextComponent
+import kotlin.math.PI
 import kotlin.math.max
-import kotlin.system.exitProcess
-import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.system.exitProcess
 
 /**
  * Punto de entrada de **Photon BMP · Windows Desktop Studio (.exe)**:
- * - Pantalla inicial estilo PicsArt (`SDI` / `DIS` / `PAT` desde GitHub + `+` Nuevo lienzo / Abrir).
- * - Estación CAD clásica de Santoni: 8-bit exacto (ZERO anti-aliasing), paletas TOP2/EVO con protección 🛡️,
- *   dibujo 1:1 con espejos 360|360 y 720|720, Deshacer/Rehacer (`Ctrl+Z`/`Ctrl+Y`), arrastrar y soltar `.bmp`,
- *   Contorno inteligente y Estudio nativo de Limpieza 1:1 (Dentado + Rectas H/V + Choques 8S).
+ * Estación CAD profesional de 8 bits (ZERO anti-aliasing) con FlatLaf, 4 temas, 9 idiomas,
+ * 13 herramientas vectoriales/píxel, capas, PowerTRACE, Patterns, Perfección, Refinar Bordes,
+ * Contorno interactivo, Conversión BMP, Minimapa navegador y atajos completos de PC.
  */
 fun main(args: Array<String>) {
-    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+    val prefs = DesktopPreferences.load()
+    DesktopI18n.currentLanguage = prefs.language
+    DesktopThemeManager.apply(prefs.theme, prefs.backdrop)
     SwingUtilities.invokeLater {
-        val frame = PhotonDesktopFrame()
+        val frame = PhotonDesktopFrame(prefs)
         frame.isVisible = true
-        // Si Windows abrió un archivo .bmp pasando la ruta por argumento, cargarlo directo
         args.firstOrNull()?.let { path ->
             val f = File(path)
-            if (f.exists() && f.isFile) frame.loadFile(f)
+            if (f.exists() && f.isFile) frame.loadFileSmart(f)
         }
     }
 }
 
-class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") {
+private data class HistorySnapshot(
+    val label: String,
+    val width: Int,
+    val height: Int,
+    val baseIdx: ByteArray,
+    val objects: List<DesktopVectorObject>,
+    val selectedIds: Set<Int>,
+)
+
+class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreferences.load()) :
+    JFrame("Photon BMP · Santoni CAD Studio (${DesktopUpdateManager.currentVersionName})"),
+    DesktopCanvasHost,
+    DesktopDockCallbacks {
 
     private var fileName = "lienzo_santoni"
-    private var canvasW = 1440
-    private var canvasH = 4360
-    private var palette = DesktopPalette.buildMasterPalette(null)
-    private var baseIdx = ByteArray(canvasW * canvasH) { 11.toByte() }
-    private var backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
+    override var canvasW = 1440
+    override var canvasH = 4360
+    override var palette = DesktopPalette.buildMasterPalette(null)
+    override var baseIdx = ByteArray(canvasW * canvasH) { 11.toByte() }
+    override var backingImage: BufferedImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
 
-    private var activeTool = DesktopTool.BRUSH
-    private var activeColorIdx = 3 // Rojo
-    private var paletteMode = DesktopPaletteMode.TOP2
-    private var strokeWidth = 4
-    private var filled = true
-    private var mirrorMode = DesktopMirrorMode.NONE
-    private var showGuides = true
-    private var showPixelGrid = true
-    private var canvasBgPresetIdx = 0
-    private val canvasBgPresets = arrayOf(
-        "Fondo: Oscuro CAD" to Color(30, 38, 52),
-        "Fondo: Gris 50%" to Color(112, 118, 128),
-        "Fondo: Carbón" to Color(22, 24, 28),
-        "Fondo: Negro puro" to Color(8, 10, 14),
-        "Fondo: Claro" to Color(216, 224, 236),
-    )
-    private val protectedColors = LinkedHashSet<Int>()
+    override var objects: List<DesktopVectorObject> = emptyList()
+    override var selectedIds: Set<Int> = emptySet()
+    override var areaSelection: DesktopAreaSelectionRect? = null
+    override var activeTool: DesktopTool = DesktopTool.SELECT
+    override var activeColorIdx = 3 // Rojo
+    override var secondaryColorIdx = 4 // Amarillo limón
+    override var paletteMode = DesktopPaletteMode.TOP2
+    override var strokeWidth = 4
+    override var filled = true
+    override var snapAngle = false
+    override var mirrorMode = DesktopMirrorMode.NONE
+    override var showRulers = prefs.showRulers
+    override var showGuides = prefs.showGuides
+    override var showPixelGrid = prefs.showPixelGrid
+    override var loupeEnabled = prefs.loupeEnabled
+    override var spaceHeld = false
+    override val protectedColors = LinkedHashSet<Int>()
 
-    private val history = ArrayList<Pair<String, ByteArray>>()
+    private val patternContainers = mutableListOf<DesktopPatternContainer>()
+    private val stitchPatterns = mutableListOf<DesktopStitchPattern>()
+    private var activePattern: DesktopStitchPattern? = null
+    override val activePatternFill: DesktopPatternFillSpec?
+        get() = activePattern?.let { DesktopPatternFillSpec(it, activeColorIdx, secondaryColorIdx, false) }
+
+    private var nextObjId = 1
+    private var nextGroupId = 1
+    private var clipboardObjects: List<DesktopVectorObject> = emptyList()
+    private var lastDir: File? = prefs.lastDir?.let { File(it) }?.takeIf { it.isDirectory }
+    private var dirty = false
+    private var lastStats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
+
+    // Historial Copy-on-Write (vectores comparten baseIdx sin duplicar MBs)
+    private val history = ArrayList<HistorySnapshot>()
     private var historyPos = -1
 
     private val cards = CardLayout()
     private val rootCards = JPanel(cards)
     private val homePanel: DesktopHomePanel
-    private val canvasView = StudioCanvasPanel()
-    private val statusLabel = JLabel("Listo · Rueda = zoom · Botón medio = mover · Clic derecho en color = proteger [P]")
-    private val coordsLabel = JLabel("1440×4360 | X: 0, Y: 0 | #11 Gris claro")
-    private val paletteGridPanel = JPanel()
-    private val activeColorBox = JPanel()
-    private val activeColorText = JLabel("#3 Rojo")
+    private val canvasPanel: DesktopCanvasPanel
+    private val rightDock: DesktopRightDockPanel
+    private val leftRail = JPanel()
+    private val topChrome = JPanel()
+    private val row1Bar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 4))
+    private val row2Bar = JPanel(FlowLayout(FlowLayout.LEFT, 5, 3))
+    private val bottomBar = JPanel(BorderLayout(8, 0))
+    private val statusLabel = JLabel(dtr("Listo"))
+    private val badgesLabel = JLabel("")
+    private val zoomBtn = FlatButton("25%", bg = Color(42, 54, 74), cornerRadius = 6)
+    private val statsLabel = JLabel("")
+    private val cursorSwatch = JPanel().apply { preferredSize = Dimension(14, 14) }
+    private val coordsLabel = JLabel("1440×4360 | X:0, Y:0")
     private val toolButtons = LinkedHashMap<DesktopTool, FlatButton>()
-    private var lastDir: File? = null
-
-    // Dual responsive layout (Desktop horizontal vs Mobile vertical when height > width)
-    private lateinit var studioRoot: JPanel
-    private lateinit var desktopTopBar: JPanel
-    private lateinit var mobileTopBar: JPanel
-    private lateinit var leftRail: JPanel
-    private lateinit var rightDock: JPanel
-    private lateinit var bottomBar: JPanel
-    private lateinit var canvasLayeredHost: JLayeredPane
-    private lateinit var mobileToolsOrb: FlatButton
-    private lateinit var mobileToolsDrawer: JPanel
-    private lateinit var mobileColorsOrb: FlatButton
-    private lateinit var mobileColorsDrawer: JScrollPane
-    private val mobileColorsGrid = JPanel()
-    private val mobileZoomBtn = FlatButton("25%", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8)
-    private var mobileToolsExpanded = false
-    private var mobileColorsExpanded = false
-    private var isMobileLayout = false
+    private val studioPanel = JPanel(BorderLayout())
+    private var menuBarRef = JMenuBar()
 
     init {
+        val loadedPats = DesktopPatternStore.load()
+        patternContainers.addAll(loadedPats.first)
+        stitchPatterns.addAll(loadedPats.second)
+
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
-        setSize(1280, 820)
-        minimumSize = Dimension(360, 520)
+        setSize(1360, 860)
+        minimumSize = Dimension(720, 520)
         setLocationRelativeTo(null)
         loadAppImage()?.let { iconImage = it }
 
         addWindowListener(object : WindowAdapter() {
-            override fun windowClosing(e: WindowEvent?) {
-                confirmExit()
-            }
+            override fun windowClosing(e: WindowEvent?) = confirmExit()
         })
 
-        pushHistory("Lienzo inicial")
-
+        canvasPanel = DesktopCanvasPanel(this)
+        rightDock = DesktopRightDockPanel(this)
         homePanel = DesktopHomePanel(
-            onOpenLocalFileObject = { file -> loadFile(file) },
+            onOpenLocalFileObject = { file -> loadFileSmart(file) },
             onNewCanvas = { showNewCanvasDialog() },
             onOpenLocalFile = { showOpenFileDialog() },
-            onBackToStudio = { cards.show(rootCards, "STUDIO") },
+            onBackToStudio = { showStudio() },
             onShowAndroidQr = { DesktopQrDialog(this).isVisible = true },
             onBatchCompress = { DesktopBatchCompressDialog(this).isVisible = true },
-            onEdgeCleanupClick = {
-                homePanel.setStudioOpen(true)
-                cards.show(rootCards, "STUDIO")
-                openCleanupDialog(DesktopCleanupMode.DEJAG)
-            },
+            onEdgeCleanupClick = { showStudio(); openCleanupDialog(DesktopCleanupMode.DEJAG) },
+            onConvertClick = { showConvertDialogFromPicker(DesktopConvertDialog.Mode.BASE_CONVERSION) },
+            onVectorizeClick = { openVectorizePicker() },
+            onPerfectionClick = { showStudio(); openPerfectionDialog() },
+            onThemeClick = { openAppearanceDialog() },
+            onLanguageClick = { openLanguageDialog() },
+            getRecentFiles = { prefs.recentFiles.map { File(it) }.filter { it.exists() } },
         )
 
-        val studioPanel = buildStudioPanel()
+        pushHistory("Lienzo inicial")
+        buildStudioUi()
+
         rootCards.add(homePanel, "HOME")
         rootCards.add(studioPanel, "STUDIO")
         contentPane = rootCards
+        jMenuBar = menuBarRef
         cards.show(rootCards, "HOME")
 
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent?) {
-                applyResponsiveStudioLayout()
+                val narrow = height > width || width < 780
+                rightDock.preferredSize = Dimension(if (narrow) 190 else 246, height)
+                studioPanel.revalidate()
             }
         })
 
-        installKeyShortcuts()
+        installGlobalShortcuts()
         installDragAndDrop()
-        SwingUtilities.invokeLater { applyResponsiveStudioLayout() }
-        // Revisión de actualizaciones al arrancar: en segundo plano, sin bloquear la UI.
-        // Solo avisa si hay una versión nueva; si está al día o falla la red, no molesta.
+        refreshChromeThemeAndLanguage()
         checkForUpdates(manual = false)
     }
 
-    private fun buildStudioPanel(): JPanel {
-        val studio = JPanel(BorderLayout())
-        studio.background = Color(20, 26, 36)
+    private fun buildStudioUi() {
+        studioPanel.removeAll()
+        topChrome.layout = BoxLayout(topChrome, BoxLayout.Y_AXIS)
+        topChrome.add(row1Bar)
+        topChrome.add(row2Bar)
 
-        studioRoot = studio
-        // 1. Barra superior clásica CAD (horizontal)
-        val topBar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 6)).apply {
-            background = Color(28, 36, 50)
-            border = BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90))
+        studioPanel.add(topChrome, BorderLayout.NORTH)
+        studioPanel.add(leftRail, BorderLayout.WEST)
+        studioPanel.add(canvasPanel, BorderLayout.CENTER)
+        studioPanel.add(rightDock, BorderLayout.EAST)
+
+        val statusRight = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 2)).apply { isOpaque = false }
+        zoomBtn.margin = java.awt.Insets(2, 7, 2, 7)
+        zoomBtn.font = Font("Consolas", Font.BOLD, 11)
+        zoomBtn.addActionListener { showZoomMenu() }
+        statusRight.add(badgesLabel)
+        statusRight.add(zoomBtn)
+        statusRight.add(statsLabel)
+        statusRight.add(cursorSwatch)
+        statusRight.add(coordsLabel)
+        bottomBar.border = BorderFactory.createEmptyBorder(3, 10, 3, 10)
+        bottomBar.add(statusLabel, BorderLayout.WEST)
+        bottomBar.add(statusRight, BorderLayout.EAST)
+        studioPanel.add(bottomBar, BorderLayout.SOUTH)
+    }
+
+    private fun refreshChromeThemeAndLanguage() {
+        val tc = DesktopThemeManager.colors
+        applyComponentOrientation(DesktopI18n.orientation())
+        studioPanel.background = tc.bg
+        topChrome.background = tc.surface
+        row1Bar.background = tc.surface
+        row1Bar.border = BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border)
+        row2Bar.background = tc.bg
+        row2Bar.border = BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border)
+        leftRail.background = tc.surface
+        leftRail.border = BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 0, 1, tc.border),
+            BorderFactory.createEmptyBorder(6, 6, 6, 6),
+        )
+        bottomBar.background = tc.surface
+        bottomBar.border = BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(1, 0, 0, 0, tc.border),
+            BorderFactory.createEmptyBorder(3, 10, 3, 10),
+        )
+        statusLabel.foreground = tc.textMuted
+        badgesLabel.foreground = tc.warning
+        badgesLabel.font = Font("Segoe UI", Font.BOLD, 11)
+        statsLabel.foreground = tc.success
+        statsLabel.font = Font("Consolas", Font.BOLD, 11)
+        coordsLabel.foreground = tc.accent
+        coordsLabel.font = Font("Consolas", Font.BOLD, 11)
+        zoomBtn.fillColor = tc.surfaceElevated
+        zoomBtn.foreground = tc.textPrimary
+        zoomBtn.strokeColor = tc.border
+
+        rebuildMenuBar()
+        rebuildRow1Toolbar()
+        rebuildRow2PropertyBar()
+        rebuildLeftToolRail()
+        updateBadgesAndStats()
+        canvasPanel.background = DesktopThemeManager.effectiveCanvasBg
+        canvasPanel.repaint()
+        rightDock.refreshAll()
+        homePanel.applyThemeAndLanguage()
+        studioPanel.revalidate(); studioPanel.repaint()
+    }
+
+    private fun rebuildMenuBar() {
+        val mb = JMenuBar()
+        fun menu(title: String, build: JMenu.() -> Unit): JMenu = JMenu(dtr(title)).apply(build)
+        fun JMenu.item(label: String, ks: String? = null, fn: () -> Unit) {
+            add(JMenuItem(label).apply {
+                if (ks != null) accelerator = KeyStroke.getKeyStroke(ks)
+                addActionListener { fn() }
+            })
         }
-        desktopTopBar = topBar
-        val logoBtn = FlatButton("Inicio", loadAppIcon(18), bg = Color(42, 54, 74)).apply {
-            toolTipText = "Volver a plantillas y diseños"
-            addActionListener { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
+        fun JMenu.toggle(label: String, checked: Boolean, fn: (Boolean) -> Unit) {
+            add(JCheckBoxMenuItem(label, checked).apply { addActionListener { fn(isSelected) } })
         }
-        topBar.add(logoBtn)
-        topBar.add(barBtn("Nuevo") { showNewCanvasDialog() })
-        topBar.add(barBtn("Abrir") { showOpenFileDialog() })
-        topBar.add(barBtn("Guardar", Color(5, 150, 105), Color(16, 185, 129)) { autoSaveBmpToPicturesPhoton() })
-        topBar.add(barBtn("Lote RLE8", Color(15, 118, 110), Color(45, 212, 191)) { DesktopBatchCompressDialog(this).isVisible = true })
-        topBar.add(Box.createHorizontalStrut(4))
-        topBar.add(barBtn("Deshacer") { undo() })
-        topBar.add(barBtn("Rehacer") { redo() })
-        topBar.add(barBtn("Ajustar") { canvasView.fitToScreen() })
-        topBar.add(barBtn("Recortar", Color(2, 132, 199), Color(56, 189, 248)) { openCropDialog() })
-        topBar.add(Box.createHorizontalStrut(4))
 
-        // Botones estrella: Limpieza 1:1 (Refinar Bordes, Ortogonales H/V, Colisiones 8S) y Contorno
-        topBar.add(barBtn("Refinar Bordes", Color(2, 132, 199), Color(56, 189, 248)) { openCleanupDialog(DesktopCleanupMode.DEJAG) })
-        topBar.add(barBtn("Ortogonales H/V", Color(5, 150, 105), Color(52, 211, 153)) { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) })
-        topBar.add(barBtn("Colisiones 8S", Color(162, 28, 175), Color(232, 121, 249)) { openCleanupDialog(DesktopCleanupMode.CLASH) })
-        topBar.add(barBtn("Contorno", Color(180, 83, 9), Color(251, 191, 36)) { openContourDialog() })
+        mb.add(menu("Archivo") {
+            item(dtr("Inicio") + " / Galería") { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
+            item(dtr("Nuevo lienzo"), "ctrl N") { showNewCanvasDialog() }
+            item(dtr("Abrir") + "…", "ctrl O") { showOpenFileDialog() }
+            item(dtr("Convertir a BMP") + "…") { showConvertDialogFromPicker(DesktopConvertDialog.Mode.BASE_CONVERSION) }
+            item(dtr("Importar encima") + "…") { showConvertDialogFromPicker(DesktopConvertDialog.Mode.OVERLAY_IMPORT) }
+            addSeparator()
+            item(dtr("Guardar") + " (Pictures\\Photon)", "ctrl S") { autoSaveBmpToPicturesPhoton() }
+            item(dtr("Guardar como…") + " (BMP 8-bit)", "ctrl shift S") { showSaveBmpDialog(false) }
+            item(dtr("Guardar RLE8") + "…") { showSaveBmpDialog(true) }
+            item(dtr("Exportar PNG…")) { exportPngDialog() }
+            item(dtr("Exportar SVG") + "…") { openVectorizePicker() }
+            addSeparator()
+            item(dtr("Lote RLE8") + "…") { DesktopBatchCompressDialog(this@PhotonDesktopFrame).isVisible = true }
+            addSeparator()
+            item(dtr("Salir")) { confirmExit() }
+        })
+        mb.add(menu("Edición") {
+            item(dtr("Deshacer"), "ctrl Z") { undo() }
+            item(dtr("Rehacer"), "ctrl Y") { redo() }
+            addSeparator()
+            item(dtr("Copiar"), "ctrl C") { copySelected() }
+            item(dtr("Cortar"), "ctrl X") { cutSelected() }
+            item(dtr("Pegar"), "ctrl V") { pasteClipboard() }
+            item(dtr("Duplicar"), "ctrl D") { onDuplicateSelected() }
+            item(dtr("Eliminar"), "DELETE") { deleteSelected() }
+            addSeparator()
+            item("Seleccionar todo el lienzo", "ctrl A") { selectEntireArea() }
+            item(dtr("Agrupar"), "ctrl G") { onGroupSelected() }
+            item(dtr("Desagrupar"), "ctrl shift G") { onUngroupSelected() }
+            item(dtr("Aplanar todo"), "ctrl E") { onFlattenAll() }
+        })
+        mb.add(menu("Estudio") {
+            item(dtr("Perfección") + " (Auto + Capas)…") { openPerfectionDialog() }
+            item(dtr("Refinar Bordes") + " (De-jag)…") { openCleanupDialog(DesktopCleanupMode.DEJAG) }
+            item(dtr("Ortogonales H/V") + "…") { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) }
+            item(dtr("Colisiones 8S") + "…") { openCleanupDialog(DesktopCleanupMode.CLASH) }
+            item(dtr("Contorno") + " inteligente…") { openContourDialog(activeColorIdx) }
+            addSeparator()
+            item(dtr("Vectorizar") + " (PowerTRACE)…") { openVectorizePicker() }
+            item(dtr("Recortar") + " (Crop)…") { openCropDialog() }
+            item(dtr("Redimensionar lienzo…")) {
+                DesktopResizeCanvasDialog(this@PhotonDesktopFrame, canvasW, canvasH) { nw, nh ->
+                    val resized = DesktopImageImportProcessor.resampleIndicesNearest(composeForExport(), canvasW, canvasH, nw, nh)
+                    canvasW = nw; canvasH = nh; baseIdx = resized
+                    objects = emptyList(); selectedIds = emptySet(); dirty = true
+                    refreshBackingImage(); pushHistory("Redimensionar ${nw}×${nh}")
+                    rightDock.refreshAll()
+                    SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+                }.isVisible = true
+            }
+        })
+        mb.add(menu("Patterns") {
+            item("Biblioteca de Patterns…", "P") { openPatternLibrary() }
+            item("Desactivar Pattern activo") { activePattern = null; rebuildRow2PropertyBar(); updateBadgesAndStats() }
+        })
+        mb.add(menu("Vista") {
+            item(dtr("Ajustar"), "ctrl 0") { canvasPanel.fitToScreen() }
+            item("Zoom 100%", "ctrl 1") { canvasPanel.setZoomCentered(1.0) }
+            addSeparator()
+            toggle(dtr("Reglas"), showRulers) { showRulers = it; savePrefs(); canvasPanel.repaint() }
+            toggle(dtr("Guías"), showGuides) { showGuides = it; savePrefs(); canvasPanel.repaint() }
+            toggle(dtr("Píxeles"), showPixelGrid) { showPixelGrid = it; savePrefs(); canvasPanel.repaint() }
+            toggle(dtr("Lupa"), loupeEnabled) { loupeEnabled = it; savePrefs(); canvasPanel.repaint() }
+            addSeparator()
+            item(dtr("Apariencia y Tema") + "…") { openAppearanceDialog() }
+            item(dtr("Idioma") + "…") { openLanguageDialog() }
+        })
+        mb.add(menu("Ayuda") {
+            item(dtr("Atajos de teclado") + "…") { DesktopShortcutsDialog(this@PhotonDesktopFrame).isVisible = true }
+            item(dtr("App Android (QR)") + "…") { DesktopQrDialog(this@PhotonDesktopFrame).isVisible = true }
+            item(dtr("Buscar actualizaciones") + "…") { checkForUpdates(manual = true) }
+            addSeparator()
+            item("Acerca de Photon BMP") {
+                JOptionPane.showMessageDialog(
+                    this@PhotonDesktopFrame,
+                    "Photon BMP · Windows CAD Studio\nVersión: ${DesktopUpdateManager.currentVersionName} (code ${DesktopUpdateManager.currentVersionCode})\n\nEstudio pixel-exacto 8-bit sin anti-aliasing.\nhttps://github.com/vn-1993/photon-bmp",
+                    "Acerca de",
+                    JOptionPane.INFORMATION_MESSAGE,
+                )
+            }
+        })
+        menuBarRef = mb
+        jMenuBar = mb
+        mb.revalidate()
+    }
 
-        val mirrorBtn = barBtn("Espejo: Off") {}
-        mirrorBtn.addActionListener {
+    private fun rebuildRow1Toolbar() {
+        val tc = DesktopThemeManager.colors
+        row1Bar.removeAll()
+        fun iconBtn(tip: String, icon: DesktopActionIcon, accent: Color = tc.textPrimary, label: String = "", bg: Color = tc.surfaceElevated, onClick: () -> Unit): FlatButton {
+            return FlatButton(label, DesktopIcons.action(icon, 15, accent), bg = bg, fg = if (bg == tc.surfaceElevated) tc.textPrimary else Color.WHITE, borderColor = tc.border, cornerRadius = 6).apply {
+                toolTipText = tip
+                margin = java.awt.Insets(3, if (label.isEmpty()) 5 else 7, 3, if (label.isEmpty()) 5 else 7)
+                iconTextGap = 4
+                font = Font("Segoe UI", Font.BOLD, 11)
+                addActionListener { onClick() }
+            }
+        }
+        fun sep() = row1Bar.add(Box.createHorizontalStrut(4))
+
+        row1Bar.add(iconBtn(dtr("Inicio"), DesktopActionIcon.HOME, tc.accent, dtr("Inicio")) { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") })
+        row1Bar.add(iconBtn(dtr("Nuevo lienzo") + " (Ctrl+N)", DesktopActionIcon.NEW) { showNewCanvasDialog() })
+        row1Bar.add(iconBtn(dtr("Abrir") + " (Ctrl+O)", DesktopActionIcon.OPEN) { showOpenFileDialog() })
+        row1Bar.add(iconBtn(dtr("Importar encima"), DesktopActionIcon.IMPORT_OVERLAY) { showConvertDialogFromPicker(DesktopConvertDialog.Mode.OVERLAY_IMPORT) })
+        row1Bar.add(iconBtn(dtr("Convertir a BMP"), DesktopActionIcon.CONVERT_BMP, tc.accent) { showConvertDialogFromPicker(DesktopConvertDialog.Mode.BASE_CONVERSION) })
+        row1Bar.add(iconBtn(dtr("Guardar") + " (Ctrl+S)", DesktopActionIcon.SAVE, Color.WHITE, dtr("Guardar"), Color(5, 150, 105)) { autoSaveBmpToPicturesPhoton() })
+        row1Bar.add(iconBtn(dtr("Guardar RLE8"), DesktopActionIcon.SAVE_RLE8, Color(45, 212, 191)) { showSaveBmpDialog(true) })
+        sep()
+        row1Bar.add(iconBtn(dtr("Deshacer") + " (Ctrl+Z)", DesktopActionIcon.UNDO) { undo() })
+        row1Bar.add(iconBtn(dtr("Rehacer") + " (Ctrl+Y)", DesktopActionIcon.REDO) { redo() })
+        sep()
+        row1Bar.add(iconBtn("Zoom -", DesktopActionIcon.ZOOM_OUT) { canvasPanel.setZoomCentered(canvasPanel.zoom / 1.35) })
+        row1Bar.add(iconBtn(dtr("Ajustar") + " (Ctrl+0)", DesktopActionIcon.ZOOM_FIT) { canvasPanel.fitToScreen() })
+        row1Bar.add(iconBtn("Zoom +", DesktopActionIcon.ZOOM_IN) { canvasPanel.setZoomCentered(canvasPanel.zoom * 1.35) })
+        row1Bar.add(iconBtn(dtr("Lupa"), DesktopActionIcon.LOUPE, if (loupeEnabled) tc.accent else tc.textMuted) { loupeEnabled = !loupeEnabled; savePrefs(); rebuildRow1Toolbar(); canvasPanel.repaint() })
+        row1Bar.add(iconBtn(dtr("Reglas"), DesktopActionIcon.RULERS, if (showRulers) tc.accent else tc.textMuted) { showRulers = !showRulers; savePrefs(); rebuildRow1Toolbar(); canvasPanel.repaint() })
+        row1Bar.add(iconBtn(dtr("Guías"), DesktopActionIcon.GUIDES, if (showGuides) tc.accent else tc.textMuted) { showGuides = !showGuides; savePrefs(); rebuildRow1Toolbar(); canvasPanel.repaint() })
+        row1Bar.add(iconBtn(dtr("Píxeles"), DesktopActionIcon.PIXEL_GRID, if (showPixelGrid) tc.accent else tc.textMuted) { showPixelGrid = !showPixelGrid; savePrefs(); rebuildRow1Toolbar(); canvasPanel.repaint() })
+        sep()
+        val mirrorText = when (mirrorMode) {
+            DesktopMirrorMode.NONE -> dtr("Espejo")
+            DesktopMirrorMode.FACE -> "360|360"
+            DesktopMirrorMode.CYLINDER -> "720|720"
+        }
+        row1Bar.add(iconBtn(dtr("Espejo"), DesktopActionIcon.MIRROR, if (mirrorMode != DesktopMirrorMode.NONE) Color.WHITE else tc.textMuted, mirrorText, if (mirrorMode != DesktopMirrorMode.NONE) tc.accentBg else tc.surfaceElevated) {
             mirrorMode = when (mirrorMode) {
                 DesktopMirrorMode.NONE -> DesktopMirrorMode.FACE
                 DesktopMirrorMode.FACE -> DesktopMirrorMode.CYLINDER
                 DesktopMirrorMode.CYLINDER -> DesktopMirrorMode.NONE
             }
-            mirrorBtn.text = when (mirrorMode) {
-                DesktopMirrorMode.NONE -> "Espejo: Off"
-                DesktopMirrorMode.FACE -> "Espejo: 360|360"
-                DesktopMirrorMode.CYLINDER -> "Espejo: 720|720"
-            }
-            mirrorBtn.fillColor = if (mirrorMode == DesktopMirrorMode.NONE) Color(42, 54, 74) else Color(2, 132, 199)
-            canvasView.repaint()
-        }
-        topBar.add(mirrorBtn)
-
-        val bgBtn = barBtn(canvasBgPresets[0].first) {}
-        bgBtn.addActionListener {
-            canvasBgPresetIdx = (canvasBgPresetIdx + 1) % canvasBgPresets.size
-            bgBtn.text = canvasBgPresets[canvasBgPresetIdx].first
-            canvasView.background = canvasBgPresets[canvasBgPresetIdx].second
-            canvasView.repaint()
-        }
-        topBar.add(bgBtn)
-
-        val guidesChk = JCheckBox("Guías", showGuides).apply {
-            isOpaque = false; foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 12)
-            addActionListener { showGuides = isSelected; canvasView.repaint() }
-        }
-        topBar.add(guidesChk)
-
-        val gridChk = JCheckBox("Píxeles", showPixelGrid).apply {
-            isOpaque = false; foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 12)
-            toolTipText = "Muestra líneas divisorias entre píxeles al acercar (como MS Paint / Photoshop)"
-            addActionListener { showPixelGrid = isSelected; canvasView.repaint() }
-        }
-        topBar.add(gridChk)
-
-        topBar.add(barBtn("App Android (QR)", Color(5, 150, 105), Color(52, 211, 153)) {
-            DesktopQrDialog(this).isVisible = true
+            rebuildRow1Toolbar(); updateBadgesAndStats(); canvasPanel.repaint()
         })
-        topBar.add(barBtn("Buscar actualizaciones", Color(15, 118, 110), Color(45, 212, 191)) {
-            checkForUpdates(manual = true)
+        sep()
+        row1Bar.add(iconBtn(dtr("Perfección"), DesktopActionIcon.PERFECTION, Color(232, 121, 249), dtr("Perfección")) { openPerfectionDialog() })
+        row1Bar.add(iconBtn(dtr("Refinar Bordes"), DesktopActionIcon.CLEANUP, Color(56, 189, 248), dtr("Refinar Bordes")) { openCleanupDialog(DesktopCleanupMode.DEJAG) })
+        row1Bar.add(iconBtn(dtr("Contorno"), DesktopActionIcon.CLEANUP, Color(251, 191, 36), dtr("Contorno")) { openContourDialog(activeColorIdx) })
+        row1Bar.add(iconBtn("PowerTRACE", DesktopActionIcon.VECTORIZE, Color(167, 139, 250), dtr("Vectorizar")) { openVectorizePicker() })
+        row1Bar.add(iconBtn(dtr("Patterns") + " (P)", DesktopActionIcon.PATTERNS, tc.accent, dtr("Patterns")) { openPatternLibrary() })
+        row1Bar.add(iconBtn(dtr("Recortar"), DesktopActionIcon.CROP, tc.success) { openCropDialog() })
+        row1Bar.revalidate(); row1Bar.repaint()
+    }
+
+    private fun rebuildRow2PropertyBar() {
+        val tc = DesktopThemeManager.colors
+        row2Bar.removeAll()
+        row2Bar.add(FlatButton(if (paletteMode == DesktopPaletteMode.TOP2) "TOP2.cfg" else "EVO.cfg", bg = if (paletteMode == DesktopPaletteMode.TOP2) tc.accentBg else Color(124, 58, 237), cornerRadius = 5).apply {
+            font = Font("Consolas", Font.BOLD, 11); margin = java.awt.Insets(2, 7, 2, 7)
+            addActionListener { onTogglePaletteMode() }
         })
-        studio.add(topBar, BorderLayout.NORTH)
+        row2Bar.add(JLabel("${dtr("Grosor")}:").apply { foreground = tc.textMuted; font = Font("Segoe UI", Font.PLAIN, 11) })
+        for (p in listOf(1, 2, 4, 8, 16)) {
+            val active = strokeWidth == p
+            row2Bar.add(FlatButton("$p", bg = if (active) tc.accentBg else tc.surfaceElevated, fg = if (active) Color.WHITE else tc.textPrimary, borderColor = if (active) tc.accent else tc.border, cornerRadius = 4).apply {
+                margin = java.awt.Insets(1, 6, 1, 6); font = Font("Consolas", Font.BOLD, 11)
+                addActionListener { strokeWidth = p; rebuildRow2PropertyBar() }
+            })
+        }
+        val spin = JSpinner(SpinnerNumberModel(strokeWidth.coerceIn(1, 60), 1, 60, 1)).apply {
+            preferredSize = Dimension(56, 24)
+            addChangeListener { strokeWidth = value as Int }
+        }
+        row2Bar.add(spin)
+        row2Bar.add(FlatButton(if (filled) "${dtr("Relleno")}: Sí" else "Borde", bg = if (filled) tc.accentBg else tc.surfaceElevated, fg = if (filled) Color.WHITE else tc.textPrimary, cornerRadius = 5).apply {
+            margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 11)
+            addActionListener { filled = !filled; rebuildRow2PropertyBar() }
+        })
+        row2Bar.add(FlatButton("Snap 15°", bg = if (snapAngle) tc.accentBg else tc.surfaceElevated, fg = if (snapAngle) Color.WHITE else tc.textPrimary, cornerRadius = 5).apply {
+            margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 11)
+            addActionListener { snapAngle = !snapAngle; rebuildRow2PropertyBar() }
+        })
 
-        // 1B. Barra superior compacta (modo móvil vertical: height > width)
-        mobileTopBar = JPanel(BorderLayout(4, 0)).apply {
-            background = Color(28, 36, 50)
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
-                BorderFactory.createEmptyBorder(5, 6, 5, 6),
-            )
-            val leftGrp = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
-            val menuBtn = FlatButton("☰", loadAppIcon(16), bg = Color(30, 41, 59), borderColor = Color(56, 189, 248), cornerRadius = 8).apply {
-                addActionListener { showMobileMenuPopup(this) }
+        // Controles contextuales: Extender rectángulo
+        if (activeTool == DesktopTool.RECT || objects.any { it.id in selectedIds && it is DesktopRectObj }) {
+            fun ext(lbl: String, m: DesktopRectExtendMode) = FlatButton(lbl, bg = tc.surfaceElevated, fg = tc.accent, borderColor = tc.accent, cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener {
+                    onObjectsReplaced(objects.map { if (it.id in selectedIds && it is DesktopRectObj) DesktopVectorGeometry.extendRect(it, canvasW, canvasH, m) else it }, "Extender rect")
+                }
             }
-            val undoBtn = FlatButton("↶", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8).apply {
-                addActionListener { undo() }
-            }
-            val redoBtn = FlatButton("↷", bg = Color(42, 54, 74), borderColor = Color(72, 92, 124), cornerRadius = 8).apply {
-                addActionListener { redo() }
-            }
-            mobileZoomBtn.addActionListener { canvasView.fitToScreen() }
-            leftGrp.add(menuBtn); leftGrp.add(undoBtn); leftGrp.add(redoBtn); leftGrp.add(mobileZoomBtn)
-            val saveMobBtn = FlatButton("Guardar", bg = Color(5, 150, 105), borderColor = Color(16, 185, 129), cornerRadius = 8).apply {
-                addActionListener { autoSaveBmpToPicturesPhoton() }
-            }
-            add(leftGrp, BorderLayout.WEST)
-            add(saveMobBtn, BorderLayout.EAST)
+            row2Bar.add(ext("Alto", DesktopRectExtendMode.FULL_HEIGHT))
+            row2Bar.add(ext("Ancho", DesktopRectExtendMode.FULL_WIDTH))
+            row2Bar.add(ext("Todo", DesktopRectExtendMode.BOTH))
         }
 
-        // 2. Barra izquierda de herramientas CAD + grosor + relleno
-        leftRail = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = Color(24, 31, 44)
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 0, 1, Color(52, 66, 90)),
-                BorderFactory.createEmptyBorder(8, 8, 8, 8),
-            )
-            preferredSize = Dimension(142, 600)
+        // Controles contextuales: Área seleccionada
+        areaSelection?.let { rect ->
+            row2Bar.add(FlatButton("Copiar área → Capa", bg = tc.accentBg, cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { onExtractAreaToOverlay(rect, false, 16, 16) }
+            })
+            row2Bar.add(FlatButton("Recortar a área", bg = Color(5, 150, 105), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener {
+                    val b = DesktopCropBounds(rect.x, rect.y, rect.right, rect.bottom)
+                    baseIdx = DesktopCropEngine.cropIndices(baseIdx, canvasW, canvasH, b)
+                    canvasW = b.width; canvasH = b.height; areaSelection = null; dirty = true
+                    refreshBackingImage(); pushHistory("Recorte área ${canvasW}×${canvasH}")
+                    SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+                }
+            })
         }
-        leftRail.add(JLabel("HERRAMIENTAS").apply { foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 11) })
-        leftRail.add(Box.createVerticalStrut(6))
+
+        // Insignia de Pattern activo
+        activePattern?.let { pat ->
+            row2Bar.add(FlatButton("Pat: ${pat.name} ✕", bg = Color(124, 58, 237), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { activePattern = null; rebuildRow2PropertyBar(); updateBadgesAndStats() }
+            })
+        }
+        // Insignia de colores protegidos
+        if (protectedColors.isNotEmpty()) {
+            row2Bar.add(FlatButton("🛡️ ${protectedColors.size} ✕", bg = Color(180, 83, 9), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { onClearProtections() }
+            })
+        }
+        row2Bar.revalidate(); row2Bar.repaint()
+    }
+
+    private fun rebuildLeftToolRail() {
+        val tc = DesktopThemeManager.colors
+        leftRail.removeAll()
+        leftRail.layout = BorderLayout(0, 6)
+        val grid = JPanel(GridLayout(0, 2, 4, 4)).apply { isOpaque = false }
+        toolButtons.clear()
         for (tool in DesktopTool.entries) {
-            val btn = FlatButton(tool.label, bg = Color(40, 50, 68)).apply {
-                maximumSize = Dimension(126, 32); preferredSize = Dimension(126, 32); alignmentX = LEFT_ALIGNMENT
+            val active = tool == activeTool
+            val btn = FlatButton("", DesktopIcons.tool(tool, 18, if (active) Color.WHITE else tc.textPrimary), bg = if (active) tc.accentBg else tc.surfaceElevated, borderColor = if (active) tc.accent else tc.border, cornerRadius = 7).apply {
+                preferredSize = Dimension(38, 36)
+                toolTipText = "${dtr(tool.label)} (${tool.shortcut})"
                 addActionListener { setTool(tool) }
             }
             toolButtons[tool] = btn
-            leftRail.add(btn)
-            leftRail.add(Box.createVerticalStrut(4))
+            grid.add(btn)
         }
-        setTool(DesktopTool.BRUSH)
-
-        leftRail.add(Box.createVerticalStrut(10))
-        leftRail.add(JLabel("Grosor (px):").apply { foreground = Color(148, 163, 184); font = Font("Segoe UI", Font.PLAIN, 11) })
-        val strokeSpinner = JSpinner(SpinnerNumberModel(strokeWidth, 1, 60, 1)).apply {
-            maximumSize = Dimension(124, 28); alignmentX = LEFT_ALIGNMENT
-            addChangeListener { strokeWidth = (value as Int) }
-        }
-        leftRail.add(strokeSpinner)
-        leftRail.add(Box.createVerticalStrut(6))
-        val fillChk = JCheckBox("Formas rellenas", filled).apply {
-            isOpaque = false; foreground = Color.WHITE; alignmentX = LEFT_ALIGNMENT
-            addActionListener { filled = isSelected }
-        }
-        leftRail.add(fillChk)
-        leftRail.add(Box.createVerticalGlue())
-        studio.add(leftRail, BorderLayout.WEST)
-
-        // 3. Lienzo central interactivo dentro de JLayeredPane (soporta botones flotantes en modo móvil vertical)
-        canvasLayeredHost = JLayeredPane()
-        canvasLayeredHost.add(canvasView, JLayeredPane.DEFAULT_LAYER)
-
-        mobileToolsOrb = FlatButton("✎", bg = Color(30, 41, 59), borderColor = Color(56, 189, 248), cornerRadius = 24).apply {
-            font = Font("Segoe UI", Font.BOLD, 18)
-            toolTipText = "Herramientas"
-            isVisible = false
-            addActionListener {
-                mobileToolsExpanded = !mobileToolsExpanded
-                if (mobileToolsExpanded) mobileColorsExpanded = false
-                layoutMobileOverlays()
-            }
-        }
-        mobileToolsDrawer = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = Color(24, 31, 44, 240)
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Color(56, 189, 248), 1),
-                BorderFactory.createEmptyBorder(6, 6, 6, 6),
-            )
-            isVisible = false
-            for (tool in DesktopTool.entries) {
-                add(FlatButton(tool.label, bg = Color(40, 50, 68), cornerRadius = 8).apply {
-                    maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
-                    addActionListener { setTool(tool); mobileToolsExpanded = false; layoutMobileOverlays() }
-                })
-                add(Box.createVerticalStrut(3))
-            }
-            add(FlatButton("Refinar Bordes", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 8).apply {
-                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
-                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openCleanupDialog(DesktopCleanupMode.DEJAG) }
-            })
-            add(Box.createVerticalStrut(3))
-            add(FlatButton("Recortar", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248), cornerRadius = 8).apply {
-                maximumSize = Dimension(132, 28); preferredSize = Dimension(132, 28); alignmentX = LEFT_ALIGNMENT
-                addActionListener { mobileToolsExpanded = false; layoutMobileOverlays(); openCropDialog() }
-            })
-        }
-
-        mobileColorsOrb = FlatButton("", bg = DesktopPalette.colorForIndex(activeColorIdx).awtColor, borderColor = Color.WHITE, cornerRadius = 24).apply {
-            toolTipText = "Colores"
-            isVisible = false
-            addActionListener {
-                mobileColorsExpanded = !mobileColorsExpanded
-                if (mobileColorsExpanded) mobileToolsExpanded = false
-                layoutMobileOverlays()
-            }
-        }
-        mobileColorsGrid.background = Color(24, 31, 44)
-        mobileColorsDrawer = JScrollPane(mobileColorsGrid).apply {
-            border = BorderFactory.createLineBorder(Color(56, 189, 248), 1)
-            viewport.background = Color(24, 31, 44)
-            isVisible = false
-        }
-        canvasLayeredHost.add(mobileToolsOrb, JLayeredPane.PALETTE_LAYER)
-        canvasLayeredHost.add(mobileToolsDrawer, JLayeredPane.MODAL_LAYER)
-        canvasLayeredHost.add(mobileColorsOrb, JLayeredPane.PALETTE_LAYER)
-        canvasLayeredHost.add(mobileColorsDrawer, JLayeredPane.MODAL_LAYER)
-        canvasLayeredHost.addComponentListener(object : ComponentAdapter() {
-            override fun componentResized(e: ComponentEvent?) {
-                layoutMobileOverlays()
-            }
-        })
-        studio.add(canvasLayeredHost, BorderLayout.CENTER)
-
-        // 4. Paleta derecha Photon TOP2 / EVO (clic izq = color, clic der = proteger)
-        rightDock = JPanel(BorderLayout(4, 6)).apply {
-            background = Color(24, 31, 44)
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 1, 0, 0, Color(52, 66, 90)),
-                BorderFactory.createEmptyBorder(8, 8, 8, 8),
-            )
-            preferredSize = Dimension(164, 600)
-        }
-        val palTop = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false
-            val modeBtn = FlatButton("TOP2 (21)", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248)).apply {
-                maximumSize = Dimension(148, 30); preferredSize = Dimension(148, 30); alignmentX = LEFT_ALIGNMENT
-                addActionListener {
-                    paletteMode = if (paletteMode == DesktopPaletteMode.TOP2) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
-                    text = if (paletteMode == DesktopPaletteMode.TOP2) "TOP2 (21)" else "EVO (57)"
-                    fillColor = if (paletteMode == DesktopPaletteMode.TOP2) Color(2, 132, 199) else Color(124, 58, 237)
-                    rebuildPaletteSwatches()
-                }
-            }
-            add(modeBtn)
-            add(Box.createVerticalStrut(6))
-            activeColorBox.apply {
-                preferredSize = Dimension(146, 28); maximumSize = Dimension(148, 28); alignmentX = LEFT_ALIGNMENT
-                background = DesktopPalette.colorForIndex(activeColorIdx).awtColor
-                border = BorderFactory.createLineBorder(Color.WHITE, 2)
-            }
-            add(activeColorBox)
-            add(Box.createVerticalStrut(3))
-            activeColorText.foreground = Color.WHITE; activeColorText.font = Font("Segoe UI", Font.BOLD, 12); activeColorText.alignmentX = LEFT_ALIGNMENT
-            add(activeColorText)
-            add(JLabel("Clic der. = proteger [P]").apply { foreground = Color(251, 191, 36); font = Font("Segoe UI", Font.PLAIN, 10); alignmentX = LEFT_ALIGNMENT })
-        }
-        rightDock.add(palTop, BorderLayout.NORTH)
-        paletteGridPanel.background = Color(24, 31, 44)
-        rebuildPaletteSwatches()
-        rightDock.add(JScrollPane(paletteGridPanel).apply { border = null; viewport.background = Color(24, 31, 44) }, BorderLayout.CENTER)
-        val clearProtBtn = FlatButton("Quitar protecciones", bg = Color(127, 29, 29), fg = Color(254, 202, 202), borderColor = Color(239, 68, 68)).apply {
-            addActionListener { protectedColors.clear(); rebuildPaletteSwatches(); statusLabel.text = "Protección de colores limpiada" }
-        }
-        rightDock.add(clearProtBtn, BorderLayout.SOUTH)
-        studio.add(rightDock, BorderLayout.EAST)
-
-        // 5. Barra de estado inferior
-        bottomBar = JPanel(BorderLayout()).apply {
-            background = Color(28, 36, 50)
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90)),
-                BorderFactory.createEmptyBorder(4, 10, 4, 10),
-            )
-        }
-        statusLabel.foreground = Color(148, 163, 184); statusLabel.font = Font("Segoe UI", Font.PLAIN, 12)
-        coordsLabel.foreground = Color(56, 189, 248); coordsLabel.font = Font("Consolas", Font.BOLD, 12)
-        bottomBar.add(statusLabel, BorderLayout.WEST)
-        bottomBar.add(coordsLabel, BorderLayout.EAST)
-        studio.add(bottomBar, BorderLayout.SOUTH)
-
-        return studio
-    }
-
-    // ── Actualizaciones vía GitHub Releases (equivalente a la APK Android) ──────────────
-
-    /** Consulta GitHub Releases en segundo plano. En modo manual también reporta "al día" y errores. */
-    private fun checkForUpdates(manual: Boolean) {
-        object : SwingWorker<DesktopUpdateCheckResult, Void>() {
-            override fun doInBackground(): DesktopUpdateCheckResult = DesktopUpdateManager.checkForUpdate()
-            override fun done() {
-                val result = runCatching { get() }.getOrElse {
-                    DesktopUpdateCheckResult.Error("Sin conexión con GitHub (${it.localizedMessage ?: "error de red"})")
-                }
-                when (result) {
-                    is DesktopUpdateCheckResult.UpdateAvailable -> offerUpdateAndInstall(result.release)
-                    is DesktopUpdateCheckResult.UpToDate -> if (manual) {
-                        JOptionPane.showMessageDialog(
-                            this@PhotonDesktopFrame,
-                            "Ya tienes la versión más reciente de Photon BMP (${result.currentVersion}).",
-                            "Buscar actualizaciones",
-                            JOptionPane.INFORMATION_MESSAGE,
-                        )
-                    }
-                    is DesktopUpdateCheckResult.Error -> if (manual) {
-                        JOptionPane.showMessageDialog(
-                            this@PhotonDesktopFrame,
-                            "No se pudo buscar actualizaciones.\n${result.message}\n\nLa app sigue funcionando normal; inténtalo de nuevo más tarde.",
-                            "Buscar actualizaciones",
-                            JOptionPane.WARNING_MESSAGE,
-                        )
-                    }
-                }
-            }
-        }.execute()
-    }
-
-    /** Ofrece la actualización con la explicación paso a paso de qué va a pasar. */
-    private fun offerUpdateAndInstall(release: DesktopReleaseInfo) {
-        if (release.setupDownloadUrl == null) {
-            JOptionPane.showMessageDialog(
-                this,
-                "Hay una versión nueva de Photon BMP (${release.tagName}), pero ese release todavía no incluye " +
-                    "el instalador de Windows (${DesktopUpdateManager.SETUP_ASSET_NAME}).\n\n" +
-                    "Puedes descargarla manualmente desde:\n${release.htmlUrl}",
-                "Actualización disponible",
-                JOptionPane.WARNING_MESSAGE,
-            )
-            return
-        }
-        val sizeText = DesktopGitHubLibrary.formatSize(release.setupSizeBytes)
-        val message = """
-            Hay una versión nueva de Photon BMP: ${release.tagName}
-            Tú tienes: ${DesktopUpdateManager.currentVersionName}
-
-            Si aceptas, va a pasar esto, paso a paso:
-            1. Se descarga el instalador nuevo${if (sizeText.isNotEmpty()) " ($sizeText)" else ""}. La app sigue abierta mientras baja.
-            2. Al terminar la descarga, Photon BMP se cierra solo.
-            3. Se abre el instalador: sigue sus pasos (Siguiente → Instalar). Se instala ENCIMA de tu versión actual, sin duplicarla, y tus archivos BMP no se tocan.
-            4. Al terminar, abre Photon BMP otra vez desde el escritorio o el menú Inicio: ya estarás en la versión ${release.tagName}.
-
-            ¿Actualizar ahora?
-        """.trimIndent()
-        val choice = JOptionPane.showOptionDialog(
-            this,
-            message,
-            "Actualización disponible",
-            JOptionPane.YES_NO_OPTION,
-            JOptionPane.INFORMATION_MESSAGE,
-            null,
-            arrayOf("Actualizar ahora", "Más tarde"),
-            "Actualizar ahora",
-        )
-        if (choice == JOptionPane.YES_OPTION) {
-            downloadAndInstall(release)
-        }
-    }
-
-    /** Descarga el instalador con barra de progreso; al terminar lo lanza y cierra la app. */
-    private fun downloadAndInstall(release: DesktopReleaseInfo) {
-        val progressBar = JProgressBar(0, 100).apply { isStringPainted = true; string = "Preparando…" }
-        val dialog = JDialog(this, "Descargando actualización ${release.tagName}", true).apply {
-            layout = BorderLayout(8, 8)
-            add(JLabel("Descargando el instalador de Photon BMP ${release.tagName}…"), BorderLayout.NORTH)
-            add(progressBar, BorderLayout.CENTER)
-            setSize(430, 130)
-            setLocationRelativeTo(this@PhotonDesktopFrame)
-            defaultCloseOperation = JDialog.DO_NOTHING_ON_CLOSE
-        }
-        object : SwingWorker<File, Pair<Long, Long>>() {
-            override fun doInBackground(): File =
-                DesktopUpdateManager.downloadInstaller(release) { downloaded, total ->
-                    publish(downloaded to total)
-                }
-            override fun process(chunks: List<Pair<Long, Long>>) {
-                val (downloaded, total) = chunks.last()
-                if (total > 0L) {
-                    progressBar.value = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                    progressBar.string = "${DesktopGitHubLibrary.formatSize(downloaded)} de ${DesktopGitHubLibrary.formatSize(total)}"
-                } else {
-                    progressBar.isIndeterminate = true
-                    progressBar.string = DesktopGitHubLibrary.formatSize(downloaded)
-                }
-            }
-            override fun done() {
-                dialog.dispose()
-                val file = runCatching { get() }.getOrElse {
-                    JOptionPane.showMessageDialog(
-                        this@PhotonDesktopFrame,
-                        "No se pudo descargar el instalador.\n${it.localizedMessage ?: "Error de red"}\n\nLa app sigue en la versión ${DesktopUpdateManager.currentVersionName}; inténtalo de nuevo más tarde.",
-                        "Actualización cancelada",
-                        JOptionPane.ERROR_MESSAGE,
-                    )
-                    return
-                }
-                JOptionPane.showMessageDialog(
-                    this@PhotonDesktopFrame,
-                    "Descarga lista. Photon BMP se va a cerrar y se abrirá el instalador.\nSigue sus pasos (Siguiente → Instalar) y al terminar vuelve a abrir la app.",
-                    "Instalando actualización",
-                    JOptionPane.INFORMATION_MESSAGE,
-                )
-                runCatching { DesktopUpdateManager.launchInstaller(file) }.onFailure {
-                    JOptionPane.showMessageDialog(
-                        this@PhotonDesktopFrame,
-                        "No se pudo abrir el instalador automáticamente.\nÁbrelo tú mismo desde:\n${file.absolutePath}",
-                        "Actualización descargada",
-                        JOptionPane.WARNING_MESSAGE,
-                    )
-                    return
-                }
-                dispose()
-                exitProcess(0)
-            }
-        }.execute()
-        dialog.isVisible = true
-    }
-
-    private fun barBtn(
-        text: String,
-        bg: Color = Color(42, 54, 74),
-        border: Color = Color(72, 92, 124),
-        onClick: () -> Unit,
-    ): FlatButton = FlatButton(text, bg = bg, fg = Color.WHITE, borderColor = border).apply {
-        addActionListener { onClick() }
+        leftRail.add(grid, BorderLayout.NORTH)
+        leftRail.preferredSize = Dimension(92, 600)
+        leftRail.revalidate(); leftRail.repaint()
     }
 
     private fun setTool(t: DesktopTool) {
         activeTool = t
-        lastShapeDimHud = null
+        val tc = DesktopThemeManager.colors
         for ((tool, btn) in toolButtons) {
-            btn.fillColor = if (tool == t) Color(2, 132, 199) else Color(40, 50, 68)
-            btn.strokeColor = if (tool == t) Color(56, 189, 248) else Color(66, 84, 114)
+            val active = tool == t
+            btn.fillColor = if (active) tc.accentBg else tc.surfaceElevated
+            btn.strokeColor = if (active) tc.accent else tc.border
+            btn.icon = DesktopIcons.tool(tool, 18, if (active) Color.WHITE else tc.textPrimary)
         }
-        canvasView.cursor = if (t == DesktopTool.PAN) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
+        canvasPanel.updateCursorForTool()
+        rebuildRow2PropertyBar()
+        updateBadgesAndStats()
     }
 
-    private var lastShapeDimHud: String? = null
-
-    private fun setActiveColor(idx: Int) {
-        activeColorIdx = idx and 0xFF
-        val pc = DesktopPalette.colorForIndex(activeColorIdx)
-        activeColorBox.background = pc.awtColor
-        activeColorText.text = "#${pc.idx} ${pc.name}"
-        if (::mobileColorsOrb.isInitialized) {
-            mobileColorsOrb.fillColor = pc.awtColor
-            mobileColorsOrb.repaint()
-        }
-        rebuildPaletteSwatches()
+    private fun updateBadgesAndStats() {
+        val parts = ArrayList<String>()
+        parts.add("${dtr(activeTool.label)} [${activeTool.shortcut}]")
+        if (mirrorMode != DesktopMirrorMode.NONE) parts.add(mirrorMode.label)
+        if (protectedColors.isNotEmpty()) parts.add("🛡️${protectedColors.size}")
+        activePattern?.let { parts.add("Pat:${it.name}") }
+        badgesLabel.text = parts.joinToString(" · ")
+        statsLabel.text = "${lastStats.uniqueColors} col · máx ${lastStats.maxPerRow}/pas"
     }
 
-    private fun applyResponsiveStudioLayout() {
-        if (!::studioRoot.isInitialized) return
-        val mobile = height > width
-        if (mobile != isMobileLayout) {
-            isMobileLayout = mobile
-            studioRoot.remove(desktopTopBar)
-            studioRoot.remove(mobileTopBar)
-            if (mobile) {
-                studioRoot.add(mobileTopBar, BorderLayout.NORTH)
-                leftRail.isVisible = false
-                rightDock.isVisible = false
-                statusLabel.isVisible = false
-            } else {
-                studioRoot.add(desktopTopBar, BorderLayout.NORTH)
-                leftRail.isVisible = true
-                rightDock.isVisible = true
-                statusLabel.isVisible = true
-                mobileToolsExpanded = false
-                mobileColorsExpanded = false
-            }
-            studioRoot.revalidate()
-            studioRoot.repaint()
-        }
-        layoutMobileOverlays()
-    }
-
-    private fun layoutMobileOverlays() {
-        if (!::canvasLayeredHost.isInitialized) return
-        val cw = canvasLayeredHost.width
-        val ch = canvasLayeredHost.height
-        canvasView.setBounds(0, 0, cw, ch)
-        mobileToolsOrb.isVisible = isMobileLayout
-        mobileColorsOrb.isVisible = isMobileLayout
-        mobileToolsDrawer.isVisible = isMobileLayout && mobileToolsExpanded
-        mobileColorsDrawer.isVisible = isMobileLayout && mobileColorsExpanded
-        if (isMobileLayout && cw > 0 && ch > 0) {
-            val orbSz = 48
-            val yOrb = ((ch - orbSz) / 2).coerceAtLeast(10)
-            mobileToolsOrb.setBounds(10, yOrb, orbSz, orbSz)
-            mobileColorsOrb.setBounds(cw - orbSz - 10, yOrb, orbSz, orbSz)
-            val drawerH = (ch - 36).coerceIn(220, 400)
-            val drawerY = ((ch - drawerH) / 2).coerceAtLeast(8)
-            mobileToolsDrawer.setBounds(64, drawerY, 148, drawerH)
-            mobileColorsDrawer.setBounds((cw - 144).coerceAtLeast(10), drawerY, 76, drawerH)
-        }
-        canvasLayeredHost.revalidate()
-        canvasLayeredHost.repaint()
-    }
-
-    private fun showMobileMenuPopup(invoker: JComponent) {
+    private fun showZoomMenu() {
         val menu = JPopupMenu()
-        fun item(label: String, action: () -> Unit) {
-            menu.add(JMenuItem(label).apply { addActionListener { action() } })
+        for (pct in listOf(25, 50, 100, 200, 400, 800)) {
+            menu.add(JMenuItem("$pct%").apply { addActionListener { canvasPanel.setZoomCentered(pct / 100.0) } })
         }
-        item("Inicio · Galería") { homePanel.setStudioOpen(true); cards.show(rootCards, "HOME") }
-        item("Nuevo lienzo") { showNewCanvasDialog() }
-        item("Abrir archivo…") { showOpenFileDialog() }
         menu.addSeparator()
-        item("Refinar Bordes (De-jag)") { openCleanupDialog(DesktopCleanupMode.DEJAG) }
-        item("Ortogonales H/V") { openCleanupDialog(DesktopCleanupMode.STRAIGHTEN_HV) }
-        item("Colisiones 8S") { openCleanupDialog(DesktopCleanupMode.CLASH) }
-        item("Contorno inteligente") { openContourDialog() }
-        item("Recortar lienzo") { openCropDialog() }
-        item("Compresión Masiva (Lote RLE8)") { DesktopBatchCompressDialog(this).isVisible = true }
-        menu.addSeparator()
-        item("Cambiar paleta (${if (paletteMode == DesktopPaletteMode.TOP2) "TOP2 → EVO" else "EVO → TOP2"})") {
-            paletteMode = if (paletteMode == DesktopPaletteMode.TOP2) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
-            rebuildPaletteSwatches()
-        }
-        item("Espejo: ${when (mirrorMode) { DesktopMirrorMode.NONE -> "Off"; DesktopMirrorMode.FACE -> "360|360"; DesktopMirrorMode.CYLINDER -> "720|720" }}") {
-            mirrorMode = when (mirrorMode) {
-                DesktopMirrorMode.NONE -> DesktopMirrorMode.FACE
-                DesktopMirrorMode.FACE -> DesktopMirrorMode.CYLINDER
-                DesktopMirrorMode.CYLINDER -> DesktopMirrorMode.NONE
-            }
-            canvasView.repaint()
-        }
-        item("Guías: ${if (showGuides) "ON" else "OFF"}") { showGuides = !showGuides; canvasView.repaint() }
-        item("Cuadrícula de píxeles: ${if (showPixelGrid) "ON" else "OFF"}") { showPixelGrid = !showPixelGrid; canvasView.repaint() }
-        item("App Android (QR)") { DesktopQrDialog(this).isVisible = true }
-        menu.show(invoker, 0, invoker.height)
+        menu.add(JMenuItem(dtr("Ajustar")).apply { addActionListener { canvasPanel.fitToScreen() } })
+        menu.show(zoomBtn, 0, -menu.preferredSize.height)
     }
 
-    private fun confirmExit() {
-        val options = arrayOf("Guardar y salir", "Salir sin guardar", "Seguir editando")
-        val choice = JOptionPane.showOptionDialog(
-            this,
-            "¿Quieres guardar tu trabajo en Pictures\\Photon antes de salir?",
-            "Salir de Photon BMP",
-            JOptionPane.YES_NO_CANCEL_OPTION,
-            JOptionPane.QUESTION_MESSAGE,
-            null,
-            options,
-            options[0],
-        )
-        when (choice) {
-            0 -> if (autoSaveBmpToPicturesPhoton()) dispose()
-            1 -> dispose()
-            else -> Unit
+    private fun showStudio() {
+        homePanel.setStudioOpen(true)
+        cards.show(rootCards, "STUDIO")
+    }
+
+    // ── DesktopCanvasHost ───────────────────────────────────────────────
+
+    override fun nextObjectId(): Int = nextObjId++
+
+    override fun sampleCompositeIndex(ix: Int, iy: Int): Int {
+        if (ix !in 0 until canvasW || iy !in 0 until canvasH) return 0
+        if (objects.isNotEmpty()) {
+            val hit = objects.asReversed().firstOrNull { !it.hidden && DesktopVectorGeometry.hitTestObject(it, ix.toFloat(), iy.toFloat(), 0.7f, true) }
+            if (hit != null && hit !is DesktopImageOverlayObj) {
+                val p = hit.patternFill
+                return p?.pattern?.sampleColorIndex(ix, iy, p.color1Idx, p.color2Idx, p.transparentBg) ?: hit.colorIdx
+            }
+        }
+        return baseIdx[iy * canvasW + ix].toInt() and 0xFF
+    }
+
+    override fun onEyedropperPick(idx: Int) {
+        activeColorIdx = idx and 0xFF
+        statusLabel.text = "Color tomado: #$activeColorIdx ${DesktopPalette.colorForIndex(activeColorIdx).name}"
+        rightDock.refreshAll()
+    }
+
+    override fun onContourPick(idx: Int) {
+        openContourDialog(idx)
+    }
+
+    override fun onObjectsCreated(created: List<DesktopVectorObject>, selectIds: Set<Int>, label: String) {
+        objects = objects + created
+        selectedIds = selectIds
+        dirty = true
+        pushHistory(label)
+        rightDock.refreshAll()
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    override fun onObjectsReplaced(updated: List<DesktopVectorObject>, label: String, recordHistory: Boolean) {
+        objects = updated
+        if (recordHistory) {
+            dirty = true
+            pushHistory(label)
+            rightDock.refreshAll()
+        }
+        canvasPanel.repaint()
+    }
+
+    override fun onSelectionChanged(ids: Set<Int>) {
+        selectedIds = ids
+        rightDock.refreshAll()
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    override fun onAreaSelectionChanged(rect: DesktopAreaSelectionRect?) {
+        areaSelection = rect
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    override fun onExtractAreaToOverlay(rect: DesktopAreaSelectionRect, cutOriginal: Boolean, dx: Int, dy: Int) {
+        val comp = if (objects.isNotEmpty()) DesktopHardRasterizer.rasterizeAllToIndexBuffer(baseIdx, canvasW, canvasH, objects, protectedColors) else baseIdx
+        val extracted = DesktopAreaSelectionEngine.extractAreaCopy(comp, canvasW, canvasH, rect, palette)
+        if (cutOriginal) {
+            val next = baseIdx.copyOf()
+            val trans = BooleanArray(next.size)
+            DesktopAreaSelectionEngine.cutAreaToTransparent(next, trans, canvasW, canvasH, rect, protectedColors, 11)
+            baseIdx = next; refreshBackingImage()
+        }
+        val overlay = DesktopAreaSelectionEngine.toOverlayObject(extracted, nextObjectId(), (rect.x + dx).toFloat(), (rect.y + dy).toFloat(), "Área")
+        objects = objects + overlay
+        selectedIds = setOf(overlay.id)
+        areaSelection = null
+        activeTool = DesktopTool.SELECT
+        dirty = true
+        pushHistory("Extraer área")
+        setTool(DesktopTool.SELECT)
+        rightDock.refreshAll()
+        canvasPanel.repaint()
+    }
+
+    override fun onFloodFill(ix: Int, iy: Int, global: Boolean) {
+        val next = baseIdx.copyOf()
+        val boundary = if (objects.isNotEmpty()) DesktopHardRasterizer.rasterizeAllToIndexBuffer(baseIdx, canvasW, canvasH, objects, protectedColors) else next
+        val changed = if (global) {
+            DesktopHardRasterizer.floodFillGlobalColor(next, canvasW, canvasH, ix, iy, activeColorIdx, activePatternFill, protectedColors, boundary)
+        } else {
+            DesktopHardRasterizer.floodFillArea(next, canvasW, canvasH, ix, iy, activeColorIdx, activePatternFill, protectedColors, boundary, mirrorMode)
+        }
+        if (changed > 0) {
+            baseIdx = next; dirty = true
+            refreshBackingImage(); pushHistory(if (global) "Relleno color ($changed px)" else "Relleno área ($changed px)")
+            statusLabel.text = "Relleno aplicado: $changed px"
+            rightDock.refreshAll()
         }
     }
+
+    override fun onCursorMoved(ix: Int, iy: Int, zoom: Double, dimHud: String?) {
+        val valid = ix in 0 until canvasW && iy in 0 until canvasH
+        val ci = if (valid) sampleCompositeIndex(ix, iy) else -1
+        val idxStr = if (ci >= 0) {
+            val c = DesktopPalette.colorForIndex(ci)
+            cursorSwatch.background = c.awtColor
+            "#${c.idx} ${c.name}"
+        } else "—"
+        val hud = dimHud?.let { " | $it" } ?: ""
+        coordsLabel.text = "${canvasW}×${canvasH} | X:$ix, Y:$iy | $idxStr$hud"
+        zoomBtn.text = "${(zoom * 100).roundToInt()}%"
+    }
+
+    override fun onViewportChanged() {
+        rightDock.refreshMinimapOnly()
+    }
+
+    override fun onContextAction(action: String, targetColorIdx: Int?) {
+        when (action) {
+            "duplicate" -> onDuplicateSelected()
+            "flip_h", "flip_v", "rotate_90" -> onTransformSelected(action)
+            "front" -> {
+                val sel = objects.filter { it.id in selectedIds }
+                onObjectsReplaced(objects.filterNot { it.id in selectedIds } + sel, "Traer al frente")
+            }
+            "back" -> {
+                val sel = objects.filter { it.id in selectedIds }
+                onObjectsReplaced(sel + objects.filterNot { it.id in selectedIds }, "Enviar atrás")
+            }
+            "flatten_sel" -> onFlattenSelected()
+            "delete" -> deleteSelected()
+            "contour_color" -> if (targetColorIdx != null) openContourDialog(targetColorIdx)
+            "toggle_protect" -> if (targetColorIdx != null) onToggleProtectColor(targetColorIdx)
+            "fit" -> canvasPanel.fitToScreen()
+            "zoom_100" -> canvasPanel.setZoomCentered(1.0)
+        }
+    }
+
+    // ── DesktopDockCallbacks ────────────────────────────────────────────
+
+    override fun getViewportCenterAndSize(): DoubleArray {
+        val off = if (showRulers) 24.0 else 0.0
+        val vw = (canvasPanel.width - off) / canvasPanel.zoom
+        val vh = (canvasPanel.height - off) / canvasPanel.zoom
+        return doubleArrayOf(-canvasPanel.panX / canvasPanel.zoom + vw / 2.0, -canvasPanel.panY / canvasPanel.zoom + vh / 2.0, vw, vh)
+    }
+
+    override fun onTogglePaletteMode() {
+        paletteMode = if (paletteMode == DesktopPaletteMode.TOP2) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
+        rebuildRow2PropertyBar(); rightDock.refreshAll()
+    }
+
+    override fun onPickPrimaryColor(idx: Int) {
+        activeColorIdx = idx and 0xFF
+        if (selectedIds.isNotEmpty()) {
+            onObjectsReplaced(objects.map { if (it.id in selectedIds) it.withColorIdx(activeColorIdx) else it }, "Recolorear")
+        }
+        rightDock.refreshAll()
+    }
+
+    override fun onPickSecondaryColor(idx: Int) {
+        secondaryColorIdx = idx and 0xFF
+        rightDock.refreshAll()
+    }
+
+    override fun onSwapColors() {
+        val t = activeColorIdx; activeColorIdx = secondaryColorIdx; secondaryColorIdx = t
+        rightDock.refreshAll()
+    }
+
+    override fun onToggleProtectColor(idx: Int) {
+        if (!protectedColors.add(idx)) protectedColors.remove(idx)
+        updateBadgesAndStats(); rebuildRow2PropertyBar(); rightDock.refreshAll()
+    }
+
+    override fun onProtectAllOthers(keepIdx: Int) {
+        protectedColors.clear()
+        DesktopEdgeCleanupEngine.detectCanvasColors(baseIdx, 64).forEach { (ci, _) -> if (ci != keepIdx) protectedColors.add(ci) }
+        updateBadgesAndStats(); rebuildRow2PropertyBar(); rightDock.refreshAll()
+    }
+
+    override fun onProtectUsedColors() {
+        DesktopEdgeCleanupEngine.detectCanvasColors(baseIdx, 64).forEach { (ci, _) -> protectedColors.add(ci) }
+        updateBadgesAndStats(); rebuildRow2PropertyBar(); rightDock.refreshAll()
+    }
+
+    override fun onClearProtections() {
+        protectedColors.clear()
+        updateBadgesAndStats(); rebuildRow2PropertyBar(); rightDock.refreshAll()
+    }
+
+    override fun onContourColor(idx: Int) = openContourDialog(idx)
+
+    override fun onReplaceColorWithActive(targetIdx: Int) {
+        if (targetIdx == activeColorIdx || targetIdx in protectedColors) return
+        val next = baseIdx.copyOf()
+        val changed = DesktopDrawingEngine.replaceColorGlobal(next, targetIdx, activeColorIdx, protectedColors)
+        if (changed > 0) {
+            baseIdx = next; dirty = true; refreshBackingImage()
+            pushHistory("Reemplazar #$targetIdx → #$activeColorIdx ($changed px)")
+            rightDock.refreshAll()
+        }
+    }
+
+    override fun onSelectObject(id: Int, ctrl: Boolean) {
+        selectedIds = if (ctrl) (if (id in selectedIds) selectedIds - id else selectedIds + id) else setOf(id)
+        rightDock.refreshAll(); rebuildRow2PropertyBar(); canvasPanel.repaint()
+    }
+
+    override fun onToggleObjectVisible(id: Int) {
+        onObjectsReplaced(objects.map { if (it.id == id) it.withHidden(!it.hidden) else it }, "Visibilidad")
+    }
+
+    override fun onToggleObjectLocked(id: Int) {
+        onObjectsReplaced(objects.map { if (it.id == id) it.withLocked(!it.locked) else it }, "Bloqueo")
+    }
+
+    override fun onMoveObjectZ(id: Int, delta: Int) {
+        val idx = objects.indexOfFirst { it.id == id }
+        val target = (idx + delta).coerceIn(0, objects.lastIndex)
+        if (idx < 0 || idx == target) return
+        val list = objects.toMutableList()
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        onObjectsReplaced(list, "Orden Z")
+    }
+
+    override fun onDeleteObject(id: Int) {
+        objects = objects.filterNot { it.id == id }
+        selectedIds = selectedIds - id
+        dirty = true; pushHistory("Eliminar objeto"); rightDock.refreshAll(); canvasPanel.repaint()
+    }
+
+    override fun onGroupSelected() {
+        if (selectedIds.size < 2) return
+        val gid = nextGroupId++
+        onObjectsReplaced(objects.map { if (it.id in selectedIds) it.withGroupId(gid) else it }, "Agrupar")
+    }
+
+    override fun onUngroupSelected() {
+        onObjectsReplaced(objects.map { if (it.id in selectedIds) it.withGroupId(null) else it }, "Desagrupar")
+    }
+
+    override fun onDuplicateSelected() {
+        val copies = objects.filter { it.id in selectedIds }.map { it.duplicated(nextObjectId(), 20f) }
+        if (copies.isNotEmpty()) onObjectsCreated(copies, copies.map { it.id }.toSet(), "Duplicar")
+    }
+
+    override fun onFlattenSelected() {
+        val toFlat = objects.filter { it.id in selectedIds }
+        if (toFlat.isEmpty()) return
+        baseIdx = DesktopHardRasterizer.rasterizeAllToIndexBuffer(baseIdx, canvasW, canvasH, toFlat, protectedColors)
+        objects = objects.filterNot { it.id in selectedIds }
+        selectedIds = emptySet(); dirty = true
+        refreshBackingImage(); pushHistory("Aplanar selección"); rightDock.refreshAll()
+    }
+
+    override fun onFlattenAll() {
+        if (objects.isEmpty()) return
+        baseIdx = DesktopHardRasterizer.rasterizeAllToIndexBuffer(baseIdx, canvasW, canvasH, objects, protectedColors)
+        objects = emptyList(); selectedIds = emptySet(); dirty = true
+        refreshBackingImage(); pushHistory("Aplanar todo"); rightDock.refreshAll()
+    }
+
+    override fun onUpdateSelectedBox(x: Float, y: Float, w: Float, h: Float, rotDeg: Float, strokeW: Int, filled: Boolean) {
+        val rad = Math.toRadians(rotDeg.toDouble()).toFloat()
+        onObjectsReplaced(objects.map { o ->
+            if (o.id in selectedIds && o is DesktopBoxVectorObject) {
+                o.withBox(x, y, w, h, rad).withStrokeWidth(strokeW).withFilled(filled)
+            } else o
+        }, "Inspector")
+    }
+
+    override fun onTransformSelected(action: String) {
+        val sel = objects.filter { it.id in selectedIds }
+        if (sel.isEmpty()) return
+        val transformed = when (action) {
+            "flip_h" -> DesktopVectorGeometry.flipObjectsHorizontalAroundCenter(sel)
+            "flip_v" -> DesktopVectorGeometry.flipObjectsVerticalAroundCenter(sel)
+            "rotate_90" -> DesktopVectorGeometry.rotateObjectsAroundCenter(sel, (PI / 2.0).toFloat())
+            else -> sel
+        }.associateBy { it.id }
+        onObjectsReplaced(objects.map { transformed[it.id] ?: it }, "Transformar")
+    }
+
+    override fun onSaveOverlayAsPattern(obj: DesktopImageOverlayObj) {
+        val name = JOptionPane.showInputDialog(this, "Nombre del Pattern:", obj.name) ?: return
+        val w = obj.srcWidth.coerceIn(2, 128); val h = obj.srcHeight.coerceIn(2, 128)
+        val cid = "c_${w}x${h}"
+        if (patternContainers.none { it.id == cid }) patternContainers.add(DesktopPatternContainer(cid, "${w}×${h}", w, h, false))
+        val pat = DesktopImageImportProcessor.overlayToStitchPattern(obj, "pat_${System.currentTimeMillis()}", cid, name.ifBlank { obj.name }, w, h)
+        stitchPatterns.add(pat)
+        DesktopPatternStore.save(patternContainers, stitchPatterns)
+        statusLabel.text = "Pattern guardado: ${pat.name} (${w}×${h})"
+    }
+
+    override fun onNavigateMinimap(imgX: Double, imgY: Double) = canvasPanel.centerOnImg(imgX, imgY)
+
+    // ── Diálogos de estudio ─────────────────────────────────────────────
+
+    private fun openAppearanceDialog() {
+        DesktopAppearanceDialog(this, DesktopThemeManager.currentPreset, DesktopThemeManager.currentBackdrop, showRulers, showGuides, showPixelGrid, loupeEnabled) { theme, backdrop, r, g, pg, l ->
+            showRulers = r; showGuides = g; showPixelGrid = pg; loupeEnabled = l
+            DesktopThemeManager.apply(theme, backdrop, this)
+            prefs = prefs.copy(theme = theme, backdrop = backdrop, showRulers = r, showGuides = g, showPixelGrid = pg, loupeEnabled = l)
+            DesktopPreferences.save(prefs)
+            refreshChromeThemeAndLanguage()
+        }.isVisible = true
+    }
+
+    private fun openLanguageDialog() {
+        DesktopLanguageDialog(this, DesktopI18n.currentLanguage) { lang ->
+            DesktopI18n.currentLanguage = lang
+            prefs = prefs.copy(language = lang)
+            DesktopPreferences.save(prefs)
+            refreshChromeThemeAndLanguage()
+        }.isVisible = true
+    }
+
+    private fun openPatternLibrary() {
+        DesktopPatternLibraryDialog(this, patternContainers, stitchPatterns, palette, activeColorIdx, secondaryColorIdx, activePattern?.id, { pat, c1, c2 ->
+            activePattern = pat; activeColorIdx = c1; secondaryColorIdx = c2
+            rebuildRow2PropertyBar(); updateBadgesAndStats(); rightDock.refreshAll()
+        }, {
+            DesktopPatternStore.save(patternContainers, stitchPatterns)
+        }).isVisible = true
+    }
+
+    private fun openCropDialog() {
+        DesktopCropDialog(this, composeForExport(), canvasW, canvasH, palette) { cropped, bounds ->
+            canvasW = bounds.width; canvasH = bounds.height; baseIdx = cropped; dirty = true
+            if (objects.isNotEmpty()) { objects = emptyList(); selectedIds = emptySet() }
+            refreshBackingImage(); pushHistory("Recortar ${canvasW}×${canvasH}")
+            rightDock.refreshAll()
+            SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+        }.isVisible = true
+    }
+
+    private fun openPerfectionDialog() {
+        DesktopPerfectionDialog(this, composeForExport(), canvasW, canvasH, palette, protectedColors.toSet()) { newIdx, nw, nh, changed ->
+            canvasW = nw; canvasH = nh; baseIdx = newIdx; dirty = true
+            if (objects.isNotEmpty()) { objects = emptyList(); selectedIds = emptySet() }
+            refreshBackingImage(); pushHistory("Perfección ($changed px)")
+            rightDock.refreshAll()
+            showStudio(); SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+        }.isVisible = true
+    }
+
+    private fun openCleanupDialog(mode: DesktopCleanupMode) {
+        DesktopCleanupDialog(this, composeForExport(), canvasW, canvasH, palette, protectedColors.toSet(), mode) { newIdx, label ->
+            baseIdx = newIdx; dirty = true
+            if (objects.isNotEmpty()) { objects = emptyList(); selectedIds = emptySet() }
+            refreshBackingImage(); pushHistory(label)
+            rightDock.refreshAll()
+        }.isVisible = true
+    }
+
+    private fun openContourDialog(targetIdx: Int) {
+        DesktopContourDialog(this, composeForExport(), canvasW, canvasH, palette, targetIdx, activeColorIdx, protectedColors) { outIdx, t, c, protUpdated, changed ->
+            protectedColors.clear(); protectedColors.addAll(protUpdated)
+            baseIdx = outIdx; dirty = true
+            if (objects.isNotEmpty()) { objects = emptyList(); selectedIds = emptySet() }
+            refreshBackingImage()
+            pushHistory("Contorno #$t → #$c ($changed px)")
+            statusLabel.text = "Contorno aplicado: $changed px"
+            updateBadgesAndStats(); rebuildRow2PropertyBar(); rightDock.refreshAll()
+        }.isVisible = true
+    }
+
+    private fun openVectorizePicker() {
+        val opts = arrayOf("Lienzo actual", "Abrir imagen externa…", "Cancelar")
+        when (JOptionPane.showOptionDialog(this, "¿Qué deseas vectorizar con PowerTRACE?", "Vectorizar", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])) {
+            0 -> {
+                val draft = DesktopVectorTracerEngine.prepareFromIndexedBuffer(composeForExport(), canvasW, canvasH, palette, fileName)
+                openVectorizeDialog(draft)
+            }
+            1 -> {
+                val f = pickImageFile("Abrir imagen para Vectorizar") ?: return
+                val draft = DesktopImageImportProcessor.prepareFromBytes(f.readBytes(), f.name, 6, true, paletteMode == DesktopPaletteMode.EVO) ?: return
+                openVectorizeDialog(draft)
+            }
+        }
+    }
+
+    private fun openVectorizeDialog(draft: DesktopPreparedOverlayImport) {
+        DesktopVectorizeDialog(this, draft, palette, { buf, nw, nh ->
+            canvasW = nw; canvasH = nh; baseIdx = buf; dirty = true
+            if (objects.isNotEmpty()) { objects = emptyList(); selectedIds = emptySet() }
+            refreshBackingImage(); pushHistory("Vectorizado → BMP Base"); rightDock.refreshAll(); showStudio()
+            SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+        }, { layers ->
+            val withIds = layers.map { it.copy(id = nextObjectId()) }
+            onObjectsCreated(withIds, withIds.map { it.id }.toSet(), "PowerTRACE (${withIds.size} capas)")
+            showStudio()
+        }).isVisible = true
+    }
+
+    private fun showConvertDialogFromPicker(mode: DesktopConvertDialog.Mode) {
+        val f = pickImageFile(if (mode == DesktopConvertDialog.Mode.BASE_CONVERSION) "Convertir imagen a BMP" else "Importar capa encima") ?: return
+        openConvertDialogForFile(f, mode)
+    }
+
+    private fun openConvertDialogForFile(file: File, mode: DesktopConvertDialog.Mode) {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return
+        val draft = if (mode == DesktopConvertDialog.Mode.BASE_CONVERSION) {
+            DesktopImageImportProcessor.prepareBaseConversion(bytes, file.name, 5, true, 0, 0, paletteMode == DesktopPaletteMode.EVO)
+        } else {
+            DesktopImageImportProcessor.prepareFromBytes(bytes, file.name, 5, true, paletteMode == DesktopPaletteMode.EVO)
+        } ?: return
+        DesktopConvertDialog(this, mode, draft, palette, paletteMode == DesktopPaletteMode.EVO, { buf, nw, nh, evo ->
+            paletteMode = if (evo) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
+            fileName = file.nameWithoutExtension
+            canvasW = nw; canvasH = nh; baseIdx = buf; objects = emptyList(); selectedIds = emptySet(); dirty = true
+            refreshBackingImage(); pushHistory("Convertir ${file.name}")
+            prefs = DesktopPreferences.pushRecentFile(prefs, file)
+            showStudio(); SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+        }, { overlay ->
+            val obj = overlay.copy(id = nextObjectId(), x = max(0f, (canvasW - overlay.w) / 2f), y = max(0f, (canvasH - overlay.h) / 2f))
+            onObjectsCreated(listOf(obj), setOf(obj.id), "Importar ${file.name}")
+            showStudio()
+        }).isVisible = true
+    }
+
+    // ── Archivos & Portapapeles ─────────────────────────────────────────
+
+    private fun pickImageFile(dlgTitle: String): File? {
+        val fd = FileDialog(this, dlgTitle, FileDialog.LOAD).apply {
+            lastDir?.let { directory = it.absolutePath }
+            file = "*.bmp;*.png;*.jpg;*.jpeg;*.webp"
+        }
+        fd.isVisible = true
+        val dir = fd.directory ?: return null
+        val name = fd.file ?: return null
+        return File(dir, name).also { lastDir = it.parentFile }
+    }
+
+    private fun showOpenFileDialog() {
+        pickImageFile("Abrir BMP o Imagen")?.let { loadFileSmart(it) }
+    }
+
+    fun loadFileSmart(file: File) {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return
+        val native = DesktopBmpCodec.decode8BitBmp(bytes)
+        if (native != null && native.isNative8Bit) {
+            prefs = DesktopPreferences.pushRecentFile(prefs, file)
+            lastDir = file.parentFile
+            applyDecodedCanvas(file.nameWithoutExtension, native, "Abierto ${file.name}")
+            return
+        }
+        if (file.extension.equals("bmp", ignoreCase = true)) {
+            val dec = DesktopBmpCodec.decodeImageBytes(bytes, allowEvo = paletteMode == DesktopPaletteMode.EVO) ?: return
+            prefs = DesktopPreferences.pushRecentFile(prefs, file)
+            lastDir = file.parentFile
+            applyDecodedCanvas(file.nameWithoutExtension, dec, "Abierto ${file.name}")
+            return
+        }
+        val opts = arrayOf("Convertir a lienzo BMP", "Importar como capa encima", "Vectorizar (PowerTRACE)", "Cancelar")
+        when (JOptionPane.showOptionDialog(this, "¿Cómo deseas abrir ${file.name}?", "Abrir imagen", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])) {
+            0 -> openConvertDialogForFile(file, DesktopConvertDialog.Mode.BASE_CONVERSION)
+            1 -> openConvertDialogForFile(file, DesktopConvertDialog.Mode.OVERLAY_IMPORT)
+            2 -> {
+                val draft = DesktopImageImportProcessor.prepareFromBytes(bytes, file.name, 6, true, paletteMode == DesktopPaletteMode.EVO) ?: return
+                openVectorizeDialog(draft)
+            }
+        }
+    }
+
+    private fun applyDecodedCanvas(name: String, dec: DecodedDesktopBmp, status: String) {
+        fileName = name; canvasW = dec.width; canvasH = dec.height
+        palette = dec.palette; baseIdx = dec.indices
+        objects = emptyList(); selectedIds = emptySet(); areaSelection = null; dirty = false
+        canvasPanel.clearOverlayCache()
+        refreshBackingImage()
+        history.clear(); historyPos = -1
+        pushHistory(status)
+        title = "Photon BMP · $fileName ($canvasW×$canvasH)"
+        statusLabel.text = "$status · ${if (dec.isNative8Bit) "BMP 8-bit exacto" else "Cuantizado"} · ${lastStats.uniqueColors} col."
+        showStudio(); rightDock.refreshAll()
+        SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+    }
+
+    private fun showNewCanvasDialog() {
+        val presets = arrayOf("1440×4360 (Santoni)", "1440×5040 (Largo)", "1440×6360 (Extra)", "720×1200", "288×360", "144×200 (Calcetín)", "168×220", "200×260")
+        val combo = JComboBox(presets)
+        val wSp = JSpinner(SpinnerNumberModel(1440, 16, 8192, 8))
+        val hSp = JSpinner(SpinnerNumberModel(4360, 16, 16384, 8))
+        combo.addActionListener {
+            val d = when (combo.selectedIndex) {
+                0 -> 1440 to 4360; 1 -> 1440 to 5040; 2 -> 1440 to 6360; 3 -> 720 to 1200
+                4 -> 288 to 360; 5 -> 144 to 200; 6 -> 168 to 220; 7 -> 200 to 260; else -> null
+            }
+            if (d != null) { wSp.value = d.first; hSp.value = d.second }
+        }
+        val p = JPanel(GridLayout(0, 2, 8, 6)).apply { add(JLabel("Preset:")); add(combo); add(JLabel("Ancho:")); add(wSp); add(JLabel("Alto:")); add(hSp) }
+        if (JOptionPane.showConfirmDialog(this, p, dtr("Nuevo lienzo"), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+            val w = wSp.value as Int; val h = hSp.value as Int
+            applyDecodedCanvas("nuevo_${w}x${h}", DecodedDesktopBmp(w, h, ByteArray(w * h) { 11.toByte() }, DesktopPalette.buildMasterPalette(null), true), "Nuevo lienzo ${w}×${h}")
+        }
+    }
+
+    private fun composeForExport(): ByteArray =
+        if (objects.isNotEmpty()) DesktopHardRasterizer.rasterizeAllToIndexBuffer(baseIdx, canvasW, canvasH, objects, protectedColors) else baseIdx
 
     private fun autoSaveBmpToPicturesPhoton(): Boolean {
-        val safeBase = fileName.trim()
-            .removeSuffix(".bmp").removeSuffix(".BMP")
-            .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
-            .trim(' ', '.', '_')
-            .ifBlank { "diseno_photon" }
+        val safeBase = fileName.trim().removeSuffix(".bmp").removeSuffix(".BMP").replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "diseno_photon" }
         val targetDir = File(File(System.getProperty("user.home")), "Pictures/Photon")
         return runCatching {
             targetDir.mkdirs()
             val target = File(targetDir, "$safeBase.bmp")
-            val bytes = DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, baseIdx, palette)
+            val bytes = DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, composeForExport(), palette)
             target.writeBytes(bytes)
-            statusLabel.text = "Guardado automático: Pictures\\Photon\\${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
+            dirty = false
+            prefs = DesktopPreferences.pushRecentFile(prefs, target)
+            statusLabel.text = "Guardado: Pictures\\Photon\\${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
             homePanel.scanLocalFiles()
             true
         }.getOrElse {
@@ -751,277 +1082,170 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         }
     }
 
-    private fun rebuildPaletteSwatches() {
-        paletteGridPanel.removeAll()
-        val colors = if (paletteMode == DesktopPaletteMode.TOP2) DesktopPalette.TOP2_COLORS else DesktopPalette.ALL_COLORS
-        paletteGridPanel.layout = GridLayout(0, 2, 5, 5)
-        for (pc in colors) {
-            val btn = ColorSwatchButton(
-                color = pc,
-                isSelectedSwatch = pc.idx == activeColorIdx,
-                isProtectedSwatch = pc.idx in protectedColors,
-            ).apply {
-                addMouseListener(object : MouseAdapter() {
-                    override fun mousePressed(e: MouseEvent) {
-                        if (SwingUtilities.isRightMouseButton(e)) {
-                            if (pc.idx in protectedColors) protectedColors.remove(pc.idx) else protectedColors.add(pc.idx)
-                            rebuildPaletteSwatches()
-                            statusLabel.text = if (pc.idx in protectedColors) "Color #${pc.idx} protegido [P]" else "Color #${pc.idx} desprotegido"
-                        } else {
-                            setActiveColor(pc.idx)
-                        }
-                    }
-                })
-            }
-            paletteGridPanel.add(btn)
-        }
-        paletteGridPanel.revalidate(); paletteGridPanel.repaint()
-        if (::mobileColorsDrawer.isInitialized) {
-            mobileColorsGrid.removeAll()
-            mobileColorsGrid.layout = GridLayout(0, 1, 4, 4)
-            for (pc in colors) {
-                mobileColorsGrid.add(ColorSwatchButton(pc, pc.idx == activeColorIdx, pc.idx in protectedColors).apply {
-                    preferredSize = Dimension(48, 30)
-                    addMouseListener(object : MouseAdapter() {
-                        override fun mousePressed(e: MouseEvent) {
-                            if (SwingUtilities.isRightMouseButton(e)) {
-                                if (pc.idx in protectedColors) protectedColors.remove(pc.idx) else protectedColors.add(pc.idx)
-                                rebuildPaletteSwatches()
-                            } else {
-                                setActiveColor(pc.idx)
-                                mobileColorsExpanded = false
-                                layoutMobileOverlays()
-                            }
-                        }
-                    })
-                })
-            }
-            mobileColorsGrid.revalidate(); mobileColorsGrid.repaint()
-        }
-    }
-
-    private fun openGitHubTemplate(item: DesktopTemplateItem) {
-        statusLabel.text = "Descargando ${item.bmpFileName}…"
-        object : SwingWorker<DecodedDesktopBmp?, Unit>() {
-            override fun doInBackground(): DecodedDesktopBmp? {
-                val bytes = DesktopGitHubLibrary.downloadBmpBytes(item) ?: return null
-                return DesktopBmpCodec.decodeImageBytes(bytes, allowEvo = paletteMode == DesktopPaletteMode.EVO)
-            }
-            override fun done() {
-                val dec = runCatching { get() }.getOrNull()
-                if (dec == null) {
-                    JOptionPane.showMessageDialog(this@PhotonDesktopFrame, "No se pudo descargar ${item.bmpFileName}", "Error", JOptionPane.ERROR_MESSAGE)
-                    return
-                }
-                applyDecodedCanvas(item.baseName, dec, "Plantilla ${item.category.folderName}: ${item.displayTitle}")
-            }
-        }.execute()
-    }
-
-    fun loadFile(file: File) {
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return
-        val dec = DesktopBmpCodec.decodeImageBytes(bytes, allowEvo = paletteMode == DesktopPaletteMode.EVO)
-        if (dec == null) {
-            JOptionPane.showMessageDialog(this, "No se pudo leer el archivo ${file.name}", "Error", JOptionPane.ERROR_MESSAGE)
-            return
-        }
-        lastDir = file.parentFile
-        applyDecodedCanvas(file.nameWithoutExtension, dec, "Abierto ${file.name}")
-    }
-
-    private fun applyDecodedCanvas(name: String, dec: DecodedDesktopBmp, status: String) {
-        fileName = name
-        canvasW = dec.width; canvasH = dec.height
-        palette = dec.palette; baseIdx = dec.indices
-        backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
-        history.clear(); historyPos = -1
-        pushHistory(status)
-        val stats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
-        title = "Photon BMP · $fileName ($canvasW×$canvasH)"
-        statusLabel.text = "$status · ${if (dec.isNative8Bit) "BMP 8-bit exacto" else "Cuantizado Photon"} · ${stats.uniqueColors} colores (máx. ${stats.maxPerRow}/pasada)"
-        homePanel.setStudioOpen(true)
-        cards.show(rootCards, "STUDIO")
-        SwingUtilities.invokeLater { canvasView.fitToScreen() }
-    }
-
-    private fun showNewCanvasDialog() {
-        val presets = arrayOf(
-            "1440×4360 (Santoni estándar)",
-            "1440×5040 (Santoni largo)",
-            "1440×6360 (Santoni extra)",
-            "720×1200",
-            "288×360",
-            "144×200 (Calcetín 144 agujas)",
-            "168×220 (Calcetín 168 agujas)",
-            "200×260 (Calcetín 200 agujas)",
-            "Personalizado",
-        )
-        val combo = JComboBox(presets)
-        val wSpin = JSpinner(SpinnerNumberModel(1440, 16, 8192, 8))
-        val hSpin = JSpinner(SpinnerNumberModel(4360, 16, 16384, 8))
-        combo.addActionListener {
-            val dims = when (combo.selectedIndex) {
-                0 -> 1440 to 4360
-                1 -> 1440 to 5040
-                2 -> 1440 to 6360
-                3 -> 720 to 1200
-                4 -> 288 to 360
-                5 -> 144 to 200
-                6 -> 168 to 220
-                7 -> 200 to 260
-                else -> null
-            }
-            if (dims != null) { wSpin.value = dims.first; hSpin.value = dims.second }
-        }
-        val panel = JPanel(GridLayout(0, 2, 8, 6)).apply {
-            add(JLabel("Medida rápida:")); add(combo)
-            add(JLabel("Ancho (agujas):")); add(wSpin)
-            add(JLabel("Alto (pasadas):")); add(hSpin)
-        }
-        if (JOptionPane.showConfirmDialog(this, panel, "Nuevo lienzo Photon BMP", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-            val w = wSpin.value as Int; val h = hSpin.value as Int
-            val pal = DesktopPalette.buildMasterPalette(null)
-            val idx = ByteArray(w * h) { 11.toByte() }
-            applyDecodedCanvas("nuevo_${w}x${h}", DecodedDesktopBmp(w, h, idx, pal, true), "Nuevo lienzo ${w}×${h}")
-        }
-    }
-
-    private fun showOpenFileDialog() {
-        val fd = FileDialog(this, "Abrir BMP o Imagen", FileDialog.LOAD).apply {
+    private fun showSaveBmpDialog(compressedRle8: Boolean) {
+        val fd = FileDialog(this, if (compressedRle8) "Guardar BMP RLE8" else "Guardar BMP 8-bit", FileDialog.SAVE).apply {
             lastDir?.let { directory = it.absolutePath }
-            file = "*.bmp;*.png;*.jpg;*.jpeg"
+            file = if (compressedRle8) "${fileName}_rle8.bmp" else "$fileName.bmp"
         }
         fd.isVisible = true
-        val dir = fd.directory ?: return
-        val name = fd.file ?: return
-        loadFile(File(dir, name))
-    }
-
-    private fun showSaveBmpDialog(compressedRle8: Boolean = false) {
-        val dlgTitle = if (compressedRle8) "Guardar BMP Comprimido RLE8 (sin pérdida)" else "Guardar BMP 8-bit Photon"
-        val defaultName = if (compressedRle8) "${fileName}_rle8.bmp" else "$fileName.bmp"
-        val fd = FileDialog(this, dlgTitle, FileDialog.SAVE).apply {
-            lastDir?.let { directory = it.absolutePath }
-            file = defaultName
-        }
-        fd.isVisible = true
-        val dir = fd.directory ?: return
-        val name = fd.file ?: return
+        val dir = fd.directory ?: return; val name = fd.file ?: return
         var target = File(dir, name)
         if (!target.name.endsWith(".bmp", ignoreCase = true)) target = File(target.parentFile, "${target.name}.bmp")
-        lastDir = target.parentFile
-        val bytes = if (compressedRle8) {
-            DesktopBmpCodec.encode8BitBmpRle8(canvasW, canvasH, baseIdx, palette)
-        } else {
-            DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, baseIdx, palette)
-        }
+        val buf = composeForExport()
+        val bytes = if (compressedRle8) DesktopBmpCodec.encode8BitBmpRle8(canvasW, canvasH, buf, palette)
+        else DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, buf, palette)
         target.writeBytes(bytes)
-        val kind = if (compressedRle8) "BMP RLE8 sin pérdida" else "BMP 8-bit exacto"
-        statusLabel.text = "Guardado $kind: ${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
+        dirty = false; lastDir = target.parentFile
+        prefs = DesktopPreferences.pushRecentFile(prefs, target)
+        statusLabel.text = "Guardado: ${target.name} (${DesktopGitHubLibrary.formatSize(bytes.size.toLong())})"
     }
 
-    private fun openCropDialog() {
-        DesktopCropDialog(this, baseIdx, canvasW, canvasH, palette) { cropped, bounds ->
-            canvasW = bounds.width
-            canvasH = bounds.height
-            baseIdx = cropped
-            backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
-            history.clear(); historyPos = -1
-            pushHistory("Recortar ${canvasW}×${canvasH}")
-            val stats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
-            title = "Photon BMP · $fileName ($canvasW×$canvasH)"
-            statusLabel.text = "Lienzo recortado a ${canvasW}×${canvasH} px · ${stats.uniqueColors} colores (máx. ${stats.maxPerRow}/pasada)"
-            SwingUtilities.invokeLater { canvasView.fitToScreen() }
-        }.isVisible = true
+    private fun exportPngDialog() {
+        val fd = FileDialog(this, "Exportar PNG", FileDialog.SAVE).apply { lastDir?.let { directory = it.absolutePath }; file = "$fileName.png" }
+        fd.isVisible = true
+        val dir = fd.directory ?: return; val name = fd.file ?: return
+        var target = File(dir, name)
+        if (!target.name.endsWith(".png", ignoreCase = true)) target = File(target.parentFile, "${target.name}.png")
+        val img = DesktopBmpCodec.indicesToBufferedImage(composeForExport(), canvasW, canvasH, palette)
+        ImageIO.write(img, "png", target)
+        statusLabel.text = "Exportado PNG: ${target.name}"
     }
 
-    private fun openPerfectionDialog() {
-        DesktopPerfectionDialog(this, baseIdx, canvasW, canvasH, palette, protectedColors.toSet()) { newIdx, nw, nh, changed ->
-            canvasW = nw; canvasH = nh; baseIdx = newIdx
-            backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
-            history.clear(); historyPos = -1
-            pushHistory("Perfección ($changed px)")
-            title = "Photon BMP · $fileName ($canvasW×$canvasH)"
-            statusLabel.text = "Perfección aplicada: $changed px corregidos"
-            homePanel.setStudioOpen(true)
-            cards.show(rootCards, "STUDIO")
-            SwingUtilities.invokeLater { canvasView.fitToScreen() }
-        }.isVisible = true
-    }
-
-    private fun openCleanupDialog(initialMode: DesktopCleanupMode) {
-        DesktopCleanupDialog(this, baseIdx, canvasW, canvasH, palette, protectedColors.toSet(), initialMode) { newIdx, label ->
-            baseIdx = newIdx
-            refreshBackingImage()
-            pushHistory(label)
-            statusLabel.text = "Aplicado: $label"
-        }.isVisible = true
-    }
-
-    private fun openContourDialog() {
-        val detected = DesktopEdgeCleanupEngine.detectCanvasColors(baseIdx, 20).map { it.first }
-        val opts = (detected + DesktopPalette.ALL_COLORS.map { it.idx }).distinct().map {
-            val c = DesktopPalette.colorForIndex(it); "#${c.idx} ${c.name}" to c.idx
+    private fun copySelected() {
+        val area = areaSelection
+        if (selectedIds.isNotEmpty()) {
+            clipboardObjects = objects.filter { it.id in selectedIds }
+            statusLabel.text = "Copiados ${clipboardObjects.size} objetos"
+        } else if (area != null) {
+            val ext = DesktopAreaSelectionEngine.extractAreaCopy(composeForExport(), canvasW, canvasH, area, palette)
+            clipboardObjects = listOf(DesktopAreaSelectionEngine.toOverlayObject(ext, nextObjectId(), area.x.toFloat(), area.y.toFloat(), "Copia"))
+            statusLabel.text = "Área copiada (${area.width}×${area.height})"
         }
-        val labels = opts.map { it.first }.toTypedArray()
-        val tgtBox = JComboBox(labels)
-        val cntBox = JComboBox(labels).apply { selectedIndex = opts.indexOfFirst { it.second == activeColorIdx }.coerceAtLeast(0) }
-        val thickSpin = JSpinner(SpinnerNumberModel(1, 1, 8, 1))
-        val p = JPanel(GridLayout(0, 2, 8, 6)).apply {
-            add(JLabel("Color objetivo (figura):")); add(tgtBox)
-            add(JLabel("Color del contorno:")); add(cntBox)
-            add(JLabel("Grosor (px):")); add(thickSpin)
-        }
-        if (JOptionPane.showConfirmDialog(this, p, "Contorno Inteligente Photon", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-            val tgt = opts[tgtBox.selectedIndex].second
-            val cnt = opts[cntBox.selectedIndex].second
-            val (out, changed) = DesktopEdgeCleanupEngine.applyContour(baseIdx, canvasW, canvasH, tgt, cnt, thickSpin.value as Int, protectedColors)
-            baseIdx = out; refreshBackingImage(); pushHistory("Contorno #$tgt -> #$cnt")
-            statusLabel.text = "Contorno aplicado: $changed px"
+    }
+
+    private fun cutSelected() {
+        copySelected()
+        if (selectedIds.isNotEmpty()) deleteSelected()
+    }
+
+    private fun pasteClipboard() {
+        if (clipboardObjects.isEmpty()) return
+        val copies = clipboardObjects.map { it.duplicated(nextObjectId(), 20f) }
+        onObjectsCreated(copies, copies.map { it.id }.toSet(), "Pegar")
+    }
+
+    private fun deleteSelected() {
+        if (selectedIds.isEmpty()) return
+        objects = objects.filterNot { it.id in selectedIds }
+        selectedIds = emptySet(); dirty = true
+        pushHistory("Eliminar"); rightDock.refreshAll(); canvasPanel.repaint()
+    }
+
+    private fun selectEntireArea() {
+        areaSelection = DesktopAreaSelectionRect(0, 0, canvasW, canvasH)
+        rebuildRow2PropertyBar(); canvasPanel.repaint()
+    }
+
+    private fun confirmExit() {
+        if (!dirty) { dispose(); return }
+        val opts = arrayOf("Guardar y salir", "Guardar como…", "Salir sin guardar", "Cancelar")
+        when (JOptionPane.showOptionDialog(this, "Tienes cambios sin guardar. ¿Qué deseas hacer?", "Salir de Photon BMP", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])) {
+            0 -> if (autoSaveBmpToPicturesPhoton()) dispose()
+            1 -> { showSaveBmpDialog(false); if (!dirty) dispose() }
+            2 -> dispose()
         }
     }
 
     private fun refreshBackingImage() {
         backingImage = DesktopBmpCodec.indicesToBufferedImage(baseIdx, canvasW, canvasH, palette)
-        canvasView.repaint()
+        lastStats = DesktopCropEngine.analyzeCourseColors(baseIdx, canvasW, canvasH)
+        updateBadgesAndStats()
+        canvasPanel.repaint()
     }
 
     private fun pushHistory(label: String) {
         while (history.size > historyPos + 1) history.removeAt(history.lastIndex)
-        history.add(label to baseIdx.copyOf())
-        if (history.size > 35) history.removeAt(0)
+        history.add(HistorySnapshot(label, canvasW, canvasH, baseIdx, objects, selectedIds))
+        while (history.size > 60) history.removeAt(0)
         historyPos = history.lastIndex
+    }
+
+    private fun applySnapshot(snap: HistorySnapshot) {
+        val dimsChanged = canvasW != snap.width || canvasH != snap.height
+        canvasW = snap.width; canvasH = snap.height
+        baseIdx = snap.baseIdx; objects = snap.objects; selectedIds = snap.selectedIds
+        refreshBackingImage(); rightDock.refreshAll(); rebuildRow2PropertyBar()
+        if (dimsChanged) SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
     }
 
     private fun undo() {
         if (historyPos <= 0) return
         historyPos--
-        baseIdx = history[historyPos].second.copyOf()
-        refreshBackingImage()
-        statusLabel.text = "Deshecho: ${history[historyPos].first}"
+        val snap = history[historyPos]
+        applySnapshot(snap)
+        statusLabel.text = "Deshecho: ${snap.label}"
     }
 
     private fun redo() {
         if (historyPos >= history.lastIndex) return
         historyPos++
-        baseIdx = history[historyPos].second.copyOf()
-        refreshBackingImage()
-        statusLabel.text = "Rehecho: ${history[historyPos].first}"
+        val snap = history[historyPos]
+        applySnapshot(snap)
+        statusLabel.text = "Rehecho: ${snap.label}"
     }
 
-    private fun installKeyShortcuts() {
-        val im = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
-        val am = rootPane.actionMap
-        fun bind(ks: KeyStroke, name: String, fn: () -> Unit) {
-            im.put(ks, name); am.put(name, object : AbstractAction() { override fun actionPerformed(e: java.awt.event.ActionEvent?) = fn() })
+    private fun savePrefs() {
+        prefs = prefs.copy(showRulers = showRulers, showGuides = showGuides, showPixelGrid = showPixelGrid, loupeEnabled = loupeEnabled)
+        DesktopPreferences.save(prefs)
+    }
+
+    private fun installGlobalShortcuts() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e ->
+            if (!isActive || e.source is JTextComponent) return@addKeyEventDispatcher false
+            if (e.keyCode == KeyEvent.VK_SPACE) {
+                if (e.id == KeyEvent.KEY_PRESSED && !spaceHeld) { spaceHeld = true; canvasPanel.updateCursorForTool() }
+                else if (e.id == KeyEvent.KEY_RELEASED) { spaceHeld = false; canvasPanel.updateCursorForTool() }
+                return@addKeyEventDispatcher false
+            }
+            if (e.id != KeyEvent.KEY_PRESSED) return@addKeyEventDispatcher false
+            val ctrl = e.isControlDown
+            val shift = e.isShiftDown
+            if (!ctrl) {
+                when (e.keyCode) {
+                    KeyEvent.VK_V -> { setTool(DesktopTool.SELECT); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_M -> { setTool(DesktopTool.AREA_SELECT); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_H -> { setTool(DesktopTool.PAN); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_L -> { setTool(DesktopTool.LINE); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_C -> { setTool(DesktopTool.CURVE); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_R -> { setTool(DesktopTool.RECT); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_E -> { setTool(DesktopTool.ELLIPSE); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_T -> { setTool(DesktopTool.TRIANGLE); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_B -> { setTool(DesktopTool.FREEHAND); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_G -> { setTool(DesktopTool.FILL); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_K -> { setTool(DesktopTool.FILL_COLOR); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_I -> { setTool(DesktopTool.EYEDROPPER); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_O -> { setTool(DesktopTool.CONTOUR); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_P -> { openPatternLibrary(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_F -> { filled = !filled; rebuildRow2PropertyBar(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_OPEN_BRACKET -> { strokeWidth = (strokeWidth - 1).coerceAtLeast(1); rebuildRow2PropertyBar(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_CLOSE_BRACKET -> { strokeWidth = (strokeWidth + 1).coerceAtMost(60); rebuildRow2PropertyBar(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_PLUS, KeyEvent.VK_EQUALS, KeyEvent.VK_ADD -> { canvasPanel.setZoomCentered(canvasPanel.zoom * 1.25); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> { canvasPanel.setZoomCentered(canvasPanel.zoom / 1.25); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_DELETE, KeyEvent.VK_BACK_SPACE -> { if (selectedIds.isNotEmpty()) { deleteSelected(); return@addKeyEventDispatcher true } }
+                    KeyEvent.VK_ESCAPE, KeyEvent.VK_ENTER -> { selectedIds = emptySet(); areaSelection = null; rebuildRow2PropertyBar(); rightDock.refreshAll(); canvasPanel.repaint(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
+                        if (selectedIds.isNotEmpty()) {
+                            val step = if (shift) 10f else 1f
+                            val dx = when (e.keyCode) { KeyEvent.VK_LEFT -> -step; KeyEvent.VK_RIGHT -> step; else -> 0f }
+                            val dy = when (e.keyCode) { KeyEvent.VK_UP -> -step; KeyEvent.VK_DOWN -> step; else -> 0f }
+                            onObjectsReplaced(objects.map { if (it.id in selectedIds) it.translated(dx, dy) else it }, "Mover")
+                            return@addKeyEventDispatcher true
+                        }
+                    }
+                }
+            }
+            false
         }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_Z, KeyEvent.CTRL_DOWN_MASK), "undo") { undo() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_Y, KeyEvent.CTRL_DOWN_MASK), "redo") { redo() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_O, KeyEvent.CTRL_DOWN_MASK), "open") { showOpenFileDialog() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save") { autoSaveBmpToPicturesPhoton() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_N, KeyEvent.CTRL_DOWN_MASK), "new") { showNewCanvasDialog() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "confirmShapeHud") { lastShapeDimHud = null; canvasView.repaint() }
-        bind(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "clearShapeHud") { lastShapeDimHud = null; canvasView.repaint() }
     }
 
     private fun installDragAndDrop() {
@@ -1030,193 +1254,54 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
             override fun drop(dtde: DropTargetDropEvent) {
                 dtde.acceptDrop(DnDConstants.ACTION_COPY)
                 val files = runCatching { dtde.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File> }.getOrNull()
-                files?.firstOrNull()?.let { loadFile(it) }
+                files?.firstOrNull()?.let { loadFileSmart(it) }
             }
         })
+    }
+
+    // ── Actualizaciones vía GitHub Releases ─────────────────────────────
+
+    private fun checkForUpdates(manual: Boolean) {
+        object : SwingWorker<DesktopUpdateCheckResult, Void>() {
+            override fun doInBackground() = DesktopUpdateManager.checkForUpdate()
+            override fun done() {
+                val res = runCatching { get() }.getOrElse { DesktopUpdateCheckResult.Error(it.localizedMessage ?: "error") }
+                when (res) {
+                    is DesktopUpdateCheckResult.UpdateAvailable -> offerUpdateAndInstall(res.release)
+                    is DesktopUpdateCheckResult.UpToDate -> if (manual) JOptionPane.showMessageDialog(this@PhotonDesktopFrame, "Ya tienes la versión más reciente (${res.currentVersion}).")
+                    is DesktopUpdateCheckResult.Error -> if (manual) JOptionPane.showMessageDialog(this@PhotonDesktopFrame, "No se pudo buscar actualizaciones.\n${res.message}")
+                }
+            }
+        }.execute()
+    }
+
+    private fun offerUpdateAndInstall(release: DesktopReleaseInfo) {
+        if (release.setupDownloadUrl == null) {
+            JOptionPane.showMessageDialog(this, "Versión nueva ${release.tagName}, aún sin instalador Windows.\n${release.htmlUrl}")
+            return
+        }
+        if (JOptionPane.showConfirmDialog(this, "Nueva versión ${release.tagName} disponible (tienes ${DesktopUpdateManager.currentVersionName}).\n¿Descargar e instalar ahora?", "Actualización", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            val bar = JProgressBar(0, 100).apply { isStringPainted = true }
+            val dlg = JDialog(this, "Descargando ${release.tagName}", true).apply {
+                layout = BorderLayout(8, 8); add(bar, BorderLayout.CENTER); setSize(420, 110); setLocationRelativeTo(this@PhotonDesktopFrame)
+            }
+            object : SwingWorker<File, Pair<Long, Long>>() {
+                override fun doInBackground() = DesktopUpdateManager.downloadInstaller(release) { d, t -> publish(d to t) }
+                override fun process(chunks: List<Pair<Long, Long>>) {
+                    val (d, t) = chunks.last()
+                    if (t > 0L) bar.value = ((d * 100L) / t).toInt().coerceIn(0, 100) else bar.isIndeterminate = true
+                }
+                override fun done() {
+                    dlg.dispose()
+                    val file = runCatching { get() }.getOrNull() ?: return
+                    runCatching { DesktopUpdateManager.launchInstaller(file) }.onSuccess { dispose(); exitProcess(0) }
+                }
+            }.execute()
+            dlg.isVisible = true
+        }
     }
 
     private fun loadAppImage(): Image? = runCatching {
         javaClass.getResourceAsStream("/ic_photon_logo.jpg")?.use { ImageIO.read(it) }
     }.getOrNull()
-
-    private fun loadAppIcon(sz: Int): ImageIcon? = loadAppImage()?.let { ImageIcon(it.getScaledInstance(sz, sz, Image.SCALE_SMOOTH)) }
-
-    inner class StudioCanvasPanel : JPanel() {
-        private var zoom = 0.25
-        private var panX = 0.0
-        private var panY = 0.0
-        private var panning = false
-        private var panStart = 0 to 0
-        private var dragStartImg: Pair<Int, Int>? = null
-        private var dragCurImg: Pair<Int, Int>? = null
-        private var lastBrushImg: Pair<Int, Int>? = null
-        private var draftSnapshot: ByteArray? = null
-
-        init {
-            background = Color(30, 38, 52)
-            addMouseWheelListener { e ->
-                val factor = if (e.wheelRotation < 0) 1.25 else 1.0 / 1.25
-                val oldZoom = zoom
-                val newZoom = (zoom * factor).coerceIn(0.05, 80.0)
-                // Zoom hacia el cursor
-                panX = e.x - (e.x - panX) * (newZoom / oldZoom)
-                panY = e.y - (e.y - panY) * (newZoom / oldZoom)
-                zoom = newZoom
-                repaint()
-            }
-            val ma = object : MouseAdapter() {
-                override fun mousePressed(e: MouseEvent) {
-                    if (SwingUtilities.isMiddleMouseButton(e) || activeTool == DesktopTool.PAN) {
-                        panning = true; panStart = e.x to e.y; return
-                    }
-                    val (ix, iy) = screenToImg(e.x, e.y)
-                    if (e.isAltDown || activeTool == DesktopTool.EYEDROPPER) {
-                        if (ix in 0 until canvasW && iy in 0 until canvasH) {
-                            setActiveColor(baseIdx[iy * canvasW + ix].toInt() and 0xFF)
-                        }
-                        return
-                    }
-                    when (activeTool) {
-                        DesktopTool.BRUSH -> {
-                            DesktopDrawingEngine.plotDisc(baseIdx, canvasW, canvasH, ix, iy, max(0, (strokeWidth - 1) / 2), activeColorIdx, protectedColors, mirrorMode)
-                            lastBrushImg = ix to iy
-                            refreshBackingImage()
-                        }
-                        DesktopTool.LINE, DesktopTool.RECT, DesktopTool.ELLIPSE -> {
-                            draftSnapshot = baseIdx.copyOf()
-                            dragStartImg = ix to iy; dragCurImg = ix to iy
-                        }
-                        DesktopTool.FILL -> {
-                            val changed = DesktopDrawingEngine.floodFill(baseIdx, canvasW, canvasH, ix, iy, activeColorIdx, protectedColors, mirrorMode)
-                            if (changed > 0) { refreshBackingImage(); pushHistory("Relleno área ($changed px)") }
-                        }
-                        DesktopTool.FILL_COLOR -> {
-                            if (ix in 0 until canvasW && iy in 0 until canvasH) {
-                                val target = baseIdx[iy * canvasW + ix].toInt() and 0xFF
-                                val changed = DesktopDrawingEngine.replaceColorGlobal(baseIdx, target, activeColorIdx, protectedColors)
-                                if (changed > 0) { refreshBackingImage(); pushHistory("Relleno color ($changed px)") }
-                            }
-                        }
-                        else -> Unit
-                    }
-                }
-
-                override fun mouseDragged(e: MouseEvent) {
-                    if (panning) {
-                        panX += (e.x - panStart.first); panY += (e.y - panStart.second)
-                        panStart = e.x to e.y; repaint(); return
-                    }
-                    val (ix, iy) = screenToImg(e.x, e.y)
-                    updateCoordsHud(ix, iy)
-                    when (activeTool) {
-                        DesktopTool.BRUSH -> {
-                            val prev = lastBrushImg ?: (ix to iy)
-                            DesktopDrawingEngine.drawLine(baseIdx, canvasW, canvasH, prev.first, prev.second, ix, iy, strokeWidth, activeColorIdx, protectedColors, mirrorMode)
-                            lastBrushImg = ix to iy
-                            refreshBackingImage()
-                        }
-                        DesktopTool.LINE, DesktopTool.RECT, DesktopTool.ELLIPSE -> {
-                            val st = dragStartImg ?: return
-                            val snap = draftSnapshot ?: return
-                            System.arraycopy(snap, 0, baseIdx, 0, snap.size)
-                            dragCurImg = ix to iy
-                            when (activeTool) {
-                                DesktopTool.LINE -> DesktopDrawingEngine.drawLine(baseIdx, canvasW, canvasH, st.first, st.second, ix, iy, strokeWidth, activeColorIdx, protectedColors, mirrorMode)
-                                DesktopTool.RECT -> DesktopDrawingEngine.drawRect(baseIdx, canvasW, canvasH, st.first, st.second, ix, iy, filled, strokeWidth, activeColorIdx, protectedColors, mirrorMode)
-                                DesktopTool.ELLIPSE -> DesktopDrawingEngine.drawEllipse(baseIdx, canvasW, canvasH, st.first, st.second, ix, iy, filled, strokeWidth, activeColorIdx, protectedColors, mirrorMode)
-                                else -> Unit
-                            }
-                            val dw = max(1, kotlin.math.abs(ix - st.first))
-                            val dh = max(1, kotlin.math.abs(iy - st.second))
-                            lastShapeDimHud = "↔$dw ag × ↕$dh pas"
-                            updateCoordsHud(ix, iy)
-                            refreshBackingImage()
-                        }
-                        else -> Unit
-                    }
-                }
-
-                override fun mouseReleased(e: MouseEvent) {
-                    if (panning) { panning = false; return }
-                    if (lastBrushImg != null) { lastBrushImg = null; pushHistory("Trazo libre") }
-                    if (draftSnapshot != null) { draftSnapshot = null; dragStartImg = null; dragCurImg = null; pushHistory(activeTool.label) }
-                }
-
-                override fun mouseMoved(e: MouseEvent) {
-                    val (ix, iy) = screenToImg(e.x, e.y)
-                    updateCoordsHud(ix, iy)
-                }
-            }
-            addMouseListener(ma); addMouseMotionListener(ma)
-        }
-
-        fun fitToScreen() {
-            if (width <= 0 || height <= 0) return
-            zoom = min((width - 40.0) / max(1, canvasW), (height - 40.0) / max(1, canvasH)).coerceIn(0.05, 20.0)
-            panX = (width - canvasW * zoom) / 2.0
-            panY = (height - canvasH * zoom) / 2.0
-            repaint()
-        }
-
-        private fun screenToImg(sx: Int, sy: Int): Pair<Int, Int> {
-            val ix = floor((sx - panX) / zoom).toInt()
-            val iy = floor((sy - panY) / zoom).toInt()
-            return ix to iy
-        }
-
-        private fun updateCoordsHud(ix: Int, iy: Int) {
-            val idxStr = if (ix in 0 until canvasW && iy in 0 until canvasH) {
-                val c = DesktopPalette.colorForIndex(baseIdx[iy * canvasW + ix].toInt() and 0xFF)
-                "#${c.idx} ${c.name}"
-            } else "—"
-            val dimSuffix = lastShapeDimHud?.let { " | $it" } ?: ""
-            coordsLabel.text = "${canvasW}×${canvasH} | ${(zoom * 100).roundToInt()}% | X:$ix, Y:$iy | $idxStr$dimSuffix"
-            mobileZoomBtn.text = "${(zoom * 100).roundToInt()}%"
-        }
-
-        override fun paintComponent(g: Graphics) {
-            super.paintComponent(g)
-            val g2 = g as Graphics2D
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-            val dw = (canvasW * zoom).roundToInt()
-            val dh = (canvasH * zoom).roundToInt()
-            val x0 = panX.roundToInt(); val y0 = panY.roundToInt()
-
-            g2.color = Color(12, 16, 22)
-            g2.fillRect(x0 - 2, y0 - 2, dw + 4, dh + 4)
-            g2.drawImage(backingImage, x0, y0, dw, dh, null)
-
-            // Cuadrícula de píxeles estilo Paint / Photoshop en zoom >= 550%
-            if (showPixelGrid && zoom >= 5.5) {
-                g2.color = Color(148, 163, 184, 72)
-                val visX0 = max(0, floor(-panX / zoom).toInt())
-                val visX1 = min(canvasW, floor((width - panX) / zoom).toInt() + 1)
-                val visY0 = max(0, floor(-panY / zoom).toInt())
-                val visY1 = min(canvasH, floor((height - panY) / zoom).toInt() + 1)
-                for (px in visX0..visX1) {
-                    val sx = (panX + px * zoom).roundToInt()
-                    g2.drawLine(sx, max(y0, 0), sx, min(y0 + dh, height))
-                }
-                for (py in visY0..visY1) {
-                    val sy = (panY + py * zoom).roundToInt()
-                    g2.drawLine(max(x0, 0), sy, min(x0 + dw, width), sy)
-                }
-            }
-
-            // Guías Santoni (eje central 50% y cuartos 25% / 75%)
-            if (showGuides) {
-                val oldStroke = g2.stroke
-                g2.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(6f, 6f), 0f)
-                g2.color = Color(239, 68, 68, 175)
-                val midX = (panX + (canvasW / 2.0) * zoom).roundToInt()
-                g2.drawLine(midX, y0, midX, y0 + dh)
-                g2.color = Color(56, 189, 248, 130)
-                val q1 = (panX + (canvasW * 0.25) * zoom).roundToInt()
-                val q3 = (panX + (canvasW * 0.75) * zoom).roundToInt()
-                g2.drawLine(q1, y0, q1, y0 + dh)
-                g2.drawLine(q3, y0, q3, y0 + dh)
-                g2.stroke = oldStroke
-            }
-        }
-    }
 }

@@ -92,11 +92,16 @@ object DesktopPerfectionEngine {
         straightenHV: Boolean,
         close8S: Boolean,
         autoTrim: Boolean,
+        removeSpeckles: Boolean = false,
     ): Triple<ByteArray, Pair<Int, Int>, Int> {
         var cur = src.copyOf()
         var cw = w; var ch = h
         var totalChanged = 0
 
+        if (removeSpeckles) {
+            val (cleaned, n) = DesktopIndexCleanup.removeSpeckles(cur, cw, ch)
+            cur = cleaned; totalChanged += n
+        }
         if (dejag) {
             val r = DesktopEdgeCleanupEngine.cleanJaggedEdges(cur, cw, ch, DesktopDejagOptions(protectedColors = protectedColors))
             cur = r.indices; totalChanged += r.changedPixels
@@ -149,28 +154,29 @@ class DesktopPerfectionDialog(
     private val previewCanvas = GlobalZoomCanvas()
     private val layersPanel = JPanel().apply {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
-        background = Color(24, 31, 44)
+        background = DesktopThemeManager.colors.surface
     }
     private val statsLabel = JLabel("${srcW}×${srcH} px · ${layers.size} colores").apply {
-        foreground = Color(56, 189, 248); font = Font("Consolas", Font.BOLD, 12)
+        foreground = DesktopThemeManager.colors.accent; font = Font("Consolas", Font.BOLD, 12)
     }
 
     init {
+        val tc = DesktopThemeManager.colors
         setSize(1120, 760)
         minimumSize = Dimension(880, 600)
         setLocationRelativeTo(owner)
         layout = BorderLayout()
-        contentPane.background = Color(20, 26, 36)
+        contentPane.background = tc.bg
 
         // Encabezado
         val header = JPanel(BorderLayout()).apply {
-            background = Color(28, 36, 50)
+            background = tc.surface
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border),
                 BorderFactory.createEmptyBorder(10, 14, 10, 14),
             )
             add(JLabel("Perfección · Limpieza Automática + Capas por Color (Rueda = zoom hasta 80×)").apply {
-                foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 14)
+                foreground = tc.textPrimary; font = Font("Segoe UI", Font.BOLD, 14)
             }, BorderLayout.WEST)
             add(statsLabel, BorderLayout.EAST)
         }
@@ -178,10 +184,10 @@ class DesktopPerfectionDialog(
 
         // Panel izquierdo (controles + capas)
         val left = JPanel(BorderLayout(0, 8)).apply {
-            background = Color(24, 31, 44)
+            background = tc.surface
             preferredSize = Dimension(320, 640)
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 0, 1, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(0, 0, 0, 1, tc.border),
                 BorderFactory.createEmptyBorder(10, 10, 10, 10),
             )
         }
@@ -189,13 +195,14 @@ class DesktopPerfectionDialog(
         val autoBox = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
-            add(JLabel("LIMPIEZA AUTOMATIZADA").apply { foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 11) })
+            add(JLabel("LIMPIEZA AUTOMATIZADA").apply { foreground = tc.accent; font = Font("Segoe UI", Font.BOLD, 11) })
             add(Box.createVerticalStrut(4))
         }
-        val dejagChk = JCheckBox("Refinar Bordes (De-jag)", true).apply { isOpaque = false; foreground = Color.WHITE }
-        val hvChk = JCheckBox("Alinear Ortogonales (H/V)", true).apply { isOpaque = false; foreground = Color.WHITE }
-        val clashChk = JCheckBox("Colisiones 8S (#9 vs #50)", false).apply { isOpaque = false; foreground = Color.WHITE }
-        val trimChk = JCheckBox("Auto-recortar márgenes", false).apply { isOpaque = false; foreground = Color.WHITE }
+        val specklesChk = JCheckBox("Quitar motas aisladas", true).apply { isOpaque = false; foreground = tc.textPrimary }
+        val dejagChk = JCheckBox("Refinar Bordes (De-jag)", true).apply { isOpaque = false; foreground = tc.textPrimary }
+        val hvChk = JCheckBox("Alinear Ortogonales (H/V)", true).apply { isOpaque = false; foreground = tc.textPrimary }
+        val clashChk = JCheckBox("Colisiones 8S (#9 vs #50)", false).apply { isOpaque = false; foreground = tc.textPrimary }
+        val trimChk = JCheckBox("Auto-recortar márgenes", false).apply { isOpaque = false; foreground = tc.textPrimary }
         val runBtn = FlatButton("Perfeccionar Automático", bg = Color(147, 51, 234), borderColor = Color(216, 180, 254)).apply {
             maximumSize = Dimension(296, 36); alignmentX = LEFT_ALIGNMENT
             addActionListener {
@@ -204,7 +211,7 @@ class DesktopPerfectionDialog(
                 object : SwingWorker<Triple<ByteArray, Pair<Int, Int>, Int>, Unit>() {
                     override fun doInBackground() = DesktopPerfectionEngine.runAuto(
                         srcIndices, srcW, srcH, protectedColors,
-                        dejagChk.isSelected, hvChk.isSelected, clashChk.isSelected, trimChk.isSelected,
+                        dejagChk.isSelected, hvChk.isSelected, clashChk.isSelected, trimChk.isSelected, specklesChk.isSelected,
                     )
                     override fun done() {
                         isEnabled = true
@@ -218,7 +225,7 @@ class DesktopPerfectionDialog(
                 }.execute()
             }
         }
-        autoBox.add(dejagChk); autoBox.add(hvChk); autoBox.add(clashChk); autoBox.add(trimChk)
+        autoBox.add(specklesChk); autoBox.add(dejagChk); autoBox.add(hvChk); autoBox.add(clashChk); autoBox.add(trimChk)
         autoBox.add(Box.createVerticalStrut(6)); autoBox.add(runBtn)
         autoBox.add(Box.createVerticalStrut(10))
 

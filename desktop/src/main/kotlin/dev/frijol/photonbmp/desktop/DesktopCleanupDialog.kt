@@ -65,34 +65,40 @@ class DesktopCleanupDialog(
     private val statsLabel = JLabel("Calculando vista previa…")
     private val applyBtn = FlatButton("Aplicar al BMP", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153))
     private val resetZoomBtn = FlatButton("100% / Encajar", bg = Color(46, 56, 74))
+    private val zoomFocusBtn = FlatButton("Zoom al cambio", bg = Color(46, 56, 74))
+    private val prevZoneBtn = FlatButton("◀", bg = Color(46, 56, 74))
+    private val nextZoneBtn = FlatButton("▶", bg = Color(46, 56, 74))
+    private val zoneLabel = JLabel("")
     private val tabs = JTabbedPane()
 
     init {
+        val tc = DesktopThemeManager.colors
         val presentSet = canvasColors.toSet()
         val defRep = if (1 in presentSet) 1 else (canvasColors.firstOrNull() ?: 1)
         val defTgt = if (9 in presentSet) 9 else (canvasColors.firstOrNull { it != defRep } ?: 9)
         val defBrd = if (50 in presentSet) 50 else (canvasColors.firstOrNull { it != defRep && it != defTgt } ?: 50)
         clashOpts = DesktopClashOptions(defTgt, defBrd, defRep, gapPx = 2, includeDiag = true, protectedColors = protectedColors)
 
-        setSize(980, 720)
+        setSize(1020, 730)
         setLocationRelativeTo(owner)
         layout = BorderLayout(8, 8)
-        contentPane.background = Color(24, 30, 40)
+        contentPane.background = tc.bg
 
         // Panel izquierdo: Preview con barra superior de vista
         val leftPane = JPanel(BorderLayout(6, 6)).apply {
-            background = Color(24, 30, 40)
+            background = tc.bg
             border = BorderFactory.createEmptyBorder(8, 8, 8, 4)
         }
-        val viewBar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 4)).apply { background = Color(32, 40, 54) }
-        val btnAfter = smallToggle("Después", true) { setView(DesktopCleanupView.AFTER) }
-        val btnDiff = smallToggle("Cambios (Magenta)", false) { setView(DesktopCleanupView.DIFF) }
-        val btnBefore = smallToggle("Antes", false) { setView(DesktopCleanupView.BEFORE) }
+        val viewBar = JPanel(FlowLayout(FlowLayout.LEFT, 5, 4)).apply { background = tc.surface }
+        val btnAfter = smallToggle(dtr("Después"), true) { setView(DesktopCleanupView.AFTER) }
+        val btnDiff = smallToggle(dtr("Cambios (Magenta)"), false) { setView(DesktopCleanupView.DIFF) }
+        val btnBefore = smallToggle(dtr("Antes"), false) { setView(DesktopCleanupView.BEFORE) }
         val viewButtons = listOf(btnAfter to DesktopCleanupView.AFTER, btnDiff to DesktopCleanupView.DIFF, btnBefore to DesktopCleanupView.BEFORE)
         fun refreshViewBtns() {
             for ((b, m) in viewButtons) {
-                b.fillColor = if (viewMode == m) Color(2, 132, 199) else Color(46, 56, 74)
-                b.strokeColor = if (viewMode == m) Color(56, 189, 248) else Color(72, 92, 124)
+                b.fillColor = if (viewMode == m) tc.accentBg else tc.surfaceElevated
+                b.foreground = if (viewMode == m) Color.WHITE else tc.textPrimary
+                b.strokeColor = if (viewMode == m) tc.accent else tc.border
             }
         }
         btnAfter.addActionListener { viewMode = DesktopCleanupView.AFTER; refreshViewBtns(); rerenderPreviewOnly() }
@@ -101,10 +107,35 @@ class DesktopCleanupDialog(
         refreshViewBtns()
 
         resetZoomBtn.addActionListener { previewPanel.resetView() }
+        zoomFocusBtn.addActionListener {
+            zoomToFocus = !zoomToFocus
+            zoomFocusBtn.fillColor = if (zoomToFocus) tc.accentBg else tc.surfaceElevated
+            zoomFocusBtn.strokeColor = if (zoomToFocus) tc.accent else tc.border
+            rerenderPreviewOnly()
+        }
+        prevZoneBtn.addActionListener {
+            val pts = lastResult?.focusPoints ?: return@addActionListener
+            if (pts.isEmpty()) return@addActionListener
+            focusIndex = (focusIndex - 1 + pts.size) % pts.size
+            zoomToFocus = true
+            zoomFocusBtn.fillColor = tc.accentBg
+            rerenderPreviewOnly()
+        }
+        nextZoneBtn.addActionListener {
+            val pts = lastResult?.focusPoints ?: return@addActionListener
+            if (pts.isEmpty()) return@addActionListener
+            focusIndex = (focusIndex + 1) % pts.size
+            zoomToFocus = true
+            zoomFocusBtn.fillColor = tc.accentBg
+            rerenderPreviewOnly()
+        }
+        zoneLabel.foreground = tc.accent
+        zoneLabel.font = Font("Consolas", Font.BOLD, 11)
         viewBar.add(btnAfter); viewBar.add(btnDiff); viewBar.add(btnBefore)
-        viewBar.add(resetZoomBtn)
+        viewBar.add(resetZoomBtn); viewBar.add(zoomFocusBtn)
+        viewBar.add(prevZoneBtn); viewBar.add(zoneLabel); viewBar.add(nextZoneBtn)
 
-        statsLabel.foreground = Color(110, 231, 183)
+        statsLabel.foreground = tc.success
         statsLabel.font = Font("Segoe UI", Font.BOLD, 12)
         statsLabel.border = BorderFactory.createEmptyBorder(4, 6, 4, 6)
 
@@ -336,6 +367,7 @@ class DesktopCleanupDialog(
                 val (res, img) = runCatching { get() }.getOrNull() ?: return
                 lastResult = res
                 focusIndex = 0
+                updateZoneLabel(res)
                 previewPanel.setImage(img)
                 applyBtn.isEnabled = res.changedPixels > 0
                 statsLabel.text = when {
@@ -347,9 +379,17 @@ class DesktopCleanupDialog(
         }.execute()
     }
 
+    private fun updateZoneLabel(res: DesktopCleanupResult?) {
+        val total = res?.focusPoints?.size ?: 0
+        zoneLabel.text = if (total == 0) "" else "${focusIndex + 1}/$total"
+        prevZoneBtn.isEnabled = total > 1
+        nextZoneBtn.isEnabled = total > 1
+    }
+
     private fun rerenderPreviewOnly() {
         val res = lastResult ?: return
         val pt = res.focusPoints.getOrNull(focusIndex) ?: res.focusPoints.firstOrNull()
+        updateZoneLabel(res)
         val img = DesktopEdgeCleanupEngine.renderPreviewImage(
             srcIdx, res.indices, res.diffMask, width, height, palette, viewMode, zoomToFocus, pt
         )

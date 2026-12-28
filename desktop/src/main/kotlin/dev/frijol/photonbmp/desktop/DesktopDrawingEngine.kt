@@ -5,23 +5,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class DesktopTool(val label: String) {
-    PAN("Mover"),
-    BRUSH("Pincel"),
-    LINE("Línea"),
-    RECT("Rectángulo"),
-    ELLIPSE("Elipse"),
-    FILL("Relleno Área"),
-    FILL_COLOR("Relleno Color"),
-    EYEDROPPER("Gotero"),
-}
-
-enum class DesktopMirrorMode(val label: String) {
-    NONE("Sin espejo"),
-    FACE("Cara 360|360"),
-    CYLINDER("Cilindro 720|720"),
-}
-
 /**
  * Motor de dibujo 1:1 exacto (ZERO anti-aliasing) con soporte para colores protegidos 🛡️
  * y espejos Santoni (Cara 360|360 y Cilindro 720|720).

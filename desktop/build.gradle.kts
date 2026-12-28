@@ -24,6 +24,7 @@ application {
 
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.formdev:flatlaf:3.5.4")
     testImplementation(libs.junit)
 }
 
@@ -61,6 +62,7 @@ tasks.register<Jar>("fatJar") {
     archiveVersion.set("")
     destinationDirectory.set(layout.buildDirectory.dir("fatjar"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
     manifest {
         attributes["Main-Class"] = "dev.frijol.photonbmp.desktop.PhotonDesktopMainKt"
     }

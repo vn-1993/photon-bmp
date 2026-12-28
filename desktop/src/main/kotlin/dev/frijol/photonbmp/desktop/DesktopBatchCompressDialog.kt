@@ -73,30 +73,31 @@ class DesktopBatchCompressDialog(owner: JFrame) : JDialog(owner, "Compresión Ma
     private val pickBtn = FlatButton("Elegir carpeta y comprimir", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153))
 
     init {
+        val tc = DesktopThemeManager.colors
         setSize(520, 270)
         isResizable = false
         setLocationRelativeTo(owner)
         layout = BorderLayout()
-        contentPane.background = Color(20, 26, 36)
+        contentPane.background = tc.bg
 
         val header = JPanel(BorderLayout()).apply {
-            background = Color(28, 36, 50)
+            background = tc.surface
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border),
                 BorderFactory.createEmptyBorder(12, 16, 12, 16),
             )
             add(JLabel("Compresión Masiva (BI_RLE8 · 100% sin pérdida)").apply {
-                foreground = Color.WHITE; font = Font("Segoe UI", Font.BOLD, 15)
+                foreground = tc.textPrimary; font = Font("Segoe UI", Font.BOLD, 15)
             }, BorderLayout.WEST)
         }
         add(header, BorderLayout.NORTH)
 
         val body = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = Color(20, 26, 36)
+            background = tc.bg
             border = BorderFactory.createEmptyBorder(18, 20, 14, 20)
-            statusLabel.foreground = Color.WHITE; statusLabel.font = Font("Segoe UI", Font.BOLD, 13)
-            detailLabel.foreground = Color(148, 163, 184); detailLabel.font = Font("Segoe UI", Font.PLAIN, 12)
+            statusLabel.foreground = tc.textPrimary; statusLabel.font = Font("Segoe UI", Font.BOLD, 13)
+            detailLabel.foreground = tc.textMuted; detailLabel.font = Font("Segoe UI", Font.PLAIN, 12)
             progressBar.maximumSize = Dimension(480, 26)
             progressBar.alignmentX = LEFT_ALIGNMENT
             statusLabel.alignmentX = LEFT_ALIGNMENT
@@ -108,10 +109,10 @@ class DesktopBatchCompressDialog(owner: JFrame) : JDialog(owner, "Compresión Ma
         add(body, BorderLayout.CENTER)
 
         val footer = JPanel(FlowLayout(FlowLayout.RIGHT, 10, 10)).apply {
-            background = Color(28, 36, 50)
-            border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90))
+            background = tc.surface
+            border = BorderFactory.createMatteBorder(1, 0, 0, 0, tc.border)
         }
-        val closeBtn = FlatButton("Cerrar", bg = Color(44, 56, 76)).apply { addActionListener { dispose() } }
+        val closeBtn = FlatButton(dtr("Cerrar"), bg = tc.surfaceElevated, fg = tc.textPrimary, borderColor = tc.border).apply { addActionListener { dispose() } }
         pickBtn.addActionListener { chooseAndCompress() }
         footer.add(pickBtn); footer.add(closeBtn)
         add(footer, BorderLayout.SOUTH)

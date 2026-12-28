@@ -83,28 +83,29 @@ class DesktopQrDialog(owner: JFrame) : JDialog(owner, "Descargar Photon BMP en A
     private val statusLabel = JLabel("Buscando enlace directo al último .apk…", SwingConstants.CENTER)
 
     init {
+        val tc = DesktopThemeManager.colors
         setSize(430, 520)
         isResizable = false
         setLocationRelativeTo(owner)
         layout = BorderLayout()
-        contentPane.background = Color(20, 26, 36)
+        contentPane.background = tc.bg
 
         // Encabezado
         val header = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = Color(28, 36, 50)
+            background = tc.surface
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(52, 66, 90)),
+                BorderFactory.createMatteBorder(0, 0, 1, 0, tc.border),
                 BorderFactory.createEmptyBorder(12, 16, 12, 16),
             )
             add(JLabel("Photon BMP · App Android (.apk)").apply {
-                foreground = Color.WHITE
+                foreground = tc.textPrimary
                 font = Font("Segoe UI", Font.BOLD, 16)
                 alignmentX = CENTER_ALIGNMENT
             })
             add(Box.createVerticalStrut(4))
             versionLabel.apply {
-                foreground = Color(148, 163, 184)
+                foreground = tc.textMuted
                 font = Font("Segoe UI", Font.PLAIN, 12)
                 alignmentX = CENTER_ALIGNMENT
             }
@@ -115,13 +116,13 @@ class DesktopQrDialog(owner: JFrame) : JDialog(owner, "Descargar Photon BMP en A
         // Centro: Tarjeta blanca con el QR
         val center = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            background = Color(20, 26, 36)
+            background = tc.bg
             border = BorderFactory.createEmptyBorder(16, 20, 10, 20)
         }
         val qrCard = JPanel(BorderLayout()).apply {
             background = Color.WHITE
             border = BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Color(56, 189, 248), 2),
+                BorderFactory.createLineBorder(tc.accent, 2),
                 BorderFactory.createEmptyBorder(8, 8, 8, 8),
             )
             maximumSize = Dimension(296, 296)
@@ -134,7 +135,7 @@ class DesktopQrDialog(owner: JFrame) : JDialog(owner, "Descargar Photon BMP en A
         center.add(Box.createVerticalStrut(10))
 
         statusLabel.apply {
-            foreground = Color(52, 211, 153)
+            foreground = tc.success
             font = Font("Segoe UI", Font.BOLD, 12)
             alignmentX = CENTER_ALIGNMENT
         }
@@ -142,7 +143,7 @@ class DesktopQrDialog(owner: JFrame) : JDialog(owner, "Descargar Photon BMP en A
         center.add(Box.createVerticalStrut(4))
 
         urlLabel.apply {
-            foreground = Color(148, 163, 184)
+            foreground = tc.textMuted
             font = Font("Consolas", Font.PLAIN, 10)
             alignmentX = CENTER_ALIGNMENT
         }
@@ -151,23 +152,23 @@ class DesktopQrDialog(owner: JFrame) : JDialog(owner, "Descargar Photon BMP en A
 
         // Botones inferiores
         val bottom = JPanel(FlowLayout(FlowLayout.CENTER, 10, 12)).apply {
-            background = Color(28, 36, 50)
-            border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(52, 66, 90))
+            background = tc.surface
+            border = BorderFactory.createMatteBorder(1, 0, 0, 0, tc.border)
         }
-        val copyBtn = FlatButton("Copiar enlace", bg = Color(2, 132, 199), borderColor = Color(56, 189, 248)).apply {
+        val copyBtn = FlatButton("Copiar enlace", bg = tc.accentBg, borderColor = tc.accent).apply {
             addActionListener {
                 Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(currentUrl), null)
                 statusLabel.text = "Enlace copiado al portapapeles"
             }
         }
-        val openBtn = FlatButton("Abrir en navegador", bg = Color(44, 56, 76)).apply {
+        val openBtn = FlatButton("Abrir en navegador", bg = tc.surfaceElevated, fg = tc.textPrimary, borderColor = tc.border).apply {
             addActionListener {
                 runCatching {
                     if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI(currentUrl))
                 }
             }
         }
-        val closeBtn = FlatButton("Cerrar", bg = Color(44, 56, 76)).apply {
+        val closeBtn = FlatButton(dtr("Cerrar"), bg = tc.surfaceElevated, fg = tc.textPrimary, borderColor = tc.border).apply {
             addActionListener { dispose() }
         }
         bottom.add(copyBtn)
