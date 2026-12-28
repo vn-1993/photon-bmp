@@ -79,6 +79,7 @@
 
     <string name="action_protect_all_active">حماية جميع الألوان النشطة</string>
     <string name="label_protected_colors_header">الألوان المحمية (%1$d)</string>
+    <string name="action_unprotect_all_colors">إلغاء حماية الكل</string>
     <string name="action_align_overlay">محاذاة</string>
     <string name="action_align_origin">الإبرة 1 (0,0)</string>
     <string name="action_apply_to_bmp">تطبيق على BMP</string>

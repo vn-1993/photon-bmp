@@ -855,8 +855,8 @@ class StudioViewModel : ViewModel() {
         applyProtectedColors(next)
         val c = PhotonPalette.colorForIndex(idx)
         showToast(
-            if (idx in next) "Color protegido: ${c.name} (idx $idx)"
-            else "Protección quitada: ${c.name} (idx $idx)"
+            if (idx in next) "Color protegido: ${c.name} (idx $idx) — el contorno, el relleno y las limpiezas lo saltan"
+            else "Protección quitada: ${c.name} (idx $idx) — ya se puede modificar"
         )
     }
 
@@ -879,7 +879,7 @@ class StudioViewModel : ViewModel() {
                 return@launch
             }
             applyProtectedColors(activeSet)
-            showToast("${activeSet.size} color(es) activos del BMP protegidos")
+            showToast("Protegidos los ${activeSet.size} colores activos del BMP: el contorno, el relleno y las limpiezas los saltan")
         }
     }
 
@@ -889,7 +889,7 @@ class StudioViewModel : ViewModel() {
         val next = cur - idx
         applyProtectedColors(next)
         val c = PhotonPalette.colorForIndex(idx)
-        showToast("Protección quitada: ${c.name} (idx $idx)")
+        showToast("Protección quitada: ${c.name} (idx $idx) — ya se puede modificar")
     }
 
     fun protectAllExcept(idx: Int) {
@@ -908,14 +908,14 @@ class StudioViewModel : ViewModel() {
             }
             applyProtectedColors(activeSet)
             val c = PhotonPalette.colorForIndex(idx)
-            showToast("Todo protegido EXCEPTO ${c.name} (idx $idx)")
+            showToast("Todo protegido excepto ${c.name} (idx $idx): solo ese color se puede modificar")
         }
     }
 
     fun clearProtectedColors() {
         if (_uiState.value.protectedColors.isEmpty()) return
         applyProtectedColors(emptySet())
-        showToast("Todos los colores desprotegidos")
+        showToast("Protección quitada a todos los colores: ya se puede modificar todo")
     }
 
     // =========================================================================

@@ -79,6 +79,7 @@
 
     <string name="action_protect_all_active">保护所有已用颜色</string>
     <string name="label_protected_colors_header">已保护颜色 (%1$d)</string>
+    <string name="action_unprotect_all_colors">取消全部保护</string>
     <string name="action_align_overlay">对齐</string>
     <string name="action_align_origin">第 1 针 (0,0)</string>
     <string name="action_apply_to_bmp">合并到 BMP</string>

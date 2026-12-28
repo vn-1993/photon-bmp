@@ -1019,6 +1019,11 @@ fun ColorProtectionOptionsDialog(
                             fontWeight = FontWeight.Bold,
                             color = PhotonAmber,
                         )
+                        Text(
+                            text = tr("Un color protegido no lo tocan el contorno, el relleno ni las limpiezas (Refinar Bordes, Perfección). Quita la protección para volver a editarlo."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioOnSurfaceMuted,
+                        )
                         Button(
                             onClick = { viewModel.toggleProtectColor(idx) },
                             shape = RoundedCornerShape(9.dp),
@@ -1055,7 +1060,7 @@ fun ColorProtectionOptionsDialog(
                                     .testTag("btn_dialog_protect_all_active"),
                             ) {
                                 Text(
-                                    text = tr("Activos"),
+                                    text = tr("Todos los activos"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = StudioOnSurface,
                                     maxLines = 1,

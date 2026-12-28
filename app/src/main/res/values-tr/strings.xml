@@ -79,6 +79,7 @@
 
     <string name="action_protect_all_active">Tüm aktif renkleri koru</string>
     <string name="label_protected_colors_header">Korunan renkler (%1$d)</string>
+    <string name="action_unprotect_all_colors">Tümünün korumasını kaldır</string>
     <string name="action_align_overlay">Hizala</string>
     <string name="action_align_origin">İğne 1 (0,0)</string>
     <string name="action_apply_to_bmp">BMP\'ye uygula</string>

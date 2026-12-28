@@ -79,6 +79,7 @@
 
     <string name="action_protect_all_active">Protect all active colors</string>
     <string name="label_protected_colors_header">Protected colors (%1$d)</string>
+    <string name="action_unprotect_all_colors">Unprotect all</string>
     <string name="action_align_overlay">Align</string>
     <string name="action_align_origin">Needle 1 (0,0)</string>
     <string name="action_apply_to_bmp">Apply to BMP</string>

@@ -79,6 +79,7 @@
 
     <string name="action_protect_all_active">Proteger todas as cores ativas</string>
     <string name="label_protected_colors_header">Cores protegidas (%1$d)</string>
+    <string name="action_unprotect_all_colors">Desproteger todos</string>
     <string name="action_align_overlay">Alinhar</string>
     <string name="action_align_origin">Agulha 1 (0,0)</string>
     <string name="action_apply_to_bmp">Aplicar ao BMP</string>

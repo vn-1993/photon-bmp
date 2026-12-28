@@ -143,6 +143,11 @@ fun CropCanvasDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PhotonCyan,
                             )
+                            Text(
+                                text = tr("Arrastra los bordes o las esquinas del recuadro, o ajusta los valores numéricos de abajo, y al final toca «Recortar»."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StudioOnSurfaceMuted,
+                            )
                         }
                     }
                     IconButton(onClick = { viewModel.dismissCropDialog() }) {

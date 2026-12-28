@@ -459,7 +459,7 @@ private fun PhotonTabletTopBars(
             )
             CadTextActionButton(
                 kind = PhotonActionIconKind.PROTECT_SHIELD,
-                label = if (state.protectedColors.isNotEmpty()) "Prot (${state.protectedColors.size})" else "Proteger",
+                label = if (state.protectedColors.isNotEmpty()) tr("Protegidos (${state.protectedColors.size})") else tr("Proteger"),
                 selected = state.protectedColors.isNotEmpty(),
                 accent = PhotonAmber,
                 testTag = "btn_protect_all_active",
@@ -581,7 +581,7 @@ private fun PhotonTabletTopBars(
             if (state.protectedColors.isNotEmpty()) {
                 CadToolbarSeparator()
                 CadSmallToggleChip(
-                    label = "Desproteger (${state.protectedColors.size})",
+                    label = tr("Desproteger todos (${state.protectedColors.size})"),
                     selected = true,
                     accent = PhotonAmber,
                     testTag = "btn_clear_protected",

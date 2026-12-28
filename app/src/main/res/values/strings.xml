@@ -87,6 +87,7 @@
     <!-- Color Protection & Overlay Alignment -->
     <string name="action_protect_all_active">Proteger todos los colores activos</string>
     <string name="label_protected_colors_header">Colores protegidos (%1$d)</string>
+    <string name="action_unprotect_all_colors">Desproteger todos</string>
     <string name="action_align_overlay">Alinear</string>
     <string name="action_align_origin">Aguja 1 (0,0)</string>
     <string name="action_apply_to_bmp">Aplicar al BMP</string>

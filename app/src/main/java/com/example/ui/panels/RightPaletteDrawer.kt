@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.PaletteMode
+import com.example.i18n.tr
 import com.example.engine.PhotonColor
 import com.example.engine.PhotonPalette
 import com.example.studio.StudioUiState
@@ -340,6 +341,12 @@ fun BoxScope.RightPaletteDrawer(
                                 }
                             }
 
+                            Text(
+                                text = tr("Para proteger un solo color: mantén presionado 2 segundos cualquier color de la paleta y toca «Proteger este color». Los colores protegidos no los modifican el contorno, el relleno ni las limpiezas."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StudioOnSurfaceMuted,
+                            )
+
                             if (state.protectedColors.isNotEmpty()) {
                                 val sortedProtected = remember(state.protectedColors) {
                                     state.protectedColors.sorted()
@@ -369,7 +376,7 @@ fun BoxScope.RightPaletteDrawer(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = "Quitar todos",
+                                            text = stringResource(R.string.action_unprotect_all_colors),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = StudioOnSurface,
                                         )

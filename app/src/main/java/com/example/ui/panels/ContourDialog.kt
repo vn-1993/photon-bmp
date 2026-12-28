@@ -138,7 +138,7 @@ fun ContourDialog(
                                 color = StudioOnSurface,
                             )
                             Text(
-                                text = tr("Su borde se pinta con el color elegido sobre los colores vecinos, salvo los protegidos"),
+                                text = tr("Se pinta su borde con el color de contorno, encima de los colores vecinos que no estén protegidos"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StudioOnSurfaceMuted,
                             )
@@ -196,7 +196,7 @@ fun ContourDialog(
                         color = PhotonCyan,
                     )
                     Text(
-                        text = tr("El borde se pinta con el color que elijas aquí. No puede ser el mismo color objetivo (borde rojo)."),
+                        text = tr("Elige aquí el color con el que se pintará el borde. Debe ser diferente del color objetivo (el que lleva el marco rojo)."),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )
@@ -284,7 +284,7 @@ fun ContourDialog(
                         color = PhotonCyan,
                     )
                     Text(
-                        text = tr("Toca «Proteger» en los colores que el contorno NO debe tocar. El preview se actualiza con zoom."),
+                        text = tr("Si un color vecino no debe cambiar, toca «Proteger» junto a su nombre y el contorno lo saltará. Revisa el resultado en la vista previa de arriba (admite zoom)."),
                         style = MaterialTheme.typography.labelSmall,
                         color = StudioOnSurfaceMuted,
                     )

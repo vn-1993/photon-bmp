@@ -84,6 +84,7 @@
     <string name="label_width_needles">چوڑائی (سوئیاں)</string>
     <string name="label_height_courses">اونچائی (قطاریں)</string>
     <string name="label_protected_colors_header">محفوظ رنگ (%1$d)</string>
+    <string name="action_unprotect_all_colors">تمام کا تحفظ ہٹائیں</string>
     <string name="action_align_overlay">سیدھ میں کریں</string>
     <string name="action_align_origin">سوئی 1 (0,0)</string>
     <string name="action_apply_to_bmp">BMP پر لاگو کریں</string>

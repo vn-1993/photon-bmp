@@ -697,7 +697,7 @@ private fun FillSubTools(
         )
         if (state.protectedColors.isNotEmpty()) {
             SubToolActionPill(
-                label = tr("Desproteger (${state.protectedColors.size})"),
+                label = tr("Desproteger todos (${state.protectedColors.size})"),
                 icon = Icons.Filled.Close,
                 accent = PhotonRose,
                 testTag = "btn_subtray_clear_protected",

@@ -94,7 +94,7 @@ private fun toolHelpFor(toolId: String): ToolHelpInfo = when (toolId) {
     )
     "contour" -> ToolHelpInfo(
         "Contorno",
-        "Genera un borde exterior alrededor de una forma o color con el grosor exacto en píxeles que necesites.",
+        "Pinta un borde alrededor de un color usando otro color. Pasos: 1) mantén presionado el color 2 segundos y toca «Contorno de este color…», 2) elige el color del borde y el grosor (1–3 px), 3) en «Colores afectados» toca «Proteger» en los vecinos que no deben cambiar, y 4) revisa la vista previa y toca «Aplicar contorno». Los colores protegidos nunca se tocan.",
     )
     "rect" -> ToolHelpInfo(
         "Rectángulo",
@@ -122,7 +122,7 @@ private fun toolHelpFor(toolId: String): ToolHelpInfo = when (toolId) {
     )
     "perfection" -> ToolHelpInfo(
         "Perfección (Auto + Capas)",
-        "Aplica limpieza automática (De-jag, ortogonales y colisiones) y separa el diseño en capas independientes por color con opacidad y cambio de fondo.",
+        "Aplica limpieza automática (De-jag, ortogonales y colisiones) y separa el diseño en capas independientes por color con opacidad y cambio de fondo. Los colores protegidos no se modifican.",
     )
     "vectorize" -> ToolHelpInfo(
         "Vectorizar (PowerTRACE)",
