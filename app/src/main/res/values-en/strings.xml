@@ -65,7 +65,7 @@
     <string name="action_flip_horizontal">Flip H</string>
     <string name="action_flip_vertical">Flip V</string>
     <string name="action_mirror_obj">Mirror Copy</string>
-    <string name="action_dimensions">Size</string>
+    <string name="action_dimensions">Dimensions</string>
     <string name="action_front_short">Front</string>
     <string name="action_back_short">Back</string>
     <string name="action_bring_front">Bring to front</string>
@@ -75,7 +75,7 @@
     <string name="action_extend_full_width">Full width</string>
     <string name="action_extend_both">Both</string>
     <string name="pattern_tool_brush">Brush</string>
-    <string name="pattern_tool_rect">Box</string>
+    <string name="pattern_tool_rect">Rect</string>
 
     <string name="action_protect_all_active">Protect all active colors</string>
     <string name="label_protected_colors_header">Protected colors (%1$d)</string>
@@ -93,8 +93,8 @@
 
     <string name="toast_ready">Ready · Tap the top bar to open or save your BMP</string>
     <string name="toast_fill_applied">Fill applied on base layer</string>
-    <string name="toast_locked_hint">Object locked — tap the lock icon to unlock</string>
-    <string name="toast_object_locked">Object locked (unlock it in Layers/Tools)</string>
+    <string name="toast_locked_hint">Object locked — tap the lock icon in TOOLS to unlock it</string>
+    <string name="toast_object_locked">Object locked (unlock it in the left TOOLS panel)</string>
     <string name="toast_mirror_created">Mirrored copy created</string>
     <string name="toast_generating_bmp">Generating 8-bit indexed Photon BMP…</string>
     <string name="loupe_outside">outside</string>

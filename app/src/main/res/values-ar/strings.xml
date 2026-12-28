@@ -10,7 +10,7 @@
     <string name="action_new_canvas">جديد</string>
     <string name="action_undo">تراجع</string>
     <string name="action_redo">إعادة</string>
-    <string name="action_guides">خطوط</string>
+    <string name="action_guides">الأدلة</string>
     <string name="action_loupe">عدسة</string>
     <string name="action_zoom_in">تكبير</string>
     <string name="action_zoom_out">تصغير</string>
@@ -39,12 +39,12 @@
     <string name="label_solid_fill">تعبئة مصمتة</string>
     <string name="label_snap_angle">محاذاة 45°/90°</string>
     <string name="label_stripes_section">خطوط عمودية (إبر)</string>
-    <string name="label_stripe_width">الخط (بكسل)</string>
-    <string name="label_stripe_gap">المسافة (بكسل)</string>
+    <string name="label_stripe_width">الشريط (بكسل)</string>
+    <string name="label_stripe_gap">الفراغ (بكسل)</string>
     <string name="label_loupe_zoom">تكبير العدسة:</string>
 
     <string name="label_objects_header">العناصر (%1$d)</string>
-    <string name="action_unlock_all">فتح الكل</string>
+    <string name="action_unlock_all">فتح قفل الكل</string>
     <string name="action_clear_objects">مسح</string>
     <string name="empty_objects_hint">ارسم خطوطاً أو أشكالاً فوق BMP</string>
     <string name="cd_lock_object">قفل</string>
@@ -65,7 +65,7 @@
     <string name="action_flip_horizontal">قلب أفقي</string>
     <string name="action_flip_vertical">قلب عمودي</string>
     <string name="action_mirror_obj">نسخة مرآة</string>
-    <string name="action_dimensions">المقاس</string>
+    <string name="action_dimensions">الأبعاد</string>
     <string name="action_front_short">أمام</string>
     <string name="action_back_short">خلف</string>
     <string name="action_bring_front">إحضار للأمام</string>
@@ -83,7 +83,7 @@
     <string name="action_align_origin">الإبرة 1 (0,0)</string>
     <string name="action_apply_to_bmp">تطبيق على BMP</string>
     <string name="action_keep_as_layer">إبقاء كطبقة</string>
-    <string name="label_overlay_opacity">الشفافية</string>
+    <string name="label_overlay_opacity">العتامة</string>
 
     <string name="dialog_new_title">لوحة Santoni جديدة</string>
     <string name="label_width_needles">العرض (إبر)</string>

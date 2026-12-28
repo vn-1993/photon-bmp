@@ -18,7 +18,7 @@
     <string name="action_save_bmp">Salva BMP</string>
     <string name="action_close_panel">Nascondi pannello</string>
 
-    <string name="mirror_none">Specchio: Off</string>
+    <string name="mirror_none">Specchio: disattivato</string>
     <string name="mirror_face">Lato 360|360</string>
     <string name="mirror_cylinder">Cilindro 720|720</string>
 
@@ -66,10 +66,10 @@
     <string name="action_flip_vertical">Specchio V</string>
     <string name="action_mirror_obj">Copia Specchio</string>
     <string name="action_dimensions">Misure</string>
-    <string name="action_front_short">Avanti</string>
-    <string name="action_back_short">Indietro</string>
+    <string name="action_front_short">Fronte</string>
+    <string name="action_back_short">Retro</string>
     <string name="action_bring_front">Porta in primo piano</string>
-    <string name="action_send_back">Porta sullo sfondo</string>
+    <string name="action_send_back">Porta in fondo</string>
     <string name="action_delete">Elimina</string>
     <string name="action_extend_full_height">Tutta altezza</string>
     <string name="action_extend_full_width">Tutta larghezza</string>
@@ -94,7 +94,7 @@
     <string name="toast_ready">Pronto · Apri o salva il tuo BMP dalla barra in alto</string>
     <string name="toast_fill_applied">Riempimento applicato sul livello base</string>
     <string name="toast_locked_hint">Oggetto bloccato — tocca il lucchetto per sbloccarlo</string>
-    <string name="toast_object_locked">Oggetto bloccato</string>
+    <string name="toast_object_locked">Oggetto bloccato (sblocca nel pannello Strumenti)</string>
     <string name="toast_mirror_created">Copia speculare creata</string>
     <string name="toast_generating_bmp">Generazione BMP 8-bit Photon…</string>
     <string name="loupe_outside">fuori</string>

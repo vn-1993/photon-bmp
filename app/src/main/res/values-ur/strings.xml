@@ -19,12 +19,12 @@
     <string name="action_close_panel">پینل چھپائیں</string>
 
     <string name="mirror_none">آئینہ: بند</string>
-    <string name="mirror_face">چہرہ 360|360</string>
+    <string name="mirror_face">ایک رخ 360|360</string>
     <string name="mirror_cylinder">سلنڈر 720|720</string>
 
     <string name="section_tools">ٹولز</string>
     <string name="tool_select">منتخب کریں</string>
-    <string name="tool_pan">حرکت دیں</string>
+    <string name="tool_pan">منظر حرکت دیں</string>
     <string name="tool_line">لائن</string>
     <string name="tool_curve">بیزیئر کرو</string>
     <string name="tool_rect">مستطیل</string>
@@ -33,7 +33,7 @@
     <string name="tool_freehand">پنسل</string>
     <string name="tool_stripes">عمودی دھاریاں</string>
     <string name="tool_eyedropper">آئی ڈراپر</string>
-    <string name="tool_fill">پینٹ بکٹ</string>
+    <string name="tool_fill">بیس بھرائی (فلڈ فل)</string>
 
     <string name="label_stroke_width">موٹائی (سوئیاں/پکسل)</string>
     <string name="label_solid_fill">ٹھوس بھرائی</string>
@@ -41,14 +41,14 @@
     <string name="label_stripes_section">عمودی دھاریاں</string>
     <string name="label_stripe_width">دھاری (پکسل)</string>
     <string name="label_stripe_gap">فاصلہ (پکسل)</string>
-    <string name="label_loupe_zoom">زوم:</string>
+    <string name="label_loupe_zoom">لوپ زوم:</string>
 
-    <string name="label_objects_header">لیئرز (%1$d)</string>
-    <string name="action_unlock_all">سب کھولیں</string>
+    <string name="label_objects_header">آبجیکٹس (%1$d)</string>
+    <string name="action_unlock_all">سب غیر مقفل کریں</string>
     <string name="action_clear_objects">صاف کریں</string>
     <string name="empty_objects_hint">BMP کے اوپر لائنیں یا اشکال بنائیں</string>
-    <string name="cd_lock_object">لاک</string>
-    <string name="cd_unlock_object">ان لاک</string>
+    <string name="cd_lock_object">آبجیکٹ مقفل کریں</string>
+    <string name="cd_unlock_object">آبجیکٹ غیر مقفل کریں</string>
     <string name="cd_hide_object">چھپائیں</string>
     <string name="cd_show_object">دکھائیں</string>
     <string name="cd_delete_object">حذف کریں</string>
@@ -56,18 +56,18 @@
     <string name="section_palette">Photon پیلیٹ</string>
     <string name="palette_top2">TOP2 (21)</string>
     <string name="palette_evo">EVO (57)</string>
-    <string name="palette_hint">رنگ پر ٹیپ کریں۔ 8-bit BMP بغیر اینٹی ایلائزنگ کے محفوظ ہوتا ہے۔</string>
+    <string name="palette_hint">اگر کوئی آبجیکٹ منتخب ہو تو رنگ پر ٹیپ کرنے سے اس کا رنگ فوراً بدل جاتا ہے۔ .BMP محفوظ کرتے وقت ہر پکسل اپنے درست Photon انڈیکس کے ساتھ نکلتا ہے، بغیر دھندلاہٹ کے۔</string>
 
     <string name="action_lock">لاک</string>
-    <string name="action_duplicate">ڈپلیکیٹ</string>
+    <string name="action_duplicate">نقل بنائیں</string>
     <string name="action_copy">کاپی</string>
     <string name="action_rotate_90">90° گھمائیں</string>
     <string name="action_flip_horizontal">افقی پلٹیں</string>
     <string name="action_flip_vertical">عمودی پلٹیں</string>
     <string name="action_mirror_obj">آئینہ کاپی</string>
     <string name="action_dimensions">سائز</string>
-    <string name="action_front_short">اوپر</string>
-    <string name="action_back_short">نیچے</string>
+    <string name="action_front_short">سامنے</string>
+    <string name="action_back_short">پیچھے</string>
     <string name="action_bring_front">سامنے لائیں</string>
     <string name="action_send_back">پیچھے بھیجیں</string>
     <string name="action_delete">حذف کریں</string>
@@ -77,10 +77,23 @@
     <string name="pattern_tool_brush">برش</string>
     <string name="pattern_tool_rect">مستطیل</string>
 
-    <string name="action_protect_all_active">تمام فعال رنگ لاک کریں</string>
-    <string name="action_create_canvas">بنائیں</string>
+    <string name="action_protect_all_active">تمام فعال رنگ محفوظ کریں</string>
+    <string name="action_create_canvas">خالی کینوس بنائیں</string>
     <string name="action_cancel">منسوخ کریں</string>
-    <string name="dialog_new_title">نیا کینوس (BMP)</string>
+    <string name="dialog_new_title">نیا Santoni کینوس</string>
     <string name="label_width_needles">چوڑائی (سوئیاں)</string>
     <string name="label_height_courses">اونچائی (قطاریں)</string>
+    <string name="label_protected_colors_header">محفوظ رنگ (%1$d)</string>
+    <string name="action_align_overlay">سیدھ میں کریں</string>
+    <string name="action_align_origin">سوئی 1 (0,0)</string>
+    <string name="action_apply_to_bmp">BMP پر لاگو کریں</string>
+    <string name="action_keep_as_layer">لیئر کے طور پر رکھیں</string>
+    <string name="label_overlay_opacity">شفافیت</string>
+    <string name="toast_ready">تیار · BMP کھولنے یا محفوظ کرنے کے لیے اوپر والی ٹیب پر ٹیپ کریں</string>
+    <string name="toast_fill_applied">بیس لیئر پر بھرائی لاگو ہو گئی</string>
+    <string name="toast_locked_hint">آبجیکٹ مقفل ہے — غیر مقفل کرنے کے لیے TOOLS میں تالے پر ٹیپ کریں</string>
+    <string name="toast_object_locked">آبجیکٹ مقفل ہے (بائیں TOOLS پینل میں غیر مقفل کریں)</string>
+    <string name="toast_mirror_created">مرر کاپی بن گئی</string>
+    <string name="toast_generating_bmp">Photon کے لیے 8-bit انڈیکسڈ BMP بنایا جا رہا ہے…</string>
+    <string name="loupe_outside">باہر</string>
 </resources>

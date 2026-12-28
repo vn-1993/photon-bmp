@@ -18,7 +18,7 @@
     <string name="action_save_bmp">Salvar BMP</string>
     <string name="action_close_panel">Ocultar painel</string>
 
-    <string name="mirror_none">Espelho: Off</string>
+    <string name="mirror_none">Espelho: desligado</string>
     <string name="mirror_face">Face 360|360</string>
     <string name="mirror_cylinder">Cilindro 720|720</string>
 
@@ -75,7 +75,7 @@
     <string name="action_extend_full_width">Largura total</string>
     <string name="action_extend_both">Ambos</string>
     <string name="pattern_tool_brush">Pincel</string>
-    <string name="pattern_tool_rect">Caixa</string>
+    <string name="pattern_tool_rect">Retâng.</string>
 
     <string name="action_protect_all_active">Proteger todas as cores ativas</string>
     <string name="label_protected_colors_header">Cores protegidas (%1$d)</string>
@@ -94,7 +94,7 @@
     <string name="toast_ready">Pronto · Abra ou salve seu BMP na barra superior</string>
     <string name="toast_fill_applied">Preenchimento aplicado na camada base</string>
     <string name="toast_locked_hint">Objeto bloqueado — toque no cadeado para desbloquear</string>
-    <string name="toast_object_locked">Objeto bloqueado</string>
+    <string name="toast_object_locked">Objeto bloqueado (desbloqueie no painel de ferramentas)</string>
     <string name="toast_mirror_created">Cópia espelhada criada</string>
     <string name="toast_generating_bmp">Gerando BMP 8-bit indexado Photon…</string>
     <string name="loupe_outside">fora</string>
