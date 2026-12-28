@@ -168,7 +168,7 @@ object DesktopGitHubLibrary {
             conn = (java.net.URI.create(rawUrl).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"; connectTimeout = 12_000; readTimeout = 25_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "PhotonBMP-Windows/23.0")
+                setRequestProperty("User-Agent", "PhotonBMP-Windows/${DesktopUpdateManager.currentVersionName}")
             }
             when (val code = conn.responseCode) {
                 200 -> conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() } to null
@@ -188,7 +188,7 @@ object DesktopGitHubLibrary {
                 conn = (java.net.URI.create(cur).toURL().openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"; instanceFollowRedirects = false
                     connectTimeout = 12_000; readTimeout = 30_000
-                    setRequestProperty("User-Agent", "PhotonBMP-Windows/23.0")
+                    setRequestProperty("User-Agent", "PhotonBMP-Windows/${DesktopUpdateManager.currentVersionName}")
                 }
                 val code = conn.responseCode
                 if (code in 300..399) { cur = conn.getHeaderField("Location") ?: return null; red++; continue }

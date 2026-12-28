@@ -101,7 +101,7 @@ object AppTranslations {
         "Solo" to "صرف",
         "VISIBLE:" to "مرئی:",
         "Enviar versión PC (Windows .exe)" to "PC ورژن بھیجیں (Windows .exe)",
-        "Descarga Photon BMP para PC (Windows .exe portátil)" to "PC کے لیے Photon BMP ڈاؤن لوڈ کریں (پورٹیبل Windows .exe)",
+        "Descarga Photon BMP para PC (Windows .exe instalable)" to "PC کے لیے Photon BMP ڈاؤن لوڈ کریں (قابلِ تنصیب Windows .exe)",
         "Todas las versiones" to "تمام ورژنز",
         "Buscar actualizaciones" to "اپ ڈیٹس چیک کریں",
         "Menú" to "مینو",
@@ -703,7 +703,7 @@ object AppTranslations {
         "Guardar / Exportar BMP (Estándar o RLE8)" to p("Save / Export BMP (Standard or RLE8)", "Enregistrer / Exporter BMP (Standard ou RLE8)", "Salvar / Exportar BMP (Padrão ou RLE8)", "Salva / Esporta BMP (Standard o RLE8)", "BMP Kaydet / Dışa Aktar (Standart / RLE8)", "حفظ / تصدير BMP (قياسي أو RLE8)", "保存/导出 BMP（标准或 RLE8）", "BMP محفوظ / برآمد کریں (معیاری یا RLE8)"),
         "Buscar actualizaciones" to p("Check for updates", "Rechercher des mises à jour", "Buscar atualizações", "Cerca aggiornamenti", "Güncellemeleri kontrol et", "البحث عن تحديثات", "检查更新", "اپ ڈیٹس چیک کریں"),
         "Enviar versión PC (Windows .exe)" to p("Send PC version (Windows .exe)", "Envoyer la version PC (Windows .exe)", "Enviar versão PC (Windows .exe)", "Invia versione PC (Windows .exe)", "PC sürümünü gönder (Windows .exe)", "إرسال نسخة الكمبيوتر (Windows .exe)", "发送电脑版下载链接 (Windows .exe)", "PC ورژن بھیجیں (Windows .exe)"),
-        "Descarga Photon BMP para PC (Windows .exe portátil)" to p("Download Photon BMP for PC (portable Windows .exe)", "Télécharger Photon BMP pour PC (Windows .exe portable)", "Baixe o Photon BMP para PC (Windows .exe portátil)", "Scarica Photon BMP per PC (Windows .exe portatile)", "PC için Photon BMP indir (taşınabilir Windows .exe)", "حمّل Photon BMP للكمبيوتر (Windows .exe محمول)", "下载 Photon BMP 电脑版（Windows .exe 便携版）", "PC کے لیے Photon BMP ڈاؤن لوڈ کریں (پورٹیبل Windows .exe)"),
+        "Descarga Photon BMP para PC (Windows .exe instalable)" to p("Download Photon BMP for PC (installable Windows .exe)", "Télécharger Photon BMP pour PC (Windows .exe installable)", "Baixe o Photon BMP para PC (Windows .exe instalável)", "Scarica Photon BMP per PC (Windows .exe installabile)", "PC için Photon BMP indir (kurulabilir Windows .exe)", "حمّل Photon BMP للكمبيوتر (Windows .exe قابل للتثبيت)", "下载 Photon BMP 电脑版（Windows .exe 可安装版）", "PC کے لیے Photon BMP ڈاؤن لوڈ کریں (قابلِ تنصیب Windows .exe)"),
         "Todas las versiones" to p("All releases", "Toutes les versions", "Todas as versões", "Tutte le versioni", "Tüm sürümler", "جميع الإصدارات", "所有版本", "تمام ورژنز"),
         "Te envía por WhatsApp, correo o portapapeles el enlace directo para descargar Photon BMP en tu computadora Windows." to p(
             "Send yourself the direct link to download Photon BMP for your Windows PC via WhatsApp, email, or clipboard.",

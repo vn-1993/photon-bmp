@@ -21,8 +21,9 @@ android {
     applicationId = "dev.frijol.photonbmp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 34
-    versionName = "34.0-v25"
+    // Fuente única de versión: gradle.properties del proyecto (photonVersionCode / photonVersionName).
+    versionCode = (findProperty("photonVersionCode") as String).toInt()
+    versionName = findProperty("photonVersionName") as String
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

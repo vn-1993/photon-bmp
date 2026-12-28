@@ -38,6 +38,8 @@ import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
+import javax.swing.JDialog
+import javax.swing.JProgressBar
 import javax.swing.JFileChooser
 import javax.swing.JFrame
 import javax.swing.JLabel
@@ -56,6 +58,7 @@ import javax.swing.UIManager
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.system.exitProcess
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -183,6 +186,9 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         installKeyShortcuts()
         installDragAndDrop()
         SwingUtilities.invokeLater { applyResponsiveStudioLayout() }
+        // Revisión de actualizaciones al arrancar: en segundo plano, sin bloquear la UI.
+        // Solo avisa si hay una versión nueva; si está al día o falla la red, no molesta.
+        checkForUpdates(manual = false)
     }
 
     private fun buildStudioPanel(): JPanel {
@@ -259,6 +265,9 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
 
         topBar.add(barBtn("App Android (QR)", Color(5, 150, 105), Color(52, 211, 153)) {
             DesktopQrDialog(this).isVisible = true
+        })
+        topBar.add(barBtn("Buscar actualizaciones", Color(15, 118, 110), Color(45, 212, 191)) {
+            checkForUpdates(manual = true)
         })
         studio.add(topBar, BorderLayout.NORTH)
 
@@ -451,6 +460,139 @@ class PhotonDesktopFrame : JFrame("Photon BMP · Santoni CAD Studio (Windows)") 
         studio.add(bottomBar, BorderLayout.SOUTH)
 
         return studio
+    }
+
+    // ── Actualizaciones vía GitHub Releases (equivalente a la APK Android) ──────────────
+
+    /** Consulta GitHub Releases en segundo plano. En modo manual también reporta "al día" y errores. */
+    private fun checkForUpdates(manual: Boolean) {
+        object : SwingWorker<DesktopUpdateCheckResult, Void>() {
+            override fun doInBackground(): DesktopUpdateCheckResult = DesktopUpdateManager.checkForUpdate()
+            override fun done() {
+                val result = runCatching { get() }.getOrElse {
+                    DesktopUpdateCheckResult.Error("Sin conexión con GitHub (${it.localizedMessage ?: "error de red"})")
+                }
+                when (result) {
+                    is DesktopUpdateCheckResult.UpdateAvailable -> offerUpdateAndInstall(result.release)
+                    is DesktopUpdateCheckResult.UpToDate -> if (manual) {
+                        JOptionPane.showMessageDialog(
+                            this@PhotonDesktopFrame,
+                            "Ya tienes la versión más reciente de Photon BMP (${result.currentVersion}).",
+                            "Buscar actualizaciones",
+                            JOptionPane.INFORMATION_MESSAGE,
+                        )
+                    }
+                    is DesktopUpdateCheckResult.Error -> if (manual) {
+                        JOptionPane.showMessageDialog(
+                            this@PhotonDesktopFrame,
+                            "No se pudo buscar actualizaciones.\n${result.message}\n\nLa app sigue funcionando normal; inténtalo de nuevo más tarde.",
+                            "Buscar actualizaciones",
+                            JOptionPane.WARNING_MESSAGE,
+                        )
+                    }
+                }
+            }
+        }.execute()
+    }
+
+    /** Ofrece la actualización con la explicación paso a paso de qué va a pasar. */
+    private fun offerUpdateAndInstall(release: DesktopReleaseInfo) {
+        if (release.setupDownloadUrl == null) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Hay una versión nueva de Photon BMP (${release.tagName}), pero ese release todavía no incluye " +
+                    "el instalador de Windows (${DesktopUpdateManager.SETUP_ASSET_NAME}).\n\n" +
+                    "Puedes descargarla manualmente desde:\n${release.htmlUrl}",
+                "Actualización disponible",
+                JOptionPane.WARNING_MESSAGE,
+            )
+            return
+        }
+        val sizeText = DesktopGitHubLibrary.formatSize(release.setupSizeBytes)
+        val message = """
+            Hay una versión nueva de Photon BMP: ${release.tagName}
+            Tú tienes: ${DesktopUpdateManager.currentVersionName}
+
+            Si aceptas, va a pasar esto, paso a paso:
+            1. Se descarga el instalador nuevo${if (sizeText.isNotEmpty()) " ($sizeText)" else ""}. La app sigue abierta mientras baja.
+            2. Al terminar la descarga, Photon BMP se cierra solo.
+            3. Se abre el instalador: sigue sus pasos (Siguiente → Instalar). Se instala ENCIMA de tu versión actual, sin duplicarla, y tus archivos BMP no se tocan.
+            4. Al terminar, abre Photon BMP otra vez desde el escritorio o el menú Inicio: ya estarás en la versión ${release.tagName}.
+
+            ¿Actualizar ahora?
+        """.trimIndent()
+        val choice = JOptionPane.showOptionDialog(
+            this,
+            message,
+            "Actualización disponible",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.INFORMATION_MESSAGE,
+            null,
+            arrayOf("Actualizar ahora", "Más tarde"),
+            "Actualizar ahora",
+        )
+        if (choice == JOptionPane.YES_OPTION) {
+            downloadAndInstall(release)
+        }
+    }
+
+    /** Descarga el instalador con barra de progreso; al terminar lo lanza y cierra la app. */
+    private fun downloadAndInstall(release: DesktopReleaseInfo) {
+        val progressBar = JProgressBar(0, 100).apply { isStringPainted = true; string = "Preparando…" }
+        val dialog = JDialog(this, "Descargando actualización ${release.tagName}", true).apply {
+            layout = BorderLayout(8, 8)
+            add(JLabel("Descargando el instalador de Photon BMP ${release.tagName}…"), BorderLayout.NORTH)
+            add(progressBar, BorderLayout.CENTER)
+            setSize(430, 130)
+            setLocationRelativeTo(this@PhotonDesktopFrame)
+            defaultCloseOperation = JDialog.DO_NOTHING_ON_CLOSE
+        }
+        object : SwingWorker<File, Pair<Long, Long>>() {
+            override fun doInBackground(): File =
+                DesktopUpdateManager.downloadInstaller(release) { downloaded, total ->
+                    publish(downloaded to total)
+                }
+            override fun process(chunks: List<Pair<Long, Long>>) {
+                val (downloaded, total) = chunks.last()
+                if (total > 0L) {
+                    progressBar.value = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                    progressBar.string = "${DesktopGitHubLibrary.formatSize(downloaded)} de ${DesktopGitHubLibrary.formatSize(total)}"
+                } else {
+                    progressBar.isIndeterminate = true
+                    progressBar.string = DesktopGitHubLibrary.formatSize(downloaded)
+                }
+            }
+            override fun done() {
+                dialog.dispose()
+                val file = runCatching { get() }.getOrElse {
+                    JOptionPane.showMessageDialog(
+                        this@PhotonDesktopFrame,
+                        "No se pudo descargar el instalador.\n${it.localizedMessage ?: "Error de red"}\n\nLa app sigue en la versión ${DesktopUpdateManager.currentVersionName}; inténtalo de nuevo más tarde.",
+                        "Actualización cancelada",
+                        JOptionPane.ERROR_MESSAGE,
+                    )
+                    return
+                }
+                JOptionPane.showMessageDialog(
+                    this@PhotonDesktopFrame,
+                    "Descarga lista. Photon BMP se va a cerrar y se abrirá el instalador.\nSigue sus pasos (Siguiente → Instalar) y al terminar vuelve a abrir la app.",
+                    "Instalando actualización",
+                    JOptionPane.INFORMATION_MESSAGE,
+                )
+                runCatching { DesktopUpdateManager.launchInstaller(file) }.onFailure {
+                    JOptionPane.showMessageDialog(
+                        this@PhotonDesktopFrame,
+                        "No se pudo abrir el instalador automáticamente.\nÁbrelo tú mismo desde:\n${file.absolutePath}",
+                        "Actualización descargada",
+                        JOptionPane.WARNING_MESSAGE,
+                    )
+                    return
+                }
+                dispose()
+                exitProcess(0)
+            }
+        }.execute()
+        dialog.isVisible = true
     }
 
     private fun barBtn(

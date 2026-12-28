@@ -415,7 +415,7 @@ fun StudioMenuDialog(
                     }
 
                     val sharePcTitle = tr("Enviar versión PC (Windows .exe)")
-                    val sharePcLead = tr("Descarga Photon BMP para PC (Windows .exe portátil)")
+                    val sharePcLead = tr("Descarga Photon BMP para PC (Windows .exe instalable)")
                     val sharePcAll = tr("Todas las versiones")
                     MenuOptionCard(
                         id = "share_pc",
@@ -428,7 +428,7 @@ fun StudioMenuDialog(
                         onClick = {
                             viewModel.setShowStudioMenu(false)
                             val shareText = "$sharePcLead:\n" +
-                                "https://github.com/vn-1993/photon-bmp/releases/latest/download/PhotonBMP-win64-portable.zip\n\n" +
+                                "https://github.com/vn-1993/photon-bmp/releases/latest/download/PhotonBMP-win64-setup.exe\n\n" +
                                 "$sharePcAll:\nhttps://github.com/vn-1993/photon-bmp/releases/latest"
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
