@@ -33,14 +33,17 @@ dependencies {
 val photonVersionResourceDir = layout.buildDirectory.dir("generated-resources/photonVersion")
 val generatePhotonVersionResource by tasks.registering {
     description = "Genera photon-version.properties (fuente de versión en runtime del Desktop)."
-    inputs.property("versionName", photonVersionName)
-    inputs.property("versionCode", photonVersionCode)
-    outputs.dir(photonVersionResourceDir)
+    val versionNameValue = photonVersionName
+    val versionCodeValue = photonVersionCode
+    val outDirProvider = photonVersionResourceDir
+    inputs.property("versionName", versionNameValue)
+    inputs.property("versionCode", versionCodeValue)
+    outputs.dir(outDirProvider)
     doLast {
-        val dir = photonVersionResourceDir.get().asFile
+        val dir = outDirProvider.get().asFile
         dir.mkdirs()
         File(dir, "photon-version.properties").writeText(
-            "versionName=$photonVersionName\nversionCode=$photonVersionCode\n"
+            "versionName=$versionNameValue\nversionCode=$versionCodeValue\n"
         )
     }
 }
@@ -120,6 +123,7 @@ tasks.register<Exec>("packageWindowsInstaller") {
         System.getProperty("os.name").lowercase().contains("win")
     }
     val outDir = installerDir.get().asFile
+    val assetName = installerAssetName
     doFirst {
         outDir.mkdirs()
     }
@@ -146,7 +150,7 @@ tasks.register<Exec>("packageWindowsInstaller") {
         val produced = outDir.listFiles { f -> f.isFile && f.name.endsWith(".exe", ignoreCase = true) }
             ?.maxByOrNull { it.lastModified() }
             ?: throw GradleException("jpackage no produjo ningún .exe en $outDir")
-        val target = File(outDir, installerAssetName)
+        val target = File(outDir, assetName)
         if (produced.absolutePath != target.absolutePath) {
             produced.copyTo(target, overwrite = true)
         }
