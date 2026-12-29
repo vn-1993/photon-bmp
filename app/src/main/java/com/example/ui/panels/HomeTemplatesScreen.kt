@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Edit
@@ -230,6 +231,7 @@ fun HomeTemplatesScreen(
     onPickFolderClick: () -> Unit = {},
     onEdgeCleanupClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
+    onCloudStorageClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPlusMenu by remember { mutableStateOf(false) }
@@ -462,6 +464,34 @@ fun HomeTemplatesScreen(
                                 text = tr("Carpeta"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = StudioOnSurface,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = StudioSurfaceVariant,
+                        border = BorderStroke(1.dp, PhotonCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("btn_home_cloud_storage")
+                            .clickable(onClick = onCloudStorageClick),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Cloud,
+                                contentDescription = null,
+                                tint = PhotonCyan,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = tr("Nube"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PhotonCyan,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }

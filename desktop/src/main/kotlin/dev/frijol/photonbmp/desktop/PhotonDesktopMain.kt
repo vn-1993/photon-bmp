@@ -177,6 +177,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             onPerfectionClick = { showStudio(); openPerfectionDialog() },
             onThemeClick = { openAppearanceDialog() },
             onLanguageClick = { openLanguageDialog() },
+            onCloudStorageClick = { openCloudStorageDialog() },
             getRecentFiles = { prefs.recentFiles.map { File(it) }.filter { it.exists() } },
         )
 
@@ -290,6 +291,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             item(dtr("Abrir") + "…", "ctrl O") { showOpenFileDialog() }
             item(dtr("Convertir a BMP") + "…") { showConvertDialogFromPicker(DesktopConvertDialog.Mode.BASE_CONVERSION) }
             item(dtr("Importar encima") + "…") { showConvertDialogFromPicker(DesktopConvertDialog.Mode.OVERLAY_IMPORT) }
+            item("Nube / Drive / WebDAV…", "ctrl shift C") { openCloudStorageDialog() }
             addSeparator()
             item(dtr("Guardar") + " (Pictures\\Photon)", "ctrl S") { autoSaveBmpToPicturesPhoton() }
             item(dtr("Guardar como…") + " (BMP 8-bit)", "ctrl shift S") { showSaveBmpDialog(false) }
@@ -392,6 +394,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         row1Bar.add(iconBtn(dtr("Convertir a BMP"), DesktopActionIcon.CONVERT_BMP, tc.accent) { showConvertDialogFromPicker(DesktopConvertDialog.Mode.BASE_CONVERSION) })
         row1Bar.add(iconBtn(dtr("Guardar") + " (Ctrl+S)", DesktopActionIcon.SAVE, Color.WHITE, dtr("Guardar"), Color(5, 150, 105)) { autoSaveBmpToPicturesPhoton() })
         row1Bar.add(iconBtn(dtr("Guardar RLE8"), DesktopActionIcon.SAVE_RLE8, Color(45, 212, 191)) { showSaveBmpDialog(true) })
+        row1Bar.add(iconBtn("Nube / Drive / WebDAV (Ctrl+Shift+C)", DesktopActionIcon.CLOUD, tc.accent, "Nube") { openCloudStorageDialog() })
         sep()
         row1Bar.add(iconBtn(dtr("Deshacer") + " (Ctrl+Z)", DesktopActionIcon.UNDO) { undo() })
         row1Bar.add(iconBtn(dtr("Rehacer") + " (Ctrl+Y)", DesktopActionIcon.REDO) { redo() })
@@ -886,6 +889,78 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         }, {
             DesktopPatternStore.save(patternContainers, stitchPatterns)
         }).isVisible = true
+    }
+
+    private fun openCloudStorageDialog() {
+        DesktopCloudDialog(
+            owner = this,
+            currentFileName = fileName,
+            buildCurrentBmpBytes = { rle8 ->
+                val buf = composeForExport()
+                if (rle8) DesktopBmpCodec.encode8BitBmpRle8(canvasW, canvasH, buf, palette)
+                else DesktopBmpCodec.encode8BitBmp(canvasW, canvasH, buf, palette)
+            },
+            onOpenDownloadedBytes = { name, bytes -> openBytesSmart(name, bytes) },
+            exportPatternsJson = { DesktopCloudClient.encodePatternsToSharedJson(patternContainers, stitchPatterns) },
+            importPatternsJson = { jsonText ->
+                val parsed = DesktopCloudClient.decodePatternsFromSharedJson(jsonText)
+                if (parsed == null) 0 else {
+                    val (incContainers, incPatterns) = parsed
+                    var added = 0
+                    for (c in incContainers) {
+                        if (patternContainers.none { it.id == c.id }) {
+                            patternContainers.add(c)
+                        }
+                    }
+                    for (p in incPatterns) {
+                        if (p.id.startsWith("starter_")) continue
+                        val idx = stitchPatterns.indexOfFirst { it.id == p.id }
+                        if (idx >= 0) stitchPatterns[idx] = p else stitchPatterns.add(p)
+                        added++
+                    }
+                    DesktopPatternStore.save(patternContainers, stitchPatterns)
+                    rightDock.refreshAll()
+                    added
+                }
+            },
+        ).isVisible = true
+    }
+
+    private fun openBytesSmart(rawName: String, bytes: ByteArray) {
+        val baseName = rawName.substringBeforeLast('.').ifBlank { "diseno_nube" }
+        val isBmpMagic = bytes.size >= 2 && bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte()
+        if (isBmpMagic || rawName.endsWith(".bmp", ignoreCase = true)) {
+            val dec = DesktopBmpCodec.decodeImageBytes(bytes, allowEvo = paletteMode == DesktopPaletteMode.EVO)
+            if (dec != null) {
+                applyDecodedCanvas(baseName, dec, "Abierto desde nube: $rawName")
+                return
+            }
+        }
+        val opts = arrayOf("Convertir a lienzo BMP", "Importar como capa encima", "Vectorizar (PowerTRACE)", "Cancelar")
+        when (JOptionPane.showOptionDialog(this, "¿Cómo deseas abrir $rawName?", "Abrir desde nube", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opts, opts[0])) {
+            0 -> {
+                val draft = DesktopImageImportProcessor.prepareBaseConversion(bytes, rawName, 5, true, 0, 0, paletteMode == DesktopPaletteMode.EVO) ?: return
+                DesktopConvertDialog(this, DesktopConvertDialog.Mode.BASE_CONVERSION, draft, palette, paletteMode == DesktopPaletteMode.EVO, { buf, nw, nh, evo ->
+                    paletteMode = if (evo) DesktopPaletteMode.EVO else DesktopPaletteMode.TOP2
+                    fileName = baseName
+                    canvasW = nw; canvasH = nh; baseIdx = buf; objects = emptyList(); selectedIds = emptySet(); dirty = true
+                    refreshBackingImage(); pushHistory("Convertir $rawName")
+                    showStudio(); SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+                }, {}).isVisible = true
+            }
+            1 -> {
+                val draft = DesktopImageImportProcessor.prepareFromBytes(bytes, rawName, 5, true, paletteMode == DesktopPaletteMode.EVO) ?: return
+                DesktopConvertDialog(this, DesktopConvertDialog.Mode.OVERLAY_IMPORT, draft, palette, paletteMode == DesktopPaletteMode.EVO, { _, _, _, _ -> }, { overlay ->
+                    val obj = overlay.copy(id = nextObjectId(), x = max(0f, (canvasW - overlay.w) / 2f), y = max(0f, (canvasH - overlay.h) / 2f))
+                    onObjectsCreated(listOf(obj), setOf(obj.id), "Importar $rawName")
+                    showStudio()
+                }).isVisible = true
+            }
+            2 -> {
+                val draft = DesktopImageImportProcessor.prepareFromBytes(bytes, rawName, 6, true, paletteMode == DesktopPaletteMode.EVO) ?: return
+                openVectorizeDialog(draft)
+            }
+        }
     }
 
     private fun openCropDialog() {

@@ -68,6 +68,7 @@ import com.example.ui.panels.AppearanceDialog
 import com.example.ui.panels.BatchCompressionDialog
 import com.example.ui.panels.BottomToolCategory
 import com.example.ui.panels.BusyOverlay
+import com.example.ui.panels.CloudStorageDialog
 import com.example.ui.panels.ColorProtectionOptionsDialog
 import com.example.ui.panels.ContourDialog
 import com.example.ui.panels.CropCanvasDialog
@@ -122,6 +123,7 @@ fun StudioScreen(
     var showLayersSheet by remember { mutableStateOf(false) }
     var showPerfectionStudio by remember { mutableStateOf(false) }
     var showBatchCompress by remember { mutableStateOf(false) }
+    var showCloudDialog by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var showEdgeCleanupSourcePicker by remember { mutableStateOf(false) }
     var pendingOpenEdgeCleanup by remember { mutableStateOf(false) }
@@ -358,6 +360,38 @@ fun StudioScreen(
         }
     }
 
+    // Comparte el BMP actual con Drive, OneDrive, Dropbox, WhatsApp o cualquier app instalada
+    fun shareCurrentBmpToCloud() {
+        val rawName = state.fileName.ifBlank { "diseno_photon" }
+        val safeName = rawName.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "diseno_photon" }
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                val bytes = viewModel.saveCurrentCanvasBmpBytes(compressedRle8 = false) ?: return@withContext null
+                val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                java.io.File(dir, "$safeName.bmp").apply { writeBytes(bytes) }
+            }
+            if (file == null) {
+                viewModel.showToast("No se pudo preparar el archivo para compartir")
+                return@launch
+            }
+            runCatching {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file,
+                )
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/bmp"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Enviar BMP a la nube / app"))
+            }.onFailure {
+                viewModel.showToast("No se pudo abrir el menú para compartir")
+            }
+        }
+    }
+
     // System Back closes open modals, trays, expanded fan menus, or selection cleanly before exiting
     val hasOpenOverlay = activeTourStep != null ||
         state.pendingFill != null ||
@@ -378,6 +412,7 @@ fun StudioScreen(
         state.showStudioMenu ||
         showPerfectionStudio ||
         showBatchCompress ||
+        showCloudDialog ||
         state.vectorizeUi != null ||
         state.showVectorizeSourcePicker ||
         state.updateUi != null ||
@@ -396,6 +431,7 @@ fun StudioScreen(
     BackHandler(enabled = true) {
         when {
             showExitConfirmDialog -> showExitConfirmDialog = false
+            showCloudDialog -> showCloudDialog = false
             activeTourStep != null -> {
                 activeTourStep = null
                 GuidedTourPreferences.markCompleted(context)
@@ -577,6 +613,7 @@ fun StudioScreen(
                     }
                 },
                 onBatchCompressClick = { showBatchCompress = true },
+                onCloudStorageClick = { showCloudDialog = true },
             )
             StudioToastOverlay(
                 message = state.toastMessage,
@@ -620,6 +657,7 @@ fun StudioScreen(
             },
             onPerfectionClick = { showPerfectionStudio = true },
             onBatchCompressClick = { showBatchCompress = true },
+            onCloudStorageClick = { showCloudDialog = true },
         )
         PerfectionStudioDialog(
             visible = showPerfectionStudio,
@@ -715,6 +753,20 @@ fun StudioScreen(
                 showSaveHub = false
                 saveBmpRle8Launcher.launch(viewModel.suggestedExportFileName(compressedRle8 = true))
             },
+            onCloudSaveClick = {
+                showSaveHub = false
+                showCloudDialog = true
+            },
+        )
+        CloudStorageDialog(
+            visible = showCloudDialog,
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showCloudDialog = false },
+            onOpenFromSaf = openBmpAction,
+            onSaveBmpToSaf = { saveBmpLauncher.launch(viewModel.suggestedExportFileName(compressedRle8 = false)) },
+            onSaveRle8ToSaf = { saveBmpRle8Launcher.launch(viewModel.suggestedExportFileName(compressedRle8 = true)) },
+            onShareBmp = { shareCurrentBmpToCloud() },
         )
 
         if (showExitConfirmDialog) {

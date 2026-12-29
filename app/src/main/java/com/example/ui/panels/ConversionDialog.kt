@@ -487,6 +487,7 @@ fun SaveHubDialog(
     onSaveSdiClick: () -> Unit,
     onSaveBmpClick: () -> Unit,
     onSaveBmpRle8Click: () -> Unit = {},
+    onCloudSaveClick: (() -> Unit)? = null,
 ) {
     if (!visible) return
     AlertDialog(
@@ -553,6 +554,21 @@ fun SaveHubDialog(
                         .testTag("btn_hub_save_bmp_rle8"),
                 ) {
                     Text(tr("Guardar BMP comprimido (RLE8 sin pérdida)"))
+                }
+                if (onCloudSaveClick != null) {
+                    Button(
+                        onClick = onCloudSaveClick,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PhotonCyanContainer,
+                            contentColor = PhotonCyan,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_hub_save_cloud"),
+                    ) {
+                        Text(tr("Guardar / Subir a la Nube…"))
+                    }
                 }
             }
         },

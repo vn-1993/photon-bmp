@@ -21,7 +21,7 @@ enum class DesktopActionIcon {
     UNDO, REDO, ZOOM_IN, ZOOM_OUT, ZOOM_FIT, LOUPE, RULERS, GUIDES, PIXEL_GRID,
     MIRROR, PATTERNS, VECTORIZE, PERFECTION, CLEANUP, CROP, PROTECT, LAYERS,
     THEME, LANGUAGE, QR, UPDATE, EYE_ON, EYE_OFF, LOCK_ON, LOCK_OFF, TRASH,
-    FLIP_H, FLIP_V, ROTATE_90, GROUP, UNGROUP, FLATTEN, DUPLICATE,
+    FLIP_H, FLIP_V, ROTATE_90, GROUP, UNGROUP, FLATTEN, DUPLICATE, CLOUD,
 }
 
 /**
@@ -369,6 +369,18 @@ object DesktopIcons {
             DesktopActionIcon.DUPLICATE -> {
                 g.draw(Rectangle2D.Float(s * 0.16f, s * 0.16f, s * 0.48f, s * 0.48f))
                 g.fill(Rectangle2D.Float(s * 0.36f, s * 0.36f, s * 0.48f, s * 0.48f))
+            }
+            DesktopActionIcon.CLOUD -> {
+                val p = Path2D.Float().apply {
+                    moveTo(s * 0.25f, s * 0.72f)
+                    lineTo(s * 0.76f, s * 0.72f)
+                    curveTo(s * 0.90f, s * 0.72f, s * 0.92f, s * 0.50f, s * 0.76f, s * 0.48f)
+                    curveTo(s * 0.76f, s * 0.28f, s * 0.52f, s * 0.22f, s * 0.41f, s * 0.36f)
+                    curveTo(s * 0.28f, s * 0.32f, s * 0.18f, s * 0.42f, s * 0.22f, s * 0.52f)
+                    curveTo(s * 0.10f, s * 0.54f, s * 0.11f, s * 0.72f, s * 0.25f, s * 0.72f)
+                    closePath()
+                }
+                g.draw(p)
             }
         }
     }

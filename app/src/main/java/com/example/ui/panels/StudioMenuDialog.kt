@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Email
@@ -107,6 +108,7 @@ fun StudioMenuDialog(
     onStartGuidedTour: () -> Unit = {},
     onPerfectionClick: () -> Unit = {},
     onBatchCompressClick: () -> Unit = {},
+    onCloudStorageClick: () -> Unit = {},
 ) {
     if (!state.showStudioMenu) return
     val context = LocalContext.current
@@ -274,6 +276,19 @@ fun StudioMenuDialog(
                         onClick = {
                             viewModel.setShowStudioMenu(false)
                             onBatchCompressClick()
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "cloud_storage",
+                        title = tr("Nube · Drive / WebDAV / GitHub"),
+                        info = tr("Conecta Google Drive, OneDrive, Dropbox, enlaces compartidos, WebDAV (Koofr/Nextcloud/pCloud/NAS) o un repositorio GitHub privado y sincroniza tus Patterns."),
+                        icon = Icons.Filled.Cloud,
+                        accent = PhotonCyan,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            onCloudStorageClick()
                         },
                     )
 

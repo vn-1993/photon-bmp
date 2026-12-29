@@ -751,8 +751,8 @@ class StudioViewModel : ViewModel() {
         return (0..255).filter { seen[it] }
     }
 
-    /** Codifica sincrónicamente el BMP 8-bit del lienzo actual (base + objetos) a bytes. */
-    fun saveCurrentCanvasBmpBytes(): ByteArray? {
+    /** Codifica sincrónicamente el BMP 8-bit (estándar o RLE8) del lienzo actual (base + objetos) a bytes. */
+    fun saveCurrentCanvasBmpBytes(compressedRle8: Boolean = false): ByteArray? {
         val st = _uiState.value
         return try {
             val merged = HardRasterizer.rasterizeAllToIndexBuffer(
@@ -763,11 +763,217 @@ class StudioViewModel : ViewModel() {
                 protectedColors = st.protectedColors,
             )
             val baos = ByteArrayOutputStream()
-            BmpCodec.writeBmp8Bit(merged, st.canvasWidth, st.canvasHeight, palette, baos)
+            if (compressedRle8) {
+                BmpCodec.writeBmp8BitRle8(merged, st.canvasWidth, st.canvasHeight, palette, baos)
+            } else {
+                BmpCodec.writeBmp8Bit(merged, st.canvasWidth, st.canvasHeight, palette, baos)
+            }
             baos.toByteArray()
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** Carga una imagen/BMP descargada desde la nube (Google Drive URL, WebDAV o GitHub) directamente en el lienzo. */
+    fun loadImageFromBytes(
+        displayName: String,
+        rawBytes: ByteArray,
+        appContext: Context? = null,
+        sourceLabel: String = "Nube",
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, topDrawerOpen = false) }
+            val safeName = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "diseno_nube"
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val decoded = BmpCodec.decodeImageBytes(rawBytes) ?: return@withContext null
+                    val bmp = BmpCodec.indicesToBitmap(
+                        decoded.indices,
+                        decoded.width,
+                        decoded.height,
+                        decoded.palette,
+                    )
+                    decoded to bmp
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (loaded == null) {
+                _uiState.update { it.copy(isBusy = false) }
+                showToast("No se pudo abrir el archivo descargado")
+                return@launch
+            }
+            val (decoded, bmp) = loaded
+            palette = decoded.palette
+            baseIdx = decoded.indices
+            baseTransparent = null
+            val oldBmp = backingBitmap
+            val oldMask = backingProtectedBitmap
+            backingBitmap = bmp
+            backingProtectedBitmap = null
+            nextId = 1
+            nextGroupId = 1
+            nextJointId = 1
+            history.clear()
+            historyPos = -1
+
+            _uiState.update {
+                it.copy(
+                    fileName = safeName,
+                    canvasWidth = decoded.width,
+                    canvasHeight = decoded.height,
+                    baseBitmap = bmp.asImageBitmap(),
+                    protectedMaskBitmap = null,
+                    protectedColors = emptySet(),
+                    objects = emptyList(),
+                    draftObject = null,
+                    selectedId = null,
+                    selectedIds = emptySet(),
+                    endpointJoints = emptyList(),
+                    pendingConfirmObjectId = null,
+                    pendingCurveJoin = null,
+                    pinnedCurveHandleIds = emptySet(),
+                    disconnectJointCandidates = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    areaTargetMode = AreaTargetMode.BASE_CANVAS,
+                    areaDetectedLayerIds = emptyList(),
+                    hasTransparentCutouts = false,
+                    showHomeScreen = false,
+                    hasEnteredStudio = true,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            oldMask?.recycle()
+            if (appContext != null) {
+                val ctxCopy = appContext.applicationContext
+                viewModelScope.launch(Dispatchers.IO) {
+                    RecentWorksManager.record(
+                        context = ctxCopy,
+                        name = safeName,
+                        width = decoded.width,
+                        height = decoded.height,
+                        bitmap = bmp,
+                    )
+                }
+            }
+            pushHistory("Abrir desde $sourceLabel", includeBase = true)
+            fitToScreen()
+            val modeTag = if (decoded.isNative8Bit) "8-bit exacto" else "cuantizado TOP2/EVO"
+            showToast("$sourceLabel: ${decoded.width}×${decoded.height} · $modeTag", 3400)
+        }
+    }
+
+    /** Exporta la biblioteca de Patterns al JSON compartido (100% compatible con Windows Desktop). */
+    fun exportPatternLibraryJson(): String {
+        val st = _uiState.value
+        val root = org.json.JSONObject()
+        root.put("viewMode", st.patternViewMode.name)
+        val cArr = org.json.JSONArray()
+        for (c in st.containers) {
+            cArr.put(
+                org.json.JSONObject().apply {
+                    put("id", c.id)
+                    put("name", c.name)
+                    put("width", c.width)
+                    put("height", c.height)
+                    put("isBuiltIn", c.isBuiltIn)
+                }
+            )
+        }
+        root.put("containers", cArr)
+        val pArr = org.json.JSONArray()
+        for (p in st.patterns) {
+            pArr.put(
+                org.json.JSONObject().apply {
+                    put("id", p.id)
+                    put("containerId", p.containerId)
+                    put("name", p.name)
+                    put("width", p.width)
+                    put("height", p.height)
+                    put("cells", android.util.Base64.encodeToString(p.cells, android.util.Base64.NO_WRAP))
+                    put("isMultiColor", p.isMultiColor)
+                    if (p.transparentMask != null) {
+                        put("transparentMask", android.util.Base64.encodeToString(p.transparentMask, android.util.Base64.NO_WRAP))
+                    }
+                    if (p.defaultColor1Idx != null) put("defaultColor1Idx", p.defaultColor1Idx)
+                    if (p.defaultColor2Idx != null) put("defaultColor2Idx", p.defaultColor2Idx)
+                    put("savedTransparentBg", p.savedTransparentBg)
+                }
+            )
+        }
+        root.put("patterns", pArr)
+        return root.toString()
+    }
+
+    /** Importa y fusiona Patterns desde JSON compartido (Windows ↔ Android). Devuelve la cantidad importada. */
+    fun importPatternLibraryJson(context: Context, jsonText: String): Int {
+        ensurePatternRepositoryLoaded(context)
+        return runCatching {
+            val root = org.json.JSONObject(jsonText)
+            val st = _uiState.value
+            val mergedContainers = st.containers.toMutableList()
+            val cArr = root.optJSONArray("containers") ?: org.json.JSONArray()
+            for (i in 0 until cArr.length()) {
+                val obj = cArr.getJSONObject(i)
+                val id = obj.optString("id").trim()
+                val name = obj.optString("name").trim()
+                val w = obj.optInt("width", 0)
+                val h = obj.optInt("height", 0)
+                if (id.isEmpty() || name.isEmpty() || w <= 0 || h <= 0) continue
+                if (mergedContainers.none { it.id == id }) {
+                    mergedContainers.add(
+                        com.example.engine.PatternContainer(
+                            id = id,
+                            name = name,
+                            width = w,
+                            height = h,
+                            isBuiltIn = obj.optBoolean("isBuiltIn", false),
+                        )
+                    )
+                }
+            }
+            val mergedPatterns = st.patterns.toMutableList()
+            val pArr = root.optJSONArray("patterns") ?: org.json.JSONArray()
+            var count = 0
+            for (i in 0 until pArr.length()) {
+                val obj = pArr.getJSONObject(i)
+                val id = obj.optString("id").trim()
+                val cid = obj.optString("containerId").trim()
+                val name = obj.optString("name").trim()
+                val w = obj.optInt("width", 0)
+                val h = obj.optInt("height", 0)
+                val cellsStr = obj.optString("cells")
+                if (id.isEmpty() || cid.isEmpty() || w <= 0 || h <= 0 || cellsStr.isEmpty()) continue
+                if (id.startsWith("starter_")) continue
+                val cells = android.util.Base64.decode(cellsStr, android.util.Base64.NO_WRAP)
+                if (cells.size != w * h) continue
+                val maskStr = obj.optString("transparentMask", "")
+                val mask = if (maskStr.isNotEmpty()) android.util.Base64.decode(maskStr, android.util.Base64.NO_WRAP) else null
+                val c1Raw = obj.optInt("defaultColor1Idx", -1)
+                val c2Raw = obj.optInt("defaultColor2Idx", -1)
+                val pat = com.example.engine.StitchPattern(
+                    id = id,
+                    containerId = cid,
+                    name = name.ifEmpty { id },
+                    width = w,
+                    height = h,
+                    cells = cells,
+                    isMultiColor = obj.optBoolean("isMultiColor", false),
+                    transparentMask = mask,
+                    defaultColor1Idx = if (c1Raw in 0..255) c1Raw else null,
+                    defaultColor2Idx = if (c2Raw in 0..255) c2Raw else null,
+                    savedTransparentBg = obj.optBoolean("savedTransparentBg", false),
+                )
+                val idx = mergedPatterns.indexOfFirst { it.id == id }
+                if (idx >= 0) mergedPatterns[idx] = pat else mergedPatterns.add(pat)
+                count++
+            }
+            _uiState.update { it.copy(containers = mergedContainers, patterns = mergedPatterns) }
+            persistPatternLibrary()
+            count
+        }.getOrDefault(0)
     }
 
     /**

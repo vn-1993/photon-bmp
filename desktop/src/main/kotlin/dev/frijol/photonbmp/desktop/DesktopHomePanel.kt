@@ -46,6 +46,7 @@ class DesktopHomePanel(
     private val onPerfectionClick: () -> Unit = {},
     private val onThemeClick: () -> Unit = {},
     private val onLanguageClick: () -> Unit = {},
+    private val onCloudStorageClick: () -> Unit = {},
     private val getRecentFiles: () -> List<File> = { emptyList() },
 ) : JPanel(BorderLayout()) {
 
@@ -203,6 +204,7 @@ class DesktopHomePanel(
         chip(dtr("Perfección"), DesktopActionIcon.PERFECTION, Color(232, 121, 249), onPerfectionClick)
         chip(dtr("Refinar Bordes"), DesktopActionIcon.CLEANUP, Color(56, 189, 248), onEdgeCleanupClick)
         chip(dtr("Lote RLE8"), DesktopActionIcon.SAVE_RLE8, Color(45, 212, 191), onBatchCompress)
+        chip("Nube / Drive", DesktopActionIcon.CLOUD, Color(56, 189, 248), onCloudStorageClick)
         chip(dtr("App Android (QR)"), DesktopActionIcon.QR, Color(52, 211, 153), onShowAndroidQr)
 
         rebuildFilterTabs()
@@ -270,6 +272,22 @@ class DesktopHomePanel(
         addTab("${dtr("Recientes")} (${recents.size})", DesktopGalleryFilter.RECENT, Color(167, 139, 250))
         addTab("${dtr("Solo BMP")} ($bmpCount)", DesktopGalleryFilter.BMP_ONLY, Color(52, 211, 153))
         addTab("PNG / JPG ($imgCount)", DesktopGalleryFilter.IMAGES_ONLY, Color(251, 191, 36))
+        if (customFolder != null) {
+            tabsFlow.add(FlatButton("Local", bg = tc.surfaceElevated, fg = tc.textPrimary, borderColor = tc.accent, cornerRadius = 14).apply {
+                font = Font("Segoe UI", Font.BOLD, 11)
+                toolTipText = "Volver a carpetas locales predeterminadas"
+                addActionListener { customFolder = null; scanLocalFiles() }
+            })
+        }
+        val cloudMounts = DesktopLocalCloudDetector.detect()
+        for (mount in cloudMounts.take(4)) {
+            val active = customFolder?.absolutePath == mount.rootDir.absolutePath
+            tabsFlow.add(FlatButton(mount.providerName, DesktopIcons.action(DesktopActionIcon.CLOUD, 13, if (active) Color(12, 18, 28) else tc.accent), bg = if (active) tc.accent else tc.surfaceElevated, fg = if (active) Color(12, 18, 28) else tc.textPrimary, borderColor = if (active) tc.accent else tc.border, cornerRadius = 14).apply {
+                font = Font("Segoe UI", if (active) Font.BOLD else Font.PLAIN, 11)
+                toolTipText = mount.rootDir.absolutePath
+                addActionListener { customFolder = mount.rootDir; scanLocalFiles() }
+            })
+        }
         tabsFlow.revalidate(); tabsFlow.repaint()
     }
 
