@@ -299,7 +299,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             item(dtr("Exportar PNG…")) { exportPngDialog() }
             item(dtr("Exportar SVG") + "…") { openVectorizePicker() }
             addSeparator()
-            item(dtr("Lote RLE8") + "…") { DesktopBatchCompressDialog(this@PhotonDesktopFrame).isVisible = true }
+            item("Comprimir BMP RLE8 (Individual / Lote)…") { DesktopBatchCompressDialog(this@PhotonDesktopFrame).isVisible = true }
             addSeparator()
             item(dtr("Salir")) { confirmExit() }
         })

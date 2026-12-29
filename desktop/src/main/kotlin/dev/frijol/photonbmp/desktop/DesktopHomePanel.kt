@@ -203,7 +203,7 @@ class DesktopHomePanel(
         chip(dtr("Vectorizar"), DesktopActionIcon.VECTORIZE, Color(167, 139, 250), onVectorizeClick)
         chip(dtr("Perfección"), DesktopActionIcon.PERFECTION, Color(232, 121, 249), onPerfectionClick)
         chip(dtr("Refinar Bordes"), DesktopActionIcon.CLEANUP, Color(56, 189, 248), onEdgeCleanupClick)
-        chip(dtr("Lote RLE8"), DesktopActionIcon.SAVE_RLE8, Color(45, 212, 191), onBatchCompress)
+        chip("Comprimir RLE8", DesktopActionIcon.SAVE_RLE8, Color(45, 212, 191), onBatchCompress)
         chip("Nube / Drive", DesktopActionIcon.CLOUD, Color(56, 189, 248), onCloudStorageClick)
         chip(dtr("App Android (QR)"), DesktopActionIcon.QR, Color(52, 211, 153), onShowAndroidQr)
 

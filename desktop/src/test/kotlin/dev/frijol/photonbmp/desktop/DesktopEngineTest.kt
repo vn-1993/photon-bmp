@@ -134,4 +134,44 @@ class DesktopEngineTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun individualFileCompressor_compressesSingleAndSelectedFilesLosslessly() {
+        val dir = java.nio.file.Files.createTempDirectory("photon_single_batch_test").toFile()
+        try {
+            val w = 64; val h = 48
+            val pal = DesktopPalette.buildMasterPalette(null)
+            val idx = ByteArray(w * h) { i -> if ((i / w) in 8..36) 3.toByte() else 11.toByte() }
+            val raw = DesktopBmpCodec.encode8BitBmp(w, h, idx, pal)
+            val fileA = java.io.File(dir, "a.bmp").apply { writeBytes(raw) }
+            val fileB = java.io.File(dir, "b.bmp").apply { writeBytes(raw) }
+            java.io.File(dir, "c.bmp").writeBytes(raw)
+
+            // 1 archivo individual -> a_rle8.bmp en la misma carpeta sin tocar a.bmp
+            val single = DesktopBatchCompressor.compressFilesRle8(listOf(fileA))
+            assertEquals(1, single.compressedCount)
+            assertEquals(0, single.skippedCount)
+            assertTrue(single.finalBytes < single.originalBytes)
+            assertEquals("a_rle8.bmp", single.outputLabel)
+            val singleOut = java.io.File(dir, "a_rle8.bmp")
+            assertTrue(singleOut.exists())
+            assertTrue(fileA.readBytes().contentEquals(raw))
+            val decSingle = DesktopBmpCodec.decode8BitBmp(singleOut.readBytes())!!
+            assertArrayEquals(idx, decSingle.indices)
+
+            // Evita doble sufijo _rle8
+            assertEquals("patron_rle8.bmp", DesktopBatchCompressor.buildRle8OutputName("patron.bmp"))
+            assertEquals("patron_rle8.bmp", DesktopBatchCompressor.buildRle8OutputName("patron_rle8.bmp"))
+
+            // Varios archivos seleccionados -> solo a.bmp y b.bmp en RLE8_Comprimidos/
+            val multi = DesktopBatchCompressor.compressFilesRle8(listOf(fileA, fileB))
+            assertEquals(2, multi.compressedCount)
+            assertEquals(0, multi.skippedCount)
+            assertTrue(java.io.File(multi.outputDir, "a.bmp").exists())
+            assertTrue(java.io.File(multi.outputDir, "b.bmp").exists())
+            assertTrue(!java.io.File(multi.outputDir, "c.bmp").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

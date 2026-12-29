@@ -100,8 +100,8 @@ class DesktopUpdateManagerTest {
     @Test
     fun currentVersion_comesFromUnifiedProjectVersion() {
         // El recurso photon-version.properties se genera desde gradle.properties (fuente única):
-        // esta entrega es la 37.0-v28 / code 37, igual que la APK.
-        assertEquals("37.0-v28", DesktopUpdateManager.currentVersionName)
-        assertEquals(37, DesktopUpdateManager.currentVersionCode)
+        // esta entrega es la 38.0-v29 / code 38, igual que la APK.
+        assertEquals("38.0-v29", DesktopUpdateManager.currentVersionName)
+        assertEquals(38, DesktopUpdateManager.currentVersionCode)
     }
 }

@@ -3,6 +3,7 @@ package com.example.ui.panels
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.FolderOpen
@@ -44,9 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.engine.AutoPicturesSaver
 import com.example.engine.BmpCodec
 import com.example.i18n.tr
 import com.example.ui.theme.PhotonCyan
@@ -70,9 +74,32 @@ import java.util.Locale
 private data class BatchBmpEntry(val docId: String, val name: String, val size: Long)
 
 /**
- * Compresión masiva sin pérdida (BMP 8-bit → BI_RLE8):
- * Elige una carpeta del teléfono con archivos `.bmp`, los comprime 100% sin pérdida
- * y guarda las copias en una subcarpeta `RLE8_Comprimidos` sin sobrescribir los originales.
+ * Utilidades puras y testeables de compresión BMP 8-bit → BI_RLE8 sin pérdida.
+ */
+object BatchRle8Compressor {
+    fun buildRle8BaseName(originalName: String): String {
+        val base = originalName.trim()
+            .removeSuffix(".bmp")
+            .removeSuffix(".BMP")
+            .trim()
+            .ifBlank { "diseno_photon" }
+        return if (base.endsWith("_rle8", ignoreCase = true)) base else "${base}_rle8"
+    }
+
+    fun compressNativeBmpBytes(rawBytes: ByteArray): ByteArray? {
+        val decoded = BmpCodec.tryDecodeNativeBmp(rawBytes) ?: return null
+        val out = ByteArrayOutputStream(rawBytes.size / 2)
+        BmpCodec.writeBmp8BitRle8(decoded.indices, decoded.width, decoded.height, decoded.palette, out)
+        val rleBytes = out.toByteArray()
+        return if (rleBytes.size < rawBytes.size) rleBytes else rawBytes
+    }
+}
+
+/**
+ * Compresión Individual o Masiva sin pérdida (BMP 8-bit → BI_RLE8):
+ * - 1 o varios archivos `.bmp`: se guardan en `Pictures/Photon/` como `<nombre>_rle8.bmp`
+ *   (y en caso de 1 archivo ofrece guardar copia en Drive u otra carpeta).
+ * - Carpeta completa: se guarda en la subcarpeta `RLE8_Comprimidos/` sin tocar los originales.
  */
 @Composable
 fun BatchCompressionDialog(
@@ -93,10 +120,102 @@ fun BatchCompressionDialog(
     var currentFile by remember { mutableStateOf("") }
     var finished by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var outputDestLabel by remember { mutableStateOf("→ RLE8_Comprimidos/") }
+    var lastSingleResult by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
 
     val errNoBmp = tr("No se encontraron archivos .bmp en esa carpeta")
     val errNoFolder = tr("No se pudo crear la carpeta RLE8_Comprimidos")
     val errGeneric = tr("Error al comprimir carpeta")
+    val errSingleInvalid = "No se pudo comprimir (asegúrate de elegir archivos BMP 8-bit válidos)"
+
+    val saveSingleCopyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/bmp"),
+    ) { targetUri ->
+        val pending = lastSingleResult ?: return@rememberLauncherForActivityResult
+        if (targetUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(targetUri)?.use { out ->
+                        out.write(pending.second)
+                    } != null
+                }.getOrDefault(false)
+            }
+            if (ok) {
+                outputDestLabel = "→ Copia guardada: ${pending.first}"
+            } else {
+                errorMsg = "No se pudo guardar la copia comprimida"
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        working = true
+        finished = false
+        errorMsg = null
+        lastSingleResult = null
+        doneCount = 0
+        compressedCount = 0
+        skippedCount = 0
+        origBytesTotal = 0L
+        newBytesTotal = 0L
+        totalCount = uris.size
+
+        scope.launch {
+            try {
+                val cr = context.contentResolver
+                var singleSavedName = ""
+                var singleBytes: ByteArray? = null
+
+                for (uri in uris) {
+                    val displayName = withContext(Dispatchers.IO) { resolveUriDisplayName(cr, uri) }
+                    currentFile = displayName
+                    val outcome = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val rawBytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+                            val finalBytes = BatchRle8Compressor.compressNativeBmpBytes(rawBytes) ?: return@runCatching null
+                            val baseOut = BatchRle8Compressor.buildRle8BaseName(displayName)
+                            val (savedUri, savedName) = AutoPicturesSaver.saveBmpToPicturesPhoton(context, baseOut, finalBytes)
+                            if (savedUri == null) return@runCatching null
+                            Triple(rawBytes.size.toLong() to finalBytes.size.toLong(), savedName, finalBytes)
+                        }.getOrNull()
+                    }
+                    if (outcome != null) {
+                        compressedCount++
+                        origBytesTotal += outcome.first.first
+                        newBytesTotal += outcome.first.second
+                        if (uris.size == 1) {
+                            singleSavedName = outcome.second
+                            singleBytes = outcome.third
+                        }
+                    } else {
+                        skippedCount++
+                    }
+                    doneCount++
+                }
+
+                if (compressedCount == 0) {
+                    errorMsg = errSingleInvalid
+                } else {
+                    if (uris.size == 1 && singleBytes != null) {
+                        lastSingleResult = singleSavedName to singleBytes
+                        outputDestLabel = "→ Pictures/Photon/$singleSavedName"
+                    } else {
+                        outputDestLabel = "→ Pictures/Photon/ (*_rle8.bmp)"
+                    }
+                    finished = true
+                }
+            } catch (t: Throwable) {
+                errorMsg = t.message ?: errSingleInvalid
+            } finally {
+                working = false
+                currentFile = ""
+            }
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -105,6 +224,8 @@ fun BatchCompressionDialog(
         working = true
         finished = false
         errorMsg = null
+        lastSingleResult = null
+        outputDestLabel = "→ RLE8_Comprimidos/"
         doneCount = 0
         compressedCount = 0
         skippedCount = 0
@@ -182,7 +303,7 @@ fun BatchCompressionDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Compress, contentDescription = null, tint = PhotonEmerald, modifier = Modifier.size(22.dp))
                         Text(
-                            text = tr("Compresión Masiva (RLE8)"),
+                            text = tr("Compresión RLE8 (Individual / Masiva)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = StudioOnSurface,
@@ -200,7 +321,7 @@ fun BatchCompressionDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = tr("Elige una carpeta con archivos .bmp. Todos los BMP 8-bit se comprimirán 100% sin pérdida dentro de la subcarpeta RLE8_Comprimidos (sin tocar los originales)."),
+                        text = "Elige 1 o varios archivos .bmp (se guardan en Pictures/Photon) o una carpeta completa (en RLE8_Comprimidos), 100% sin pérdida y sin tocar los originales.",
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioOnSurfaceMuted,
                     )
@@ -252,10 +373,22 @@ fun BatchCompressionDialog(
                                     color = StudioOnSurface,
                                 )
                                 Text(
-                                    text = "→ RLE8_Comprimidos/",
+                                    text = outputDestLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = StudioOnSurfaceMuted,
                                 )
+                                val singleCopy = lastSingleResult
+                                if (singleCopy != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    OutlinedButton(
+                                        onClick = { saveSingleCopyLauncher.launch(singleCopy.first) },
+                                        enabled = !working,
+                                        border = BorderStroke(1.dp, PhotonCyan),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Guardar copia en Drive / otra carpeta…", color = PhotonCyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                     }
@@ -263,29 +396,53 @@ fun BatchCompressionDialog(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = onDismiss,
+                        Button(
+                            onClick = {
+                                filePicker.launch(arrayOf("image/bmp", "image/x-ms-bmp", "image/x-bmp", "image/*", "*/*"))
+                            },
                             enabled = !working,
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, StudioBorder),
+                            colors = ButtonDefaults.buttonColors(containerColor = PhotonCyan, contentColor = StudioOnPrimary),
+                            modifier = Modifier.weight(1f).testTag("btn_pick_single_bmp"),
                         ) {
-                            Text(tr("Cerrar"), color = StudioOnSurfaceMuted)
+                            Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Archivo(s) .bmp", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Button(
                             onClick = { folderPicker.launch(null) },
                             enabled = !working,
                             colors = ButtonDefaults.buttonColors(containerColor = PhotonEmerald, contentColor = StudioOnPrimary),
-                            modifier = Modifier.weight(1.5f).testTag("btn_pick_batch_folder"),
+                            modifier = Modifier.weight(1f).testTag("btn_pick_batch_folder"),
                         ) {
-                            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(tr("Elegir carpeta"))
+                            Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Carpeta (Masiva)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !working,
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, StudioBorder),
+                    ) {
+                        Text(tr("Cerrar"), color = StudioOnSurfaceMuted)
                     }
                 }
             }
         }
     }
+}
+
+private fun resolveUriDisplayName(cr: ContentResolver, uri: Uri): String {
+    runCatching {
+        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val n = c.getString(0)
+                if (!n.isNullOrBlank()) return n
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "diseno.bmp"
 }
 
 private fun listBmpFilesInFolder(cr: ContentResolver, treeUri: Uri, parentDocId: String): List<BatchBmpEntry> {
@@ -346,11 +503,7 @@ private fun compressSingleSafBmp(
     return try {
         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.docId)
         val rawBytes = cr.openInputStream(docUri)?.use { it.readBytes() } ?: return null
-        val decoded = BmpCodec.tryDecodeNativeBmp(rawBytes) ?: return null
-        val out = ByteArrayOutputStream(rawBytes.size / 2)
-        BmpCodec.writeBmp8BitRle8(decoded.indices, decoded.width, decoded.height, decoded.palette, out)
-        val rleBytes = out.toByteArray()
-        val finalBytes = if (rleBytes.size < rawBytes.size) rleBytes else rawBytes
+        val finalBytes = BatchRle8Compressor.compressNativeBmpBytes(rawBytes) ?: return null
         val targetUri = DocumentsContract.createDocument(cr, outFolderUri, "image/bmp", entry.name) ?: return null
         cr.openOutputStream(targetUri)?.use { it.write(finalBytes) } ?: return null
         rawBytes.size.toLong() to finalBytes.size.toLong()

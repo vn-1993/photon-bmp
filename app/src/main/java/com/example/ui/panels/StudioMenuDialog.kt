@@ -267,8 +267,8 @@ fun StudioMenuDialog(
                     )
                     MenuOptionCard(
                         id = "batch_compress",
-                        title = tr("Compresión Masiva (RLE8)"),
-                        info = tr("Comprime todos los archivos .bmp de una carpeta a RLE8 sin pérdida sin modificar los originales."),
+                        title = tr("Compresión BMP (Individual / Masiva)"),
+                        info = "Comprime 1 archivo .bmp, varios seleccionados o una carpeta completa a RLE8 sin pérdida sin modificar los originales.",
                         icon = Icons.Filled.Compress,
                         accent = PhotonEmerald,
                         expandedId = expandedInfoId,
