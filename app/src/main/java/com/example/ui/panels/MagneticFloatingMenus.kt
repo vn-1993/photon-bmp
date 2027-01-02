@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
@@ -609,6 +610,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
     onVectorizeClick: () -> Unit = {},
     onCropClick: () -> Unit = {},
     onRemoveKnitClick: () -> Unit = {},
+    onDoubleMirrorClick: () -> Unit = {},
     onEdgeCleanupClick: () -> Unit = {},
 ) {
     if (state.aligningOverlay != null) return
@@ -775,6 +777,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             onVectorizeClick = { onToolsExpandedChange(false); onVectorizeClick() },
             onCropClick = { onToolsExpandedChange(false); onCropClick() },
             onRemoveKnitClick = { onToolsExpandedChange(false); onRemoveKnitClick() },
+            onDoubleMirrorClick = { onToolsExpandedChange(false); onDoubleMirrorClick() },
             onEdgeCleanupClick = { onToolsExpandedChange(false); onEdgeCleanupClick() },
             onShowHelp = { id ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -938,6 +941,7 @@ private fun BoxScope.FloatingToolsDock(
     onVectorizeClick: () -> Unit,
     onCropClick: () -> Unit,
     onRemoveKnitClick: () -> Unit,
+    onDoubleMirrorClick: () -> Unit,
     onEdgeCleanupClick: () -> Unit,
     onShowHelp: (String) -> Unit,
     onToggleExpanded: () -> Unit,
@@ -964,6 +968,7 @@ private fun BoxScope.FloatingToolsDock(
     val proAndUtilityItems = remember(
         state.activePattern,
         state.objects.size,
+        state.pickingDoubleMirrorColor,
         showStrokePopover,
         highlightStroke,
         highlightLayers,
@@ -977,6 +982,7 @@ private fun BoxScope.FloatingToolsDock(
             ActionFanItem("vectorize", "Vectorizar", "fab_tool_vectorize", Icons.Filled.BorderOuter, PhotonCyan, onClick = onVectorizeClick),
             ActionFanItem("crop", "Recortar", "fab_tool_crop", Icons.Filled.Crop, PhotonCyan, onClick = onCropClick),
             ActionFanItem("remove_knit", "Quitar pas/ag", "fab_tool_remove_knit", Icons.Filled.UnfoldLess, PhotonAmber, onClick = onRemoveKnitClick),
+            ActionFanItem("double_mirror", "Doble espejo", "fab_tool_double_mirror", Icons.Filled.Flip, PhotonCyan, isActive = state.pickingDoubleMirrorColor, onClick = onDoubleMirrorClick),
         )
     }
 

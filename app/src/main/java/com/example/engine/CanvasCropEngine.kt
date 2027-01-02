@@ -261,7 +261,7 @@ object CanvasCropEngine {
         for (b in removedFlags) if (b) removedCount++
         val validTrans = srcTransparent != null && srcTransparent.size == src.size
         if (removedCount == 0) {
-            return KnitRemoveResult(src.copyOf(), if (validTrans) srcTransparent!!.copyOf() else null, srcW, srcH, 0)
+            return KnitRemoveResult(src.copyOf(), if (validTrans) srcTransparent.copyOf() else null, srcW, srcH, 0)
         }
 
         return if (axis == KnitRemoveAxis.COURSES_Y) {

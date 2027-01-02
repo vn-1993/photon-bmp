@@ -340,5 +340,239 @@ object AreaSelectionEngine {
             transparentMask = mask,
         )
     }
+
+    /**
+     * Applies a selective double quarter color mirror directly for Santoni cylinder designs:
+     * for width `canvasW` (e.g. 1440: `q1 = 360`, `mid = 720`, `q3 = 1080`), copies ONLY opaque
+     * pixels matching [targetColorIdx] from:
+     * - Left quarter `[q1, mid)` (1-indexed `361..720`) → `[0, q1)` (`360..1`, `dstX = mid - 1 - x`)
+     * - Right quarter `[mid, q3)` (1-indexed `721..1080`) → `[q3, canvasW)` (`1440..1081`, `dstX = canvasW + mid - 1 - x`)
+     * leaving all other colors in the outer quarters intact and respecting [protectedColors].
+     */
+    fun applyDoubleQuarterColorMirror(
+        sourceComposite: ByteArray,
+        baseIdx: ByteArray,
+        canvasW: Int,
+        canvasH: Int,
+        targetColorIdx: Int,
+        sides: DoubleMirrorSides = DoubleMirrorSides.BOTH,
+        yStart: Int = 0,
+        yEndExclusive: Int = canvasH,
+        protectedColors: Set<Int> = emptySet(),
+        sourceTransparentMask: BooleanArray? = null,
+        baseTransparent: BooleanArray? = null,
+        asFloatingLayer: Boolean = false,
+        palette: ByteArray = PhotonPalette.buildMasterPalette(null),
+    ): DoubleQuarterMirrorResult {
+        val totalSize = canvasW * canvasH
+        if (canvasW < 4 || canvasH <= 0 || sourceComposite.size != totalSize || baseIdx.size != totalSize) {
+            return DoubleQuarterMirrorResult(
+                indices = baseIdx.copyOf(),
+                transparentMask = baseTransparent?.copyOf(),
+                leftMirroredCount = 0,
+                rightMirroredCount = 0,
+                skippedProtectedCount = 0,
+            )
+        }
+        val mid = canvasW / 2
+        val q1 = mid / 2
+        val q3 = mid + (canvasW - mid) / 2
+        val y0 = yStart.coerceIn(0, canvasH - 1)
+        val y1 = yEndExclusive.coerceIn(y0 + 1, canvasH)
+        val target = targetColorIdx and 0xFF
+        val targetByte = target.toByte()
+        val doLeft = sides == DoubleMirrorSides.BOTH || sides == DoubleMirrorSides.LEFT_ONLY
+        val doRight = sides == DoubleMirrorSides.BOTH || sides == DoubleMirrorSides.RIGHT_ONLY
+        val srcTransValid = sourceTransparentMask != null && sourceTransparentMask.size == totalSize
+        val baseTransValid = baseTransparent != null && baseTransparent.size == totalSize
+
+        fun matchesSource(pos: Int): Boolean {
+            if ((sourceComposite[pos].toInt() and 0xFF) != target) return false
+            if (srcTransValid && sourceTransparentMask[pos]) return false
+            return true
+        }
+
+        if (asFloatingLayer) {
+            var leftCount = 0
+            var rightCount = 0
+            var skippedProtected = 0
+            var minX = canvasW
+            var minY = canvasH
+            var maxX = -1
+            var maxY = -1
+
+            for (y in y0 until y1) {
+                val row = y * canvasW
+                if (doLeft) {
+                    for (x in q1 until mid) {
+                        val dstX = mid - 1 - x
+                        if (dstX !in 0 until q1) continue
+                        if (!matchesSource(row + x)) continue
+                        if ((baseIdx[row + dstX].toInt() and 0xFF) in protectedColors) {
+                            skippedProtected++
+                            continue
+                        }
+                        leftCount++
+                        if (dstX < minX) minX = dstX
+                        if (dstX > maxX) maxX = dstX
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+                if (doRight) {
+                    for (x in mid until q3) {
+                        val dstX = canvasW + mid - 1 - x
+                        if (dstX !in q3 until canvasW) continue
+                        if (!matchesSource(row + x)) continue
+                        if ((baseIdx[row + dstX].toInt() and 0xFF) in protectedColors) {
+                            skippedProtected++
+                            continue
+                        }
+                        rightCount++
+                        if (dstX < minX) minX = dstX
+                        if (dstX > maxX) maxX = dstX
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+
+            if (leftCount + rightCount == 0 || maxX < minX || maxY < minY) {
+                return DoubleQuarterMirrorResult(
+                    indices = baseIdx.copyOf(),
+                    transparentMask = if (baseTransValid) baseTransparent.copyOf() else null,
+                    leftMirroredCount = 0,
+                    rightMirroredCount = 0,
+                    skippedProtectedCount = skippedProtected,
+                )
+            }
+
+            val ow = maxX - minX + 1
+            val oh = maxY - minY + 1
+            val oTotal = ow * oh
+            val outColors = ByteArray(oTotal) { targetByte }
+            val outMask = ByteArray(oTotal) { 1 }
+            val outSlotMap = ByteArray(oTotal)
+            val pOff = target * 3
+            val r = if (pOff + 2 < palette.size) palette[pOff].toInt() and 0xFF else 192
+            val g = if (pOff + 2 < palette.size) palette[pOff + 1].toInt() and 0xFF else 192
+            val b = if (pOff + 2 < palette.size) palette[pOff + 2].toInt() and 0xFF else 192
+            val argb = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            val slot = OverlayColorSlot(
+                slotId = 0,
+                sourceArgb = argb,
+                mappedPhotonIdx = target,
+                transparent = false,
+            )
+
+            for (y in minY..maxY) {
+                val srcRow = y * canvasW
+                val dstRow = (y - minY) * ow
+                if (doLeft) {
+                    for (x in q1 until mid) {
+                        val dstX = mid - 1 - x
+                        if (dstX !in 0 until q1) continue
+                        if (!matchesSource(srcRow + x)) continue
+                        if ((baseIdx[srcRow + dstX].toInt() and 0xFF) in protectedColors) continue
+                        outMask[dstRow + (dstX - minX)] = 0
+                    }
+                }
+                if (doRight) {
+                    for (x in mid until q3) {
+                        val dstX = canvasW + mid - 1 - x
+                        if (dstX !in q3 until canvasW) continue
+                        if (!matchesSource(srcRow + x)) continue
+                        if ((baseIdx[srcRow + dstX].toInt() and 0xFF) in protectedColors) continue
+                        outMask[dstRow + (dstX - minX)] = 0
+                    }
+                }
+            }
+
+            return DoubleQuarterMirrorResult(
+                indices = baseIdx.copyOf(),
+                transparentMask = if (baseTransValid) baseTransparent.copyOf() else null,
+                leftMirroredCount = leftCount,
+                rightMirroredCount = rightCount,
+                skippedProtectedCount = skippedProtected,
+                overlayPixels = ExtractedAreaPixels(
+                    width = ow,
+                    height = oh,
+                    slotMap = outSlotMap,
+                    slots = listOf(slot),
+                    colorIndices = outColors,
+                    transparentMask = outMask,
+                    opaquePixelCount = leftCount + rightCount,
+                ),
+                overlayX = minX,
+                overlayY = minY,
+            )
+        }
+
+        val outIdx = baseIdx.copyOf()
+        val outTrans = if (baseTransValid) baseTransparent.copyOf() else null
+        var leftCount = 0
+        var rightCount = 0
+        var skippedProtected = 0
+
+        for (y in y0 until y1) {
+            val row = y * canvasW
+            if (doLeft) {
+                for (x in q1 until mid) {
+                    val dstX = mid - 1 - x
+                    if (dstX !in 0 until q1) continue
+                    if (!matchesSource(row + x)) continue
+                    val dstPos = row + dstX
+                    if ((baseIdx[dstPos].toInt() and 0xFF) in protectedColors) {
+                        skippedProtected++
+                        continue
+                    }
+                    outIdx[dstPos] = targetByte
+                    if (outTrans != null) outTrans[dstPos] = false
+                    leftCount++
+                }
+            }
+            if (doRight) {
+                for (x in mid until q3) {
+                    val dstX = canvasW + mid - 1 - x
+                    if (dstX !in q3 until canvasW) continue
+                    if (!matchesSource(row + x)) continue
+                    val dstPos = row + dstX
+                    if ((baseIdx[dstPos].toInt() and 0xFF) in protectedColors) {
+                        skippedProtected++
+                        continue
+                    }
+                    outIdx[dstPos] = targetByte
+                    if (outTrans != null) outTrans[dstPos] = false
+                    rightCount++
+                }
+            }
+        }
+
+        return DoubleQuarterMirrorResult(
+            indices = outIdx,
+            transparentMask = outTrans,
+            leftMirroredCount = leftCount,
+            rightMirroredCount = rightCount,
+            skippedProtectedCount = skippedProtected,
+        )
+    }
 }
 
+enum class DoubleMirrorSides {
+    BOTH,
+    LEFT_ONLY,
+    RIGHT_ONLY,
+}
+
+data class DoubleQuarterMirrorResult(
+    val indices: ByteArray,
+    val transparentMask: BooleanArray?,
+    val leftMirroredCount: Int,
+    val rightMirroredCount: Int,
+    val skippedProtectedCount: Int,
+    val overlayPixels: ExtractedAreaPixels? = null,
+    val overlayX: Int = 0,
+    val overlayY: Int = 0,
+) {
+    val totalMirroredCount: Int get() = leftMirroredCount + rightMirroredCount
+}

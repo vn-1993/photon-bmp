@@ -305,6 +305,19 @@ fun StudioMenuDialog(
                             viewModel.openRemoveCoursesNeedlesDialog()
                         },
                     )
+                    MenuOptionCard(
+                        id = "double_color_mirror",
+                        title = tr("Doble espejo por color"),
+                        info = tr("Copia un color ya quemado en el BMP desde 361–720 hacia la izquierda (1–360) y desde 721–1080 hacia la derecha (1081–1440). Toca el color en la barra o en el dibujo."),
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonCyan,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            viewModel.startDoubleMirrorColorPick()
+                        },
+                    )
 
                     Spacer(modifier = Modifier.height(4.dp))
                     MenuSectionTitle(tr("VISTA Y APARIENCIA"))

@@ -6,6 +6,7 @@ import com.example.engine.ClashCloseOptions
 import com.example.engine.CleanupViewMode
 import com.example.engine.CropBounds
 import com.example.engine.DejagOptions
+import com.example.engine.DoubleMirrorSides
 import com.example.engine.DrawTool
 import com.example.engine.EdgeCleanupMode
 import com.example.engine.EndpointJoint
@@ -268,6 +269,10 @@ data class StudioUiState(
     val areaDetectedLayerIds: List<Int> = emptyList(),
     val hasTransparentCutouts: Boolean = false,
     val pickingAreaBgColor: Boolean = false,
+    val pickingDoubleMirrorColor: Boolean = false,
+    val doubleMirrorSides: DoubleMirrorSides = DoubleMirrorSides.BOTH,
+    val doubleMirrorAsLayer: Boolean = false,
+    val doubleMirrorYRange: Pair<Int, Int>? = null,
     val showCaptureAreaPatternDialog: Boolean = false,
 
     // Import Overlay, Pixel Alignment & Save-to-Pattern Dialogs

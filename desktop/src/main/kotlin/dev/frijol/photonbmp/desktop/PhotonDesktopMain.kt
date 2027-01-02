@@ -97,6 +97,10 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     override var selectedIds: Set<Int> = emptySet()
     override var areaSelection: DesktopAreaSelectionRect? = null
     override var pickingAreaBgColor: Boolean = false
+    override var pickingDoubleMirrorColor: Boolean = false
+    override var doubleMirrorSides: DesktopDoubleMirrorSides = DesktopDoubleMirrorSides.BOTH
+    private var doubleMirrorAsLayer: Boolean = false
+    override var doubleMirrorYRange: Pair<Int, Int>? = null
     override var activeTool: DesktopTool = DesktopTool.SELECT
     override var activeColorIdx = 3 // Rojo
     override var secondaryColorIdx = 4 // Amarillo limón
@@ -330,6 +334,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             item(dtr("Vectorizar") + " (PowerTRACE)…") { openVectorizePicker() }
             item(dtr("Recortar") + " (Crop)…") { openCropDialog() }
             item("Quitar pasadas / agujas…") { openRemoveCoursesNeedlesDialog() }
+            item("Doble espejo por color (361–720 ◀ | ▶ 721–1080)…") { startDoubleMirrorColorPick() }
             item(dtr("Redimensionar lienzo…")) {
                 DesktopResizeCanvasDialog(this@PhotonDesktopFrame, canvasW, canvasH) { nw, nh ->
                     val resized = DesktopImageImportProcessor.resampleIndicesNearest(composeForExport(), canvasW, canvasH, nw, nh)
@@ -431,6 +436,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         row1Bar.add(iconBtn(dtr("Patterns") + " (P)", DesktopActionIcon.PATTERNS, tc.accent, dtr("Patterns")) { openPatternLibrary() })
         row1Bar.add(iconBtn(dtr("Recortar"), DesktopActionIcon.CROP, tc.success) { openCropDialog() })
         row1Bar.add(iconBtn("Quitar pasadas / agujas", DesktopActionIcon.CROP, Color(251, 191, 36), "Pas/Ag") { openRemoveCoursesNeedlesDialog() })
+        row1Bar.add(iconBtn("Doble espejo por color (361–720 ◀ | ▶ 721–1080)", DesktopActionIcon.MIRROR, Color(56, 189, 248), "2× Espejo") { startDoubleMirrorColorPick() })
         row1Bar.revalidate(); row1Bar.repaint()
     }
 
@@ -477,15 +483,40 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         }
 
         // Controles contextuales: Aplicar capa flotante
-        if (selectedIds.isNotEmpty() && !pickingAreaBgColor) {
+        if (selectedIds.isNotEmpty() && !pickingAreaBgColor && !pickingDoubleMirrorColor) {
             row2Bar.add(FlatButton("✓ Aplicar capa", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 5).apply {
                 margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
                 addActionListener { onFlattenSelected() }
             })
         }
 
-        // Controles contextuales: Área seleccionada (2 fases + selector de fondo)
-        if (pickingAreaBgColor) {
+        // Controles contextuales: Doble espejo por color / Área seleccionada (2 fases + selector de fondo)
+        if (pickingDoubleMirrorColor) {
+            val mid = canvasW / 2
+            val q1i = mid / 2
+            val q3i = mid + (canvasW - mid) / 2
+            row2Bar.add(JLabel("Doble espejo (${q1i + 1}–$mid ◀ | ▶ ${mid + 1}–$q3i):").apply { foreground = Color(56, 189, 248); font = Font("Segoe UI", Font.BOLD, 11) })
+            row2Bar.add(FlatButton("Ambos", bg = if (doubleMirrorSides == DesktopDoubleMirrorSides.BOTH) Color(14, 116, 144) else tc.surfaceElevated, fg = Color.WHITE, borderColor = if (doubleMirrorSides == DesktopDoubleMirrorSides.BOTH) Color(56, 189, 248) else tc.border, cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { doubleMirrorSides = DesktopDoubleMirrorSides.BOTH; rebuildRow2PropertyBar(); canvasPanel.repaint() }
+            })
+            row2Bar.add(FlatButton("Solo ◀", bg = if (doubleMirrorSides == DesktopDoubleMirrorSides.LEFT_ONLY) Color(14, 116, 144) else tc.surfaceElevated, fg = Color.WHITE, borderColor = if (doubleMirrorSides == DesktopDoubleMirrorSides.LEFT_ONLY) Color(56, 189, 248) else tc.border, cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { doubleMirrorSides = DesktopDoubleMirrorSides.LEFT_ONLY; rebuildRow2PropertyBar(); canvasPanel.repaint() }
+            })
+            row2Bar.add(FlatButton("Solo ▶", bg = if (doubleMirrorSides == DesktopDoubleMirrorSides.RIGHT_ONLY) Color(180, 83, 9) else tc.surfaceElevated, fg = Color.WHITE, borderColor = if (doubleMirrorSides == DesktopDoubleMirrorSides.RIGHT_ONLY) Color(251, 191, 36) else tc.border, cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { doubleMirrorSides = DesktopDoubleMirrorSides.RIGHT_ONLY; rebuildRow2PropertyBar(); canvasPanel.repaint() }
+            })
+            row2Bar.add(FlatButton(if (doubleMirrorAsLayer) "Como capa" else "Quemar BMP", bg = if (doubleMirrorAsLayer) Color(5, 150, 105) else Color(180, 83, 9), fg = Color.WHITE, borderColor = if (doubleMirrorAsLayer) Color(52, 211, 153) else Color(251, 191, 36), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { doubleMirrorAsLayer = !doubleMirrorAsLayer; rebuildRow2PropertyBar() }
+            })
+            row2Bar.add(FlatButton("Cancelar", bg = Color(127, 29, 29), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { pickingDoubleMirrorColor = false; doubleMirrorYRange = null; canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint() }
+            })
+        } else if (pickingAreaBgColor) {
             val domIdx = dominantBgCandidateForArea()
             val domCol = DesktopPalette.colorForIndex(domIdx)
             row2Bar.add(JLabel("Fondo (paleta o dibujo):").apply { foreground = Color(251, 191, 36); font = Font("Segoe UI", Font.BOLD, 11) })
@@ -508,6 +539,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
                     margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
                     addActionListener {
                         pickingAreaBgColor = true
+                        pickingDoubleMirrorColor = false
+                        doubleMirrorYRange = null
                         statusLabel.text = "Elige el color de fondo: clic en la paleta o sobre el dibujo"
                         canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint()
                     }
@@ -519,6 +552,10 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
                 row2Bar.add(FlatButton("Quitar pas/ag", bg = Color(124, 58, 237), cornerRadius = 5).apply {
                     margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
                     addActionListener { openRemoveCoursesNeedlesDialog(rect) }
+                })
+                row2Bar.add(FlatButton("Doble espejo", bg = Color(14, 116, 144), borderColor = Color(56, 189, 248), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { startDoubleMirrorColorPick(rect.y to rect.bottom) }
                 })
                 row2Bar.add(FlatButton("Copiar → Capa", bg = tc.accentBg, cornerRadius = 5).apply {
                     margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
@@ -612,6 +649,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
 
     private fun setTool(t: DesktopTool) {
         activeTool = t
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         val tc = DesktopThemeManager.colors
         for ((tool, btn) in toolButtons) {
             val active = tool == t
@@ -696,12 +735,103 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         selectedIds = setOf(overlay.id)
         areaSelection = null
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         dirty = true
         pushHistory("Estirar/achicar área")
         setTool(DesktopTool.SELECT)
         rightDock.refreshAll()
         val bgTxt = if (idx == null) "transparente" else "#$idx ${DesktopPalette.colorForIndex(idx).name}"
         statusLabel.text = "Capa flotante lista (fondo $bgTxt) · Estira/achica y pulsa 'Aplicar capa'"
+        canvasPanel.repaint()
+    }
+
+    private fun startDoubleMirrorColorPick(yRange: Pair<Int, Int>? = null) {
+        if (canvasW < 4 || canvasH <= 0) {
+            statusLabel.text = "El lienzo debe medir al menos 4 px de ancho para doble espejo"
+            return
+        }
+        val mid = canvasW / 2
+        val q1 = mid / 2
+        val q3 = mid + (canvasW - mid) / 2
+        val clamped = yRange?.let { (s, e) ->
+            val y0 = s.coerceIn(0, canvasH - 1)
+            val y1 = e.coerceIn(y0 + 1, canvasH)
+            y0 to y1
+        }
+        pickingDoubleMirrorColor = true
+        pickingAreaBgColor = false
+        doubleMirrorYRange = clamped
+        val bandTxt = clamped?.let { " (Y:${it.first + 1}–${it.second})" } ?: ""
+        statusLabel.text = "Doble espejo (${q1 + 1}–$mid ◀ | ▶ ${mid + 1}–$q3)$bandTxt: clic en un color de la paleta o sobre el dibujo"
+        canvasPanel.updateCursorForTool()
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    override fun onPickDoubleMirrorColor(idx: Int) {
+        if (canvasW < 4 || canvasH <= 0) return
+        val mid = canvasW / 2
+        val q1 = mid / 2
+        val q3 = mid + (canvasW - mid) / 2
+        val target = idx and 0xFF
+        val colName = DesktopPalette.colorForIndex(target).name
+        val comp = composeForExport()
+        val yRange = doubleMirrorYRange
+        val res = DesktopAreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = comp,
+            baseIdx = baseIdx,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            targetColorIdx = target,
+            sides = doubleMirrorSides,
+            yStart = yRange?.first ?: 0,
+            yEndExclusive = yRange?.second ?: canvasH,
+            protectedColors = protectedColors,
+            asFloatingLayer = doubleMirrorAsLayer,
+            palette = palette,
+        )
+        if (res.totalMirroredCount == 0) {
+            statusLabel.text = if (res.skippedProtectedCount > 0) {
+                "Destino protegido: ${res.skippedProtectedCount} px bloqueados para #$target $colName. Elige otro color o desprotege."
+            } else {
+                "No hay píxeles de #$target $colName en ${q1 + 1}–$q3. Clic en otro color."
+            }
+            canvasPanel.repaint()
+            return
+        }
+        val protNote = if (res.skippedProtectedCount > 0) " (${res.skippedProtectedCount} protegidos omitidos)" else ""
+        val extracted = res.overlayPixels
+        if (doubleMirrorAsLayer && extracted != null) {
+            val ov = DesktopAreaSelectionEngine.toOverlayObject(
+                extracted,
+                nextObjectId(),
+                res.overlayX.toFloat(),
+                res.overlayY.toFloat(),
+                "Doble espejo #$target",
+            )
+            objects = objects + ov
+            selectedIds = setOf(ov.id)
+            if (yRange != null) areaSelection = null
+            pickingDoubleMirrorColor = false
+            doubleMirrorYRange = null
+            dirty = true
+            pushHistory("Doble espejo capa #$target")
+            setTool(DesktopTool.SELECT)
+            statusLabel.text = "Capa #$target ($colName): ${res.leftMirroredCount} px ◀ | ${res.rightMirroredCount} px ▶$protNote · Pulsa 'Aplicar capa'"
+        } else {
+            baseIdx = res.indices
+            refreshBackingImage()
+            if (yRange != null) areaSelection = null
+            pickingDoubleMirrorColor = false
+            doubleMirrorYRange = null
+            dirty = true
+            pushHistory("Doble espejo #$target")
+            statusLabel.text = "✓ Doble espejo #$target ($colName): ${res.leftMirroredCount} px ◀ | ${res.rightMirroredCount} px ▶$protNote"
+        }
+        rightDock.refreshAll()
+        canvasPanel.updateCursorForTool()
+        rebuildRow2PropertyBar()
         canvasPanel.repaint()
     }
 
@@ -834,6 +964,10 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     override fun onPickPrimaryColor(idx: Int) {
         if (pickingAreaBgColor) {
             onPickAreaBgColor(idx and 0xFF)
+            return
+        }
+        if (pickingDoubleMirrorColor) {
+            onPickDoubleMirrorColor(idx and 0xFF)
             return
         }
         activeColorIdx = idx and 0xFF
@@ -1097,7 +1231,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         val beforeW = canvasW; val beforeH = canvasH
         DesktopRemoveCoursesNeedlesDialog(this, composeForExport(), canvasW, canvasH, palette, initialArea) { res, axis ->
             canvasW = res.newWidth; canvasH = res.newHeight; baseIdx = res.indices; dirty = true
-            objects = emptyList(); selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false
+            objects = emptyList(); selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false; pickingDoubleMirrorColor = false; doubleMirrorYRange = null
             refreshBackingImage()
             val lbl = if (axis == DesktopKnitRemoveAxis.COURSES_Y) "pasadas" else "agujas"
             pushHistory("Quitar ${res.removedCount} $lbl (${canvasW}×${canvasH})")
@@ -1411,6 +1545,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     private fun selectEntireArea() {
         areaSelection = DesktopAreaSelectionRect(0, 0, canvasW, canvasH, confirmed = false)
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         setTool(DesktopTool.AREA_SELECT)
         statusLabel.text = "Área entera (${canvasW}×${canvasH}) · Pulsa ✓ Confirmar o Enter"
         canvasPanel.repaint()
@@ -1424,6 +1560,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             DesktopAreaSelectionRect(0, (canvasH - h) / 2, canvasW, h, confirmed = false)
         }
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         setTool(DesktopTool.AREA_SELECT)
         canvasPanel.repaint()
     }
@@ -1436,6 +1574,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             DesktopAreaSelectionRect((canvasW - w) / 2, 0, w, canvasH, confirmed = false)
         }
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         setTool(DesktopTool.AREA_SELECT)
         canvasPanel.repaint()
     }
@@ -1445,6 +1585,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         val detected = DesktopAreaSelectionEngine.detectColorsInArea(composeForExport(), canvasW, canvasH, cur)
         areaSelection = cur.copy(confirmed = true, detectedColors = detected)
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         statusLabel.text = "Área confirmada (${cur.width}×${cur.height}) · Elige Estirar/Achicar, Capturar Pattern o Quitar pas/ag"
         rebuildRow2PropertyBar()
         canvasPanel.repaint()
@@ -1454,6 +1596,8 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         val cur = areaSelection ?: return
         areaSelection = cur.copy(confirmed = false)
         pickingAreaBgColor = false
+        pickingDoubleMirrorColor = false
+        doubleMirrorYRange = null
         canvasPanel.updateCursorForTool()
         rebuildRow2PropertyBar()
         canvasPanel.repaint()
@@ -1556,13 +1700,17 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
                         if (area != null && !area.confirmed) {
                             confirmDesktopAreaSelection()
                         } else {
-                            selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false
+                            selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false; pickingDoubleMirrorColor = false; doubleMirrorYRange = null
                             canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); rightDock.refreshAll(); canvasPanel.repaint()
                         }
                         return@addKeyEventDispatcher true
                     }
                     KeyEvent.VK_ESCAPE -> {
-                        if (pickingAreaBgColor) {
+                        if (pickingDoubleMirrorColor) {
+                            pickingDoubleMirrorColor = false
+                            doubleMirrorYRange = null
+                            canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint()
+                        } else if (pickingAreaBgColor) {
                             pickingAreaBgColor = false
                             canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint()
                         } else {

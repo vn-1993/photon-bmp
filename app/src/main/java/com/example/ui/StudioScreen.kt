@@ -413,6 +413,7 @@ fun StudioScreen(
         state.removeKnitUi != null ||
         state.showCaptureAreaPatternDialog ||
         state.pickingAreaBgColor ||
+        state.pickingDoubleMirrorColor ||
         state.showAppearanceDialog ||
         state.showStudioMenu ||
         showPerfectionStudio ||
@@ -442,6 +443,7 @@ fun StudioScreen(
                 GuidedTourPreferences.markCompleted(context)
             }
             state.pickingAreaBgColor -> viewModel.cancelAreaBgColorPick()
+            state.pickingDoubleMirrorColor -> viewModel.cancelDoubleMirrorColorPick()
             state.showCaptureAreaPatternDialog -> viewModel.dismissCaptureAreaToPattern()
             state.removeKnitUi != null -> viewModel.dismissRemoveCoursesNeedlesDialog()
             state.pendingFill != null -> viewModel.cancelPendingFill()
@@ -571,6 +573,7 @@ fun StudioScreen(
                     onVectorizeClick = { viewModel.setShowVectorizeSourcePicker(true) },
                     onCropClick = { viewModel.openCropDialog() },
                     onRemoveKnitClick = { viewModel.openRemoveCoursesNeedlesDialog() },
+                    onDoubleMirrorClick = { viewModel.startDoubleMirrorColorPick() },
                     onEdgeCleanupClick = { viewModel.openEdgeCleanupDialog(com.example.engine.EdgeCleanupMode.DEJAG) },
                 )
 

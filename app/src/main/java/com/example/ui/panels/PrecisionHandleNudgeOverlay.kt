@@ -46,7 +46,7 @@ fun BoxScope.PrecisionHandleNudgeOverlay(
     state: StudioUiState,
     viewModel: StudioViewModel,
 ) {
-    if (state.aligningOverlay != null || state.pickingAreaBgColor) return
+    if (state.aligningOverlay != null || state.pickingAreaBgColor || state.pickingDoubleMirrorColor) return
     val density = LocalDensity.current
 
     val area = state.areaSelection?.takeIf { !it.confirmed }

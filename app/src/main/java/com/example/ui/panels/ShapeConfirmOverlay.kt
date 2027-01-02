@@ -64,7 +64,7 @@ fun BoxScope.ShapeConfirmOverlay(
     endPadding: Dp = 74.dp,
     applyStatusBarPadding: Boolean = true,
 ) {
-    if (state.pickingAreaBgColor) return
+    if (state.pickingAreaBgColor || state.pickingDoubleMirrorColor) return
     val pendingObj = state.pendingConfirmObject
     val area = state.areaSelection
     val dimPair = state.persistentNeedlesCourses

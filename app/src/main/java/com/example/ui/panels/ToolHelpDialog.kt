@@ -136,6 +136,14 @@ private fun toolHelpFor(toolId: String): ToolHelpInfo = when (toolId) {
         "Refinar Bordes (De-jag)",
         "Elimina escalones irregulares en diagonales y curvas manteniendo intactas las líneas finas y la paleta exacta de 8 bits.",
     )
+    "remove_knit" -> ToolHelpInfo(
+        "Quitar pasadas y agujas",
+        "Elimina filas (pasadas) o columnas (agujas) en banda exacta o distribuidas uniformemente uniendo el diseño sin costura.",
+    )
+    "double_mirror" -> ToolHelpInfo(
+        "Doble espejo por color",
+        "Copia un color ya quemado en el BMP desde las agujas centrales hacia los extremos (361–720 ◀ 1–360 y 721–1080 ▶ 1081–1440) respetando los demás colores y los colores protegidos.",
+    )
     else -> ToolHelpInfo(
         "Ayuda de herramienta",
         "Mantén presionado cualquier botón de herramienta para ver su explicación rápida y demostración animada si está disponible.",

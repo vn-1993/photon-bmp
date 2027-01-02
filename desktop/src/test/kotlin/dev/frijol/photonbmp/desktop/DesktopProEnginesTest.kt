@@ -289,4 +289,118 @@ class DesktopProEnginesTest {
         val rFloor = DesktopCropEngine.removeCoursesOrNeedles(rows, w, h, DesktopKnitRemoveAxis.COURSES_Y, 0, h, 500, DesktopKnitRemoveMode.CONTIGUOUS_RANGE)
         assertEquals(2, rFloor.newHeight)
     }
+
+    @Test
+    fun desktopAreaSelection_doubleQuarterColorMirror_exact1440GeometryAndOptions() {
+        val w = 1440
+        val h = 6
+        val red = 3.toByte()
+        val yellow = 4.toByte()
+        val protectedBlue = 9.toByte()
+        val outerGreen = 6.toByte()
+        val bg = 11.toByte()
+
+        val src = ByteArray(w * h) { bg }
+        // Keep distinct outer pixels to prove non-target colors in Q2/Q3 do NOT erase them
+        for (y in 0 until h) {
+            src[y * w + 10] = outerGreen
+            src[y * w + 1400] = outerGreen
+        }
+        // Row 1: exact Santoni 1440 boundary pixels for target color red (idx 3)
+        // Needle 361 (x=360) -> needle 360 (dstX=359)
+        // Needle 720 (x=719) -> needle 1   (dstX=0)
+        // Needle 721 (x=720) -> needle 1440 (dstX=1439)
+        // Needle 1080 (x=1079) -> needle 1081 (dstX=1080)
+        src[1 * w + 360] = red
+        src[1 * w + 719] = red
+        src[1 * w + 720] = red
+        src[1 * w + 1079] = red
+        // Non-target yellow inside Q2/Q3 must NOT be mirrored
+        src[1 * w + 370] = yellow
+        src[1 * w + 1060] = yellow
+        // Protected pixel at destination dstX = 1439 on row 1 (from x=720)
+        src[1 * w + 1439] = protectedBlue
+        // Row 4: outside Y band [1..3)
+        src[4 * w + 360] = red
+        src[4 * w + 1079] = red
+
+        val resBoth = DesktopAreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = src,
+            baseIdx = src,
+            canvasW = w,
+            canvasH = h,
+            targetColorIdx = 3,
+            sides = DesktopDoubleMirrorSides.BOTH,
+            yStart = 1,
+            yEndExclusive = 3,
+            protectedColors = setOf(9),
+        )
+        assertEquals(2, resBoth.leftMirroredCount)
+        assertEquals(1, resBoth.rightMirroredCount)
+        assertEquals(1, resBoth.skippedProtectedCount)
+        assertEquals(3, resBoth.indices[1 * w + 359].toInt() and 0xFF)
+        assertEquals(3, resBoth.indices[1 * w + 0].toInt() and 0xFF)
+        assertEquals(3, resBoth.indices[1 * w + 1080].toInt() and 0xFF)
+        assertEquals(9, resBoth.indices[1 * w + 1439].toInt() and 0xFF) // protected preserved
+        assertEquals(6, resBoth.indices[1 * w + 10].toInt() and 0xFF) // outer preserved
+        assertEquals(6, resBoth.indices[1 * w + 1400].toInt() and 0xFF) // outer preserved
+        assertEquals(11, resBoth.indices[1 * w + (720 - 1 - 370)].toInt() and 0xFF) // yellow not mirrored
+        assertEquals(11, resBoth.indices[1 * w + (1440 + 720 - 1 - 1060)].toInt() and 0xFF) // yellow not mirrored
+        assertEquals(11, resBoth.indices[4 * w + 359].toInt() and 0xFF) // outside Y range untouched
+        assertEquals(11, resBoth.indices[4 * w + 1080].toInt() and 0xFF)
+
+        val resLeft = DesktopAreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = src,
+            baseIdx = src,
+            canvasW = w,
+            canvasH = h,
+            targetColorIdx = 3,
+            sides = DesktopDoubleMirrorSides.LEFT_ONLY,
+        )
+        assertEquals(3, resLeft.leftMirroredCount)
+        assertEquals(0, resLeft.rightMirroredCount)
+        assertEquals(3, resLeft.indices[4 * w + 359].toInt() and 0xFF)
+        assertEquals(11, resLeft.indices[4 * w + 1080].toInt() and 0xFF)
+
+        val resRight = DesktopAreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = src,
+            baseIdx = src,
+            canvasW = w,
+            canvasH = h,
+            targetColorIdx = 3,
+            sides = DesktopDoubleMirrorSides.RIGHT_ONLY,
+            protectedColors = setOf(9),
+        )
+        assertEquals(0, resRight.leftMirroredCount)
+        assertEquals(2, resRight.rightMirroredCount)
+        assertEquals(1, resRight.skippedProtectedCount)
+        assertEquals(11, resRight.indices[1 * w + 359].toInt() and 0xFF)
+        assertEquals(3, resRight.indices[4 * w + 1080].toInt() and 0xFF)
+
+        val resLayer = DesktopAreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = src,
+            baseIdx = src,
+            canvasW = w,
+            canvasH = h,
+            targetColorIdx = 3,
+            sides = DesktopDoubleMirrorSides.BOTH,
+            yStart = 1,
+            yEndExclusive = 3,
+            protectedColors = setOf(9),
+            asFloatingLayer = true,
+        )
+        assertEquals(11, resLayer.indices[1 * w + 359].toInt() and 0xFF) // baseIdx unchanged
+        val ov = resLayer.overlayPixels
+        assertNotNull(ov)
+        assertEquals(0, resLayer.overlayX)
+        assertEquals(1, resLayer.overlayY)
+        assertEquals(1081, ov!!.width) // 0..1080 tight bounding box
+        assertEquals(1, ov.height) // only row 1
+        assertEquals(3, ov.opaquePixelCount)
+        assertEquals(0, ov.transparentMask[0].toInt())
+        assertEquals(0, ov.transparentMask[359].toInt())
+        assertEquals(0, ov.transparentMask[1080].toInt())
+        assertEquals(1, ov.transparentMask[10].toInt())
+    }
 }
+

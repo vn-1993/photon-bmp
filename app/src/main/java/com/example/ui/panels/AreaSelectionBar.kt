@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RotateRight
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.engine.CropBounds
+import com.example.engine.DoubleMirrorSides
 import com.example.engine.DrawTool
 import com.example.engine.PhotonPalette
 import com.example.i18n.tr
@@ -88,11 +90,103 @@ fun InlineAreaSelectionBar(
 ) {
     if (state.aligningOverlay != null) return
     val area = state.areaSelection
-    if (area == null && state.tool != DrawTool.AREA_SELECT && !state.pickingAreaBgColor) return
-    if (area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS && !state.pickingAreaBgColor) return
+    if (area == null && state.tool != DrawTool.AREA_SELECT && !state.pickingAreaBgColor && !state.pickingDoubleMirrorColor) return
+    if (area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS && !state.pickingAreaBgColor && !state.pickingDoubleMirrorColor) return
     var showPrecisionEditor by remember { mutableStateOf(false) }
 
     val barShape = RoundedCornerShape(12.dp)
+
+    // Mode 0: Picking target color for Double Quarter Color Mirror (tap color bar OR canvas drawing!)
+    if (state.pickingDoubleMirrorColor) {
+        val cw = state.canvasWidth
+        val mid = cw / 2
+        val q1 = mid / 2
+        val q3 = mid + (cw - mid) / 2
+        val yRange = state.doubleMirrorYRange
+        val bandSuffix = if (yRange != null) " · Y:${yRange.first + 1}–${yRange.second}" else ""
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .testTag("double_mirror_color_picker_bar"),
+            shape = barShape,
+            color = Color.Transparent,
+            shadowElevation = 14.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(barShape)
+                    .background(CadPanelBrush)
+                    .border(width = 1.6.dp, color = PhotonCyan, shape = barShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Flip, contentDescription = null, tint = PhotonCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "${tr("Doble espejo")} (${q1 + 1}–$mid ◀ | ▶ ${mid + 1}–$q3)$bandSuffix: ${tr("toca el color en la barra o en el dibujo")}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudioOnSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AreaActionChip(
+                        label = "◀ ▶ ${tr("Ambos")}",
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonCyan,
+                        selected = state.doubleMirrorSides == DoubleMirrorSides.BOTH,
+                        testTag = "btn_double_mirror_both",
+                        onClick = { viewModel.setDoubleMirrorSides(DoubleMirrorSides.BOTH) },
+                    )
+                    AreaActionChip(
+                        label = "◀ ${tr("Izq")}",
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonCyan,
+                        selected = state.doubleMirrorSides == DoubleMirrorSides.LEFT_ONLY,
+                        testTag = "btn_double_mirror_left",
+                        onClick = { viewModel.setDoubleMirrorSides(DoubleMirrorSides.LEFT_ONLY) },
+                    )
+                    AreaActionChip(
+                        label = "${tr("Der")} ▶",
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonAmber,
+                        selected = state.doubleMirrorSides == DoubleMirrorSides.RIGHT_ONLY,
+                        testTag = "btn_double_mirror_right",
+                        onClick = { viewModel.setDoubleMirrorSides(DoubleMirrorSides.RIGHT_ONLY) },
+                    )
+                    AreaActionChip(
+                        label = if (state.doubleMirrorAsLayer) tr("Como capa") else tr("Quemar en BMP"),
+                        icon = Icons.Filled.Layers,
+                        accent = if (state.doubleMirrorAsLayer) PhotonEmerald else PhotonAmber,
+                        selected = state.doubleMirrorAsLayer,
+                        testTag = "btn_double_mirror_layer_mode",
+                        onClick = { viewModel.setDoubleMirrorAsLayer(!state.doubleMirrorAsLayer) },
+                    )
+                    AreaActionChip(
+                        label = tr("Cancelar"),
+                        icon = Icons.Filled.Close,
+                        accent = PhotonRose,
+                        selected = false,
+                        testTag = "btn_double_mirror_cancel",
+                        onClick = { viewModel.cancelDoubleMirrorColorPick() },
+                    )
+                }
+            }
+        }
+        return
+    }
 
     // Mode A: Picking background color for Stretch / Shrink (tap color rail OR tap canvas drawing!)
     if (state.pickingAreaBgColor) {
@@ -346,6 +440,14 @@ fun InlineAreaSelectionBar(
                         selected = true,
                         testTag = "btn_area_remove_knit",
                         onClick = { viewModel.openRemoveCoursesNeedlesDialog(area) },
+                    )
+                    AreaActionChip(
+                        label = tr("Doble espejo"),
+                        icon = Icons.Filled.Flip,
+                        accent = PhotonCyan,
+                        selected = true,
+                        testTag = "btn_area_double_mirror",
+                        onClick = { viewModel.startDoubleMirrorColorPick(area.y to area.bottom) },
                     )
                     AreaActionChip(
                         label = tr("Copiar → Capa"),

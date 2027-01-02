@@ -32,6 +32,7 @@ import com.example.engine.CropBounds
 import com.example.engine.CurveObj
 import com.example.engine.DefaultPatterns
 import com.example.engine.DejagOptions
+import com.example.engine.DoubleMirrorSides
 import com.example.engine.DrawTool
 import com.example.engine.EdgeCleanupEngine
 import com.example.engine.EdgeCleanupMode
@@ -810,7 +811,7 @@ class StudioViewModel : ViewModel() {
                 count = minOf(20, (h - 2).coerceAtLeast(1)),
             )
         }
-        _uiState.update { it.copy(removeKnitUi = ui, pickingAreaBgColor = false) }
+        _uiState.update { it.copy(removeKnitUi = ui, pickingAreaBgColor = false, pickingDoubleMirrorColor = false, doubleMirrorYRange = null) }
     }
 
     fun updateRemoveKnitUi(transform: (RemoveKnitUiState) -> RemoveKnitUiState) {
@@ -934,6 +935,8 @@ class StudioViewModel : ViewModel() {
                     areaSelection = null,
                     draftAreaRect = null,
                     pickingAreaBgColor = false,
+                    pickingDoubleMirrorColor = false,
+                    doubleMirrorYRange = null,
                     hasTransparentCutouts = res.transparentMask != null,
                     isBusy = false,
                 )
@@ -4565,12 +4568,155 @@ class StudioViewModel : ViewModel() {
     fun startAreaStretchShrinkBgPick() {
         val cur = _uiState.value.areaSelection ?: return
         if (!cur.confirmed) return
-        _uiState.update { it.copy(pickingAreaBgColor = true) }
+        _uiState.update { it.copy(pickingAreaBgColor = true, pickingDoubleMirrorColor = false, doubleMirrorYRange = null) }
         showToast("Toca un color en la barra o sobre el dibujo para el fondo", 3600)
     }
 
     fun cancelAreaBgColorPick() {
         _uiState.update { it.copy(pickingAreaBgColor = false) }
+    }
+
+    fun startDoubleMirrorColorPick(yRange: Pair<Int, Int>? = null) {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        if (w < 4 || st.canvasHeight <= 0) {
+            showToast("El lienzo debe medir al menos 4 px de ancho para doble espejo")
+            return
+        }
+        val mid = w / 2
+        val q1 = mid / 2
+        val q3 = mid + (w - mid) / 2
+        val clampedRange = yRange?.let { (s, e) ->
+            val y0 = s.coerceIn(0, st.canvasHeight - 1)
+            val y1 = e.coerceIn(y0 + 1, st.canvasHeight)
+            y0 to y1
+        }
+        _uiState.update {
+            it.copy(
+                pickingDoubleMirrorColor = true,
+                pickingAreaBgColor = false,
+                doubleMirrorYRange = clampedRange,
+                showStudioMenu = false,
+                pendingFill = null,
+            )
+        }
+        val bandSuffix = if (clampedRange != null) " (Y:${clampedRange.first + 1}–${clampedRange.second})" else ""
+        showToast("Doble espejo (${q1 + 1}–$mid ◀ | ▶ ${mid + 1}–$q3)$bandSuffix: toca el color en la barra o en el dibujo", 4000)
+    }
+
+    fun cancelDoubleMirrorColorPick() {
+        _uiState.update { it.copy(pickingDoubleMirrorColor = false, doubleMirrorYRange = null) }
+    }
+
+    fun setDoubleMirrorSides(sides: DoubleMirrorSides) {
+        _uiState.update { it.copy(doubleMirrorSides = sides) }
+    }
+
+    fun setDoubleMirrorAsLayer(asLayer: Boolean) {
+        _uiState.update { it.copy(doubleMirrorAsLayer = asLayer) }
+    }
+
+    fun applyDoubleQuarterColorMirror(targetColorIdx: Int) {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w < 4 || h <= 0) {
+            showToast("El lienzo debe medir al menos 4 px de ancho")
+            return
+        }
+        val mid = w / 2
+        val q1 = mid / 2
+        val q3 = mid + (w - mid) / 2
+        val target = targetColorIdx and 0xFF
+        val color = PhotonPalette.colorForIndex(target)
+        val composite = buildCompositeIndexBuffer(st)
+        val yRange = st.doubleMirrorYRange
+        val y0 = yRange?.first ?: 0
+        val y1 = yRange?.second ?: h
+        val res = AreaSelectionEngine.applyDoubleQuarterColorMirror(
+            sourceComposite = composite,
+            baseIdx = baseIdx,
+            canvasW = w,
+            canvasH = h,
+            targetColorIdx = target,
+            sides = st.doubleMirrorSides,
+            yStart = y0,
+            yEndExclusive = y1,
+            protectedColors = st.protectedColors,
+            sourceTransparentMask = if (st.objects.isEmpty()) baseTransparent else null,
+            baseTransparent = baseTransparent,
+            asFloatingLayer = st.doubleMirrorAsLayer,
+            palette = palette,
+        )
+
+        if (res.totalMirroredCount == 0) {
+            if (res.skippedProtectedCount > 0) {
+                showToast("Destino protegido: ${res.skippedProtectedCount} px bloqueados para #${color.idx} ${color.name}. Elige otro color o desprotege.", 3600)
+            } else {
+                showToast("No hay píxeles de #${color.idx} ${color.name} en ${q1 + 1}–$q3. Toca otro color.", 3200)
+            }
+            return
+        }
+
+        val protNote = if (res.skippedProtectedCount > 0) " (${res.skippedProtectedCount} protegidos omitidos)" else ""
+        val extracted = res.overlayPixels
+        if (st.doubleMirrorAsLayer && extracted != null) {
+            val overlay = ImageOverlayObj(
+                id = nextId++,
+                name = "Doble espejo #${color.idx}",
+                colorIdx = color.idx,
+                strokeWidth = 1,
+                srcWidth = extracted.width,
+                srcHeight = extracted.height,
+                slotMap = extracted.slotMap,
+                slots = extracted.slots,
+                colorIndices = extracted.colorIndices,
+                transparentMask = extracted.transparentMask,
+                x = res.overlayX.toFloat(),
+                y = res.overlayY.toFloat(),
+                w = extracted.width.toFloat(),
+                h = extracted.height.toFloat(),
+            )
+            _uiState.update { s ->
+                s.copy(
+                    objects = s.objects + overlay,
+                    selectedId = overlay.id,
+                    selectedIds = setOf(overlay.id),
+                    pendingConfirmObjectId = overlay.id,
+                    tool = DrawTool.SELECT,
+                    pickingDoubleMirrorColor = false,
+                    doubleMirrorYRange = null,
+                    areaSelection = if (yRange != null) null else s.areaSelection,
+                    draftAreaRect = if (yRange != null) null else s.draftAreaRect,
+                    measureText = null,
+                )
+            }
+            pushHistory("Doble espejo capa #${color.idx}", includeBase = false)
+            showToast("Capa #${color.idx} (${color.name}): ${res.leftMirroredCount} px ◀ | ${res.rightMirroredCount} px ▶$protNote · Pulsa ✓ Aplicar", 4000)
+        } else {
+            baseIdx = res.indices
+            baseTransparent = res.transparentMask
+            val bmp = BmpCodec.indicesToBitmap(baseIdx, w, h, palette, baseTransparent)
+            val oldBmp = backingBitmap
+            backingBitmap = bmp
+            oldBmp?.recycle()
+            if (st.protectedColors.isNotEmpty()) {
+                rebuildProtectedMaskAsync(st.protectedColors)
+            }
+            _uiState.update { s ->
+                s.copy(
+                    baseBitmap = bmp.asImageBitmap(),
+                    hasTransparentCutouts = baseTransparent != null,
+                    pickingDoubleMirrorColor = false,
+                    doubleMirrorYRange = null,
+                    areaSelection = if (yRange != null) null else s.areaSelection,
+                    draftAreaRect = if (yRange != null) null else s.draftAreaRect,
+                    measureText = null,
+                )
+            }
+            pushHistory("Doble espejo #${color.idx}", includeBase = true)
+            showToast("✓ Doble espejo #${color.idx} (${color.name}): ${res.leftMirroredCount} px ◀ | ${res.rightMirroredCount} px ▶$protNote", 3800)
+        }
     }
 
     fun dominantBgCandidateForArea(): Int {
@@ -4804,6 +4950,8 @@ class StudioViewModel : ViewModel() {
                 areaSelection = null,
                 draftAreaRect = null,
                 pickingAreaBgColor = false,
+                pickingDoubleMirrorColor = false,
+                doubleMirrorYRange = null,
                 showCaptureAreaPatternDialog = false,
                 areaTargetMode = AreaTargetMode.BASE_CANVAS,
                 areaDetectedLayerIds = emptyList(),
@@ -5298,6 +5446,9 @@ class StudioViewModel : ViewModel() {
                     draftAreaRect = if (leavingArea) null else st.draftAreaRect,
                     areaTargetMode = if (leavingArea) AreaTargetMode.BASE_CANVAS else st.areaTargetMode,
                     areaDetectedLayerIds = if (leavingArea) emptyList() else st.areaDetectedLayerIds,
+                    pickingAreaBgColor = if (leavingArea) false else st.pickingAreaBgColor,
+                    pickingDoubleMirrorColor = false,
+                    doubleMirrorYRange = null,
                     loupe = st.loupe.copy(active = false),
                     measureText = null,
                 )
@@ -5379,6 +5530,10 @@ class StudioViewModel : ViewModel() {
 
         if (st0.pickingAreaBgColor) {
             applyAreaStretchShrinkWithBgColor(color.idx)
+            return
+        }
+        if (st0.pickingDoubleMirrorColor) {
+            applyDoubleQuarterColorMirror(color.idx)
             return
         }
 

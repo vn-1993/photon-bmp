@@ -10,6 +10,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerId
@@ -21,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import com.example.engine.AreaSelectionRect
 import com.example.engine.BoxVectorObject
 import com.example.engine.CurveObj
+import com.example.engine.DoubleMirrorSides
 import com.example.engine.DrawTool
 import com.example.engine.HandleKind
 import com.example.engine.ImageOverlayObj
@@ -33,6 +38,7 @@ import com.example.studio.StudioUiState
 import com.example.studio.StudioViewModel
 import com.example.ui.theme.CanvasDotColor
 import com.example.ui.theme.PhotonAmber
+import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.PhotonEmerald
 import com.example.ui.theme.StudioBackground
 import kotlinx.coroutines.Job
@@ -50,6 +56,7 @@ private sealed interface ActiveDrag {
     data class Pan(val startScrX: Float, val startScrY: Float, val origPanX: Float, val origPanY: Float) : ActiveDrag
     data object Eyedropper : ActiveDrag
     data object ContourPick : ActiveDrag
+    data class DoubleMirrorPick(var lastImg: Vec2) : ActiveDrag
     data class Create(val startImg: Vec2) : ActiveDrag
     data class AreaDraw(val startImg: Vec2) : ActiveDrag
     data class AreaPendingMove(val rect: AreaSelectionRect, val startImg: Vec2, val startScr: Offset) : ActiveDrag
@@ -172,7 +179,10 @@ fun StudioCanvas(
                         return bestId
                     }
 
-                    when (st0.tool) {
+                    if (st0.pickingDoubleMirrorColor) {
+                        activeDrag = ActiveDrag.DoubleMirrorPick(startImg)
+                        viewModel.updatePointerHud(startImg.x, startImg.y, startScr.x, startScr.y, showLoupe = true)
+                    } else when (st0.tool) {
                         DrawTool.PAN -> {
                             activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
                         }
@@ -553,6 +563,10 @@ fun StudioCanvas(
                                 // El modal ya se abrió con el toque inicial; solo sigue la lupa
                                 viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = true)
                             }
+                            is ActiveDrag.DoubleMirrorPick -> {
+                                drag.lastImg = imgPt
+                                viewModel.updatePointerHud(imgPt.x, imgPt.y, scrPos.x, scrPos.y, showLoupe = true)
+                            }
                             is ActiveDrag.Create -> {
                                 viewModel.updateDraftObject(drag.startImg, imgPt, scrPos.x, scrPos.y)
                             }
@@ -754,6 +768,15 @@ fun StudioCanvas(
                             }
                             is ActiveDrag.RotateHandle,
                             is ActiveDrag.ScaleHandle -> viewModel.commitTransform()
+                            is ActiveDrag.DoubleMirrorPick -> {
+                                viewModel.hideLoupeAndMeasure()
+                                val pickedIdx = viewModel.sampleCompositeColorAt(finished.lastImg.x, finished.lastImg.y)
+                                if (pickedIdx != null) {
+                                    viewModel.applyDoubleQuarterColorMirror(pickedIdx)
+                                } else {
+                                    viewModel.showToast("Toca dentro del dibujo o elige un color de la barra")
+                                }
+                            }
                             else -> {
                                 // Con un relleno en dos toques pendiente, la lupa se queda visible
                                 // hasta confirmar (botón ✓ o Space) o cancelar el relleno.
@@ -813,10 +836,74 @@ fun StudioCanvas(
                 draftObject = state.draftObject,
                 palette = viewModel.palette,
                 zoom = state.zoom,
-                showGuides = state.showGuides,
+                showGuides = state.showGuides || state.pickingDoubleMirrorColor,
                 showFrame = true,
                 hasTransparentCutouts = state.hasTransparentCutouts,
             )
+
+            // Double Quarter Mirror visual guide overlay (Q2 -> Q1 cyan, Q3 -> Q4 amber)
+            if (state.pickingDoubleMirrorColor && state.canvasWidth >= 4 && state.canvasHeight > 0) {
+                val cw = state.canvasWidth
+                val ch = state.canvasHeight
+                val mid = cw / 2
+                val q1 = mid / 2
+                val q3 = mid + (cw - mid) / 2
+                val y0 = (state.doubleMirrorYRange?.first ?: 0).coerceIn(0, ch - 1).toFloat()
+                val y1 = (state.doubleMirrorYRange?.second ?: ch).coerceIn(y0.toInt() + 1, ch).toFloat()
+                val bandH = (y1 - y0).coerceAtLeast(1f)
+                val midY = y0 + bandH * 0.5f
+                val invZ = 1f / max(0.05f, state.zoom)
+                val doLeft = state.doubleMirrorSides == DoubleMirrorSides.BOTH || state.doubleMirrorSides == DoubleMirrorSides.LEFT_ONLY
+                val doRight = state.doubleMirrorSides == DoubleMirrorSides.BOTH || state.doubleMirrorSides == DoubleMirrorSides.RIGHT_ONLY
+                val arrowHalfW = 14f * density * invZ
+                val arrowHalfH = 10f * density * invZ
+                val arrowStroke = 2.6f * density * invZ
+
+                if (doLeft) {
+                    drawRect(
+                        color = PhotonCyan.copy(alpha = 0.14f),
+                        topLeft = Offset(q1.toFloat(), y0),
+                        size = Size((mid - q1).toFloat(), bandH),
+                    )
+                    drawRect(
+                        color = PhotonCyan.copy(alpha = 0.8f),
+                        topLeft = Offset(q1.toFloat(), y0),
+                        size = Size((mid - q1).toFloat(), bandH),
+                        style = Stroke(width = 1.6f * density * invZ),
+                    )
+                    val ax = q1.toFloat()
+                    drawLine(PhotonCyan, Offset(ax + arrowHalfW, midY), Offset(ax - arrowHalfW, midY), strokeWidth = arrowStroke)
+                    val head = Path().apply {
+                        moveTo(ax - arrowHalfW, midY)
+                        lineTo(ax - arrowHalfW + arrowHalfH, midY - arrowHalfH * 0.7f)
+                        lineTo(ax - arrowHalfW + arrowHalfH, midY + arrowHalfH * 0.7f)
+                        close()
+                    }
+                    drawPath(head, PhotonCyan)
+                }
+                if (doRight) {
+                    drawRect(
+                        color = PhotonAmber.copy(alpha = 0.14f),
+                        topLeft = Offset(mid.toFloat(), y0),
+                        size = Size((q3 - mid).toFloat(), bandH),
+                    )
+                    drawRect(
+                        color = PhotonAmber.copy(alpha = 0.8f),
+                        topLeft = Offset(mid.toFloat(), y0),
+                        size = Size((q3 - mid).toFloat(), bandH),
+                        style = Stroke(width = 1.6f * density * invZ),
+                    )
+                    val ax = q3.toFloat()
+                    drawLine(PhotonAmber, Offset(ax - arrowHalfW, midY), Offset(ax + arrowHalfW, midY), strokeWidth = arrowStroke)
+                    val head = Path().apply {
+                        moveTo(ax + arrowHalfW, midY)
+                        lineTo(ax + arrowHalfW - arrowHalfH, midY - arrowHalfH * 0.7f)
+                        lineTo(ax + arrowHalfW - arrowHalfH, midY + arrowHalfH * 0.7f)
+                        close()
+                    }
+                    drawPath(head, PhotonAmber)
+                }
+            }
         }
 
         // 2A. Cuadrícula de píxeles estilo MS Paint / Photoshop (visible al hacer zoom >= 5.5x)

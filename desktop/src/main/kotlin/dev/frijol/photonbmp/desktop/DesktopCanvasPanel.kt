@@ -57,11 +57,15 @@ interface DesktopCanvasHost {
     val protectedColors: Set<Int>
     val spaceHeld: Boolean
     val pickingAreaBgColor: Boolean
+    val pickingDoubleMirrorColor: Boolean
+    val doubleMirrorSides: DesktopDoubleMirrorSides
+    val doubleMirrorYRange: Pair<Int, Int>?
 
     fun nextObjectId(): Int
     fun sampleCompositeIndex(ix: Int, iy: Int): Int
     fun onEyedropperPick(idx: Int)
     fun onPickAreaBgColor(idx: Int?)
+    fun onPickDoubleMirrorColor(idx: Int)
     fun onContourPick(idx: Int)
     fun onObjectsCreated(created: List<DesktopVectorObject>, selectIds: Set<Int>, label: String)
     fun onObjectsReplaced(updated: List<DesktopVectorObject>, label: String, recordHistory: Boolean = true)
@@ -160,6 +164,13 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                 if (host.pickingAreaBgColor) {
                     val picked = if (ix in 0 until host.canvasW && iy in 0 until host.canvasH) host.sampleCompositeIndex(ix, iy) else null
                     if (picked != null) host.onPickAreaBgColor(picked)
+                    isDraggingTool = false
+                    repaint()
+                    return
+                }
+                if (host.pickingDoubleMirrorColor) {
+                    val picked = if (ix in 0 until host.canvasW && iy in 0 until host.canvasH) host.sampleCompositeIndex(ix, iy) else null
+                    if (picked != null) host.onPickDoubleMirrorColor(picked)
                     isDraggingTool = false
                     repaint()
                     return
@@ -436,7 +447,7 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
 
     fun updateCursorForTool() {
         cursor = when {
-            host.pickingAreaBgColor -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
+            host.pickingAreaBgColor || host.pickingDoubleMirrorColor -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
             host.spaceHeld || host.activeTool == DesktopTool.PAN -> Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             host.activeTool == DesktopTool.SELECT -> Cursor.getDefaultCursor()
             else -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
@@ -702,7 +713,7 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
         }
 
         // Guías Santoni (centro 50% rojo, cuartos 25% y 75% cyan)
-        if (host.showGuides) {
+        if (host.showGuides || host.pickingDoubleMirrorColor) {
             vp.stroke = BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(6f, 6f), 0f)
             vp.color = Color(239, 68, 68, 185)
             val midX = (panX + (host.canvasW / 2.0) * zoom).roundToInt()
@@ -712,6 +723,41 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
             val q3 = (panX + (host.canvasW * 0.75) * zoom).roundToInt()
             vp.drawLine(q1, y0, q1, y0 + dh)
             vp.drawLine(q3, y0, q3, y0 + dh)
+        }
+
+        // Zonas sombreadas y flechas vivas durante Doble Espejo por color
+        if (host.pickingDoubleMirrorColor && host.canvasW >= 4 && host.canvasH > 0) {
+            val mid = host.canvasW / 2
+            val q1i = mid / 2
+            val q3i = mid + (host.canvasW - mid) / 2
+            val by0 = (host.doubleMirrorYRange?.first ?: 0).coerceIn(0, host.canvasH - 1)
+            val by1 = (host.doubleMirrorYRange?.second ?: host.canvasH).coerceIn(by0 + 1, host.canvasH)
+            val sy0 = (panY + by0 * zoom).roundToInt()
+            val sh = max(2, ((by1 - by0) * zoom).roundToInt())
+            val midY = sy0 + sh / 2
+            val doLeft = host.doubleMirrorSides == DesktopDoubleMirrorSides.BOTH || host.doubleMirrorSides == DesktopDoubleMirrorSides.LEFT_ONLY
+            val doRight = host.doubleMirrorSides == DesktopDoubleMirrorSides.BOTH || host.doubleMirrorSides == DesktopDoubleMirrorSides.RIGHT_ONLY
+
+            vp.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            if (doLeft) {
+                val sxQ1 = (panX + q1i * zoom).roundToInt()
+                val sw = max(2, ((mid - q1i) * zoom).roundToInt())
+                vp.color = Color(56, 189, 248, 38); vp.fillRect(sxQ1, sy0, sw, sh)
+                vp.color = Color(56, 189, 248, 210); vp.stroke = BasicStroke(1.8f); vp.drawRect(sxQ1, sy0, sw, sh)
+                vp.stroke = BasicStroke(2.8f)
+                vp.drawLine(sxQ1 + 16, midY, sxQ1 - 16, midY)
+                vp.fillPolygon(intArrayOf(sxQ1 - 18, sxQ1 - 6, sxQ1 - 6), intArrayOf(midY, midY - 7, midY + 7), 3)
+            }
+            if (doRight) {
+                val sxMid = (panX + mid * zoom).roundToInt()
+                val sxQ3 = (panX + q3i * zoom).roundToInt()
+                val sw = max(2, ((q3i - mid) * zoom).roundToInt())
+                vp.color = Color(251, 191, 36, 38); vp.fillRect(sxMid, sy0, sw, sh)
+                vp.color = Color(251, 191, 36, 210); vp.stroke = BasicStroke(1.8f); vp.drawRect(sxMid, sy0, sw, sh)
+                vp.stroke = BasicStroke(2.8f)
+                vp.drawLine(sxQ3 - 16, midY, sxQ3 + 16, midY)
+                vp.fillPolygon(intArrayOf(sxQ3 + 18, sxQ3 + 6, sxQ3 + 6), intArrayOf(midY, midY - 7, midY + 7), 3)
+            }
         }
 
         // Manijas de selección
@@ -752,8 +798,24 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
             }
         }
 
-        // Aviso visual si está eligiendo color de fondo para Estirar / Achicar
-        if (host.pickingAreaBgColor) {
+        // Aviso visual si está eligiendo color de fondo para Estirar / Achicar o color para Doble Espejo
+        if (host.pickingDoubleMirrorColor) {
+            val mid = host.canvasW / 2
+            val q1i = mid / 2
+            val q3i = mid + (host.canvasW - mid) / 2
+            val bandTxt = host.doubleMirrorYRange?.let { " · Y:${it.first + 1}–${it.second}" } ?: ""
+            val msg = "Doble espejo (${q1i + 1}–$mid ◀ | ▶ ${mid + 1}–$q3i)$bandTxt: clic en la paleta o en el dibujo"
+            vp.font = Font("Segoe UI", Font.BOLD, 12)
+            val fm = vp.fontMetrics
+            val pw = fm.stringWidth(msg) + 26
+            val px = ((width - off) - pw) / 2
+            vp.color = Color(15, 23, 42, 238)
+            vp.fillRoundRect(px, 12, pw, 30, 10, 10)
+            vp.color = Color(56, 189, 248); vp.stroke = BasicStroke(1.8f)
+            vp.drawRoundRect(px, 12, pw, 30, 10, 10)
+            vp.color = Color(224, 242, 254)
+            vp.drawString(msg, px + 13, 31)
+        } else if (host.pickingAreaBgColor) {
             val msg = "Elige el color de fondo: clic en la paleta o en el dibujo"
             vp.font = Font("Segoe UI", Font.BOLD, 12)
             val fm = vp.fontMetrics
@@ -792,7 +854,7 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
 
         // Lupa flotante de precisión 6×
         val showLoupe = host.loupeEnabled && cursorScreen.first >= off && cursorScreen.second >= off &&
-            (host.activeTool == DesktopTool.EYEDROPPER || (isDraggingTool && host.activeTool in setOf(DesktopTool.FREEHAND, DesktopTool.LINE, DesktopTool.CURVE, DesktopTool.RECT, DesktopTool.ELLIPSE, DesktopTool.TRIANGLE)))
+            (host.activeTool == DesktopTool.EYEDROPPER || host.pickingAreaBgColor || host.pickingDoubleMirrorColor || (isDraggingTool && host.activeTool in setOf(DesktopTool.FREEHAND, DesktopTool.LINE, DesktopTool.CURVE, DesktopTool.RECT, DesktopTool.ELLIPSE, DesktopTool.TRIANGLE)))
         if (showLoupe) drawLoupe(vp, cursorScreen.first - off, cursorScreen.second - off)
 
         vp.dispose()
