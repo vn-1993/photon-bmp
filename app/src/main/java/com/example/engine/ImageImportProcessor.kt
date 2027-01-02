@@ -743,8 +743,8 @@ object ImageImportProcessor {
     }
 
     /**
-     * Resamples an [ImageOverlayObj] at its current (w x h) dimensions (clamped to max 128x128)
-     * into a reusable [StitchPattern].
+     * Resamples an [ImageOverlayObj] at its target dimensions (up to [PatternLimits.MAX_WIDTH] x [PatternLimits.MAX_HEIGHT],
+     * non-square allowed) into a reusable [StitchPattern].
      */
     fun overlayToStitchPattern(
         overlay: ImageOverlayObj,
@@ -754,35 +754,58 @@ object ImageImportProcessor {
         targetW: Int,
         targetH: Int,
     ): StitchPattern {
-        val outW = targetW.coerceIn(2, 128)
-        val outH = targetH.coerceIn(2, 128)
+        val outW = targetW.coerceIn(1, PatternLimits.MAX_WIDTH)
+        val outH = targetH.coerceIn(1, PatternLimits.MAX_HEIGHT)
         val srcW = overlay.srcWidth
         val srcH = overlay.srcHeight
         val idxBuf = ByteArray(outW * outH)
-        val maskBuf = ByteArray(outW * outH)
-        val distinctOpaque = LinkedHashSet<Int>()
         var hasTrans = false
+        for (i in 0 until minOf(overlay.transparentMask.size, srcW * srcH)) {
+            if (overlay.transparentMask[i].toInt() != 0) {
+                hasTrans = true
+                break
+            }
+        }
+        val maskBuf: ByteArray? = if (hasTrans) ByteArray(outW * outH) else null
+        val distinctOpaque = LinkedHashSet<Int>()
+        val trackDistinct = (outW.toLong() * outH.toLong()) <= 262_144L
+        var actualHasTrans = false
 
-        for (y in 0 until outH) {
-            val sy = ((y.toFloat() / outH) * srcH).toInt().coerceIn(0, srcH - 1)
-            val dstRow = y * outW
-            val srcRow = sy * srcW
-            for (x in 0 until outW) {
-                val sx = ((x.toFloat() / outW) * srcW).toInt().coerceIn(0, srcW - 1)
-                val sp = srcRow + sx
-                if (overlay.transparentMask[sp].toInt() != 0) {
-                    maskBuf[dstRow + x] = 1
-                    hasTrans = true
-                } else {
-                    val ci = overlay.colorIndices[sp].toInt() and 0xFF
-                    idxBuf[dstRow + x] = ci.toByte()
-                    distinctOpaque.add(ci)
+        if (outW == srcW && outH == srcH) {
+            System.arraycopy(overlay.colorIndices, 0, idxBuf, 0, minOf(idxBuf.size, overlay.colorIndices.size))
+            if (maskBuf != null) {
+                System.arraycopy(overlay.transparentMask, 0, maskBuf, 0, minOf(maskBuf.size, overlay.transparentMask.size))
+                actualHasTrans = true
+            }
+            if (trackDistinct) {
+                for (i in idxBuf.indices) {
+                    if (maskBuf != null && maskBuf[i].toInt() != 0) continue
+                    distinctOpaque.add(idxBuf[i].toInt() and 0xFF)
+                    if (distinctOpaque.size > 2) break
+                }
+            }
+        } else {
+            for (y in 0 until outH) {
+                val sy = ((y.toLong() * srcH) / outH).toInt().coerceIn(0, srcH - 1)
+                val dstRow = y * outW
+                val srcRow = sy * srcW
+                for (x in 0 until outW) {
+                    val sx = ((x.toLong() * srcW) / outW).toInt().coerceIn(0, srcW - 1)
+                    val sp = srcRow + sx
+                    if (maskBuf != null && overlay.transparentMask[sp].toInt() != 0) {
+                        maskBuf[dstRow + x] = 1
+                        actualHasTrans = true
+                    } else {
+                        val ci = overlay.colorIndices[sp].toInt() and 0xFF
+                        idxBuf[dstRow + x] = ci.toByte()
+                        if (trackDistinct && distinctOpaque.size <= 2) distinctOpaque.add(ci)
+                    }
                 }
             }
         }
 
-        // If the overlay has <= 2 opaque colors and no extra colors, store as a recolorable 2-color stitch!
-        return if (!hasTrans && distinctOpaque.size <= 2) {
+        // If small/medium overlay has <= 2 opaque colors, store as a recolorable 2-color stitch!
+        return if (trackDistinct && !actualHasTrans && distinctOpaque.size <= 2) {
             val c1 = distinctOpaque.firstOrNull() ?: 3
             val bits = ByteArray(outW * outH) { i ->
                 if ((idxBuf[i].toInt() and 0xFF) == c1) 1 else 0
@@ -797,7 +820,7 @@ object ImageImportProcessor {
                 isMultiColor = false,
                 transparentMask = null,
             )
-        } else if (hasTrans && distinctOpaque.size == 1) {
+        } else if (trackDistinct && actualHasTrans && distinctOpaque.size == 1 && maskBuf != null) {
             // Single visible color + transparent background -> 2-color stitch pattern (1 = shape, 0 = background)!
             val bits = ByteArray(outW * outH) { i ->
                 if (maskBuf[i].toInt() == 0) 1 else 0
@@ -821,7 +844,7 @@ object ImageImportProcessor {
                 height = outH,
                 cells = idxBuf,
                 isMultiColor = true,
-                transparentMask = if (hasTrans) maskBuf else null,
+                transparentMask = if (actualHasTrans) maskBuf else null,
             )
         }
     }

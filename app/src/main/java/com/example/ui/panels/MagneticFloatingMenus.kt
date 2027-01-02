@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
@@ -607,6 +608,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
     onPerfectionClick: () -> Unit = {},
     onVectorizeClick: () -> Unit = {},
     onCropClick: () -> Unit = {},
+    onRemoveKnitClick: () -> Unit = {},
     onEdgeCleanupClick: () -> Unit = {},
 ) {
     if (state.aligningOverlay != null) return
@@ -772,6 +774,7 @@ fun BoxScope.MagneticFloatingMenusOverlay(
             onPerfectionClick = { onToolsExpandedChange(false); onPerfectionClick() },
             onVectorizeClick = { onToolsExpandedChange(false); onVectorizeClick() },
             onCropClick = { onToolsExpandedChange(false); onCropClick() },
+            onRemoveKnitClick = { onToolsExpandedChange(false); onRemoveKnitClick() },
             onEdgeCleanupClick = { onToolsExpandedChange(false); onEdgeCleanupClick() },
             onShowHelp = { id ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -934,6 +937,7 @@ private fun BoxScope.FloatingToolsDock(
     onPerfectionClick: () -> Unit,
     onVectorizeClick: () -> Unit,
     onCropClick: () -> Unit,
+    onRemoveKnitClick: () -> Unit,
     onEdgeCleanupClick: () -> Unit,
     onShowHelp: (String) -> Unit,
     onToggleExpanded: () -> Unit,
@@ -972,6 +976,7 @@ private fun BoxScope.FloatingToolsDock(
             ActionFanItem("cleanup", "Refinar Bordes", "fab_tool_cleanup", Icons.Filled.AutoFixHigh, PhotonEmerald, onClick = onEdgeCleanupClick),
             ActionFanItem("vectorize", "Vectorizar", "fab_tool_vectorize", Icons.Filled.BorderOuter, PhotonCyan, onClick = onVectorizeClick),
             ActionFanItem("crop", "Recortar", "fab_tool_crop", Icons.Filled.Crop, PhotonCyan, onClick = onCropClick),
+            ActionFanItem("remove_knit", "Quitar pas/ag", "fab_tool_remove_knit", Icons.Filled.UnfoldLess, PhotonAmber, onClick = onRemoveKnitClick),
         )
     }
 

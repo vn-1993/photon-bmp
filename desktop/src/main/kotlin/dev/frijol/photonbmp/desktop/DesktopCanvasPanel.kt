@@ -56,10 +56,12 @@ interface DesktopCanvasHost {
     val activePatternFill: DesktopPatternFillSpec?
     val protectedColors: Set<Int>
     val spaceHeld: Boolean
+    val pickingAreaBgColor: Boolean
 
     fun nextObjectId(): Int
     fun sampleCompositeIndex(ix: Int, iy: Int): Int
     fun onEyedropperPick(idx: Int)
+    fun onPickAreaBgColor(idx: Int?)
     fun onContourPick(idx: Int)
     fun onObjectsCreated(created: List<DesktopVectorObject>, selectIds: Set<Int>, label: String)
     fun onObjectsReplaced(updated: List<DesktopVectorObject>, label: String, recordHistory: Boolean = true)
@@ -108,8 +110,14 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
     private var snapPreviewPt: DesktopVec2? = null
     private var dimHudText: String? = null
     private var dragMovedArea = false
+    private var dragAreaFrameMove = false
+    private var dragAreaResizeHandle: String? = null
+    private var dragOrigArea: DesktopAreaSelectionRect? = null
 
     private val overlayCache = LinkedHashMap<String, BufferedImage>()
+    private val patternTileCache = object : LinkedHashMap<String, BufferedImage>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BufferedImage>?): Boolean = size > 16
+    }
 
     init {
         isFocusable = true
@@ -149,6 +157,14 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                 dragStartImg = imgPt; dragLastImg = imgPt
                 isDraggingTool = true
 
+                if (host.pickingAreaBgColor) {
+                    val picked = if (ix in 0 until host.canvasW && iy in 0 until host.canvasH) host.sampleCompositeIndex(ix, iy) else null
+                    if (picked != null) host.onPickAreaBgColor(picked)
+                    isDraggingTool = false
+                    repaint()
+                    return
+                }
+
                 if (e.isAltDown || host.activeTool == DesktopTool.EYEDROPPER) {
                     if (ix in 0 until host.canvasW && iy in 0 until host.canvasH) {
                         host.onEyedropperPick(host.sampleCompositeIndex(ix, iy))
@@ -176,10 +192,25 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                     DesktopTool.SELECT -> handleSelectPress(imgPt, e.isControlDown)
                     DesktopTool.AREA_SELECT -> {
                         val area = host.areaSelection
-                        if (area != null && area.contains(imgPt.x, imgPt.y)) {
+                        dragMovedArea = false
+                        dragAreaFrameMove = false
+                        dragAreaResizeHandle = null
+                        dragOrigArea = null
+                        if (area != null && !area.confirmed) {
+                            val tol = (12.0 / zoom).toFloat().coerceAtLeast(2f)
+                            val hId = hitTestAreaHandle(area, imgPt, tol)
+                            if (hId != null) {
+                                dragAreaResizeHandle = hId
+                                dragOrigArea = area
+                            } else if (area.contains(imgPt.x, imgPt.y)) {
+                                dragAreaFrameMove = true
+                                dragOrigArea = area
+                            } else {
+                                draftAreaRect = null
+                            }
+                        } else if (area != null && area.confirmed && area.contains(imgPt.x, imgPt.y)) {
                             dragMovedArea = true
                         } else {
-                            dragMovedArea = false
                             draftAreaRect = null
                         }
                     }
@@ -240,7 +271,25 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                 when (host.activeTool) {
                     DesktopTool.SELECT -> handleSelectDrag(imgPt, snap)
                     DesktopTool.AREA_SELECT -> {
-                        if (dragMovedArea) {
+                        val orig = dragOrigArea
+                        val rh = dragAreaResizeHandle
+                        if (rh != null && orig != null) {
+                            var l = orig.x; var t = orig.y; var r = orig.right; var b = orig.bottom
+                            if ('w' in rh) l = ix.coerceIn(0, r - 2)
+                            if ('e' in rh) r = ix.coerceIn(l + 2, host.canvasW)
+                            if ('n' in rh) t = iy.coerceIn(0, b - 2)
+                            if ('s' in rh) b = iy.coerceIn(t + 2, host.canvasH)
+                            val updated = orig.copy(x = l, y = t, width = r - l, height = b - t, confirmed = false)
+                            draftAreaRect = updated
+                            dimHudText = "↔${updated.width} ag × ↕${updated.height} pas"
+                        } else if (dragAreaFrameMove && orig != null) {
+                            val dx = (imgPt.x - dragStartImg.x).roundToInt()
+                            val dy = (imgPt.y - dragStartImg.y).roundToInt()
+                            val nx = (orig.x + dx).coerceIn(0, (host.canvasW - orig.width).coerceAtLeast(0))
+                            val ny = (orig.y + dy).coerceIn(0, (host.canvasH - orig.height).coerceAtLeast(0))
+                            draftAreaRect = orig.copy(x = nx, y = ny, confirmed = false)
+                            dimHudText = "Marco ($nx, $ny)"
+                        } else if (dragMovedArea) {
                             val dx = (imgPt.x - dragStartImg.x).roundToInt()
                             val dy = (imgPt.y - dragStartImg.y).roundToInt()
                             dimHudText = "Mover área Δ$dx, Δ$dy"
@@ -329,7 +378,13 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                         dimHudText = null
                     }
                     DesktopTool.AREA_SELECT -> {
-                        if (dragMovedArea) {
+                        if (dragAreaResizeHandle != null || dragAreaFrameMove) {
+                            draftAreaRect?.let { host.onAreaSelectionChanged(it.copy(confirmed = false)) }
+                            draftAreaRect = null
+                            dragAreaResizeHandle = null
+                            dragAreaFrameMove = false
+                            dragOrigArea = null
+                        } else if (dragMovedArea) {
                             val area = host.areaSelection
                             val dx = (dragLastImg.x - dragStartImg.x).roundToInt()
                             val dy = (dragLastImg.y - dragStartImg.y).roundToInt()
@@ -338,7 +393,7 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
                             }
                             dragMovedArea = false
                         } else {
-                            host.onAreaSelectionChanged(draftAreaRect)
+                            host.onAreaSelectionChanged(draftAreaRect?.copy(confirmed = false))
                             draftAreaRect = null
                         }
                         dimHudText = null
@@ -381,6 +436,7 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
 
     fun updateCursorForTool() {
         cursor = when {
+            host.pickingAreaBgColor -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
             host.spaceHeld || host.activeTool == DesktopTool.PAN -> Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             host.activeTool == DesktopTool.SELECT -> Cursor.getDefaultCursor()
             else -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
@@ -422,6 +478,25 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
 
     fun clearOverlayCache() {
         overlayCache.clear()
+        patternTileCache.clear()
+    }
+
+    private fun hitTestAreaHandle(area: DesktopAreaSelectionRect, imgPt: DesktopVec2, tol: Float): String? {
+        val l = area.x.toFloat(); val t = area.y.toFloat()
+        val r = area.right.toFloat(); val b = area.bottom.toFloat()
+        val mx = (l + r) / 2f; val my = (t + b) / 2f
+        val pts = listOf(
+            "nw" to (l to t), "n" to (mx to t), "ne" to (r to t),
+            "e" to (r to my), "se" to (r to b), "s" to (mx to b),
+            "sw" to (l to b), "w" to (l to my),
+        )
+        var best: String? = null
+        var bestD = tol.toDouble()
+        for ((id, p) in pts) {
+            val d = hypot((imgPt.x - p.first).toDouble(), (imgPt.y - p.second).toDouble())
+            if (d <= bestD) { bestD = d; best = id }
+        }
+        return best
     }
 
     private fun screenToImg(sx: Int, sy: Int): Pair<Int, Int> {
@@ -657,13 +732,39 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
         if (area != null) {
             val ax = (panX + area.x * zoom).roundToInt(); val ay = (panY + area.y * zoom).roundToInt()
             val aw = (area.width * zoom).roundToInt(); val ah = (area.height * zoom).roundToInt()
-            vp.color = Color(56, 189, 248, 32); vp.fillRect(ax, ay, aw, ah)
-            vp.color = Color(56, 189, 248)
-            vp.stroke = BasicStroke(1.8f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 6f, floatArrayOf(6f, 4f), 0f)
+            val confirmed = area.confirmed && draftAreaRect == null
+            val col = if (confirmed) Color(16, 185, 129) else Color(56, 189, 248)
+            vp.color = Color(col.red, col.green, col.blue, 34); vp.fillRect(ax, ay, aw, ah)
+            vp.color = col
+            vp.stroke = if (confirmed) BasicStroke(2.4f) else BasicStroke(1.8f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 6f, floatArrayOf(6f, 4f), 0f)
             vp.drawRect(ax, ay, aw, ah)
-            vp.fillRoundRect(ax, max(4, ay - 22), 118, 18, 6, 6)
+            val badge = if (confirmed) "✓ ${area.width}×${area.height}" else "↔${area.width} × ↕${area.height}"
+            vp.fillRoundRect(ax, max(4, ay - 22), if (confirmed) 128 else 118, 18, 6, 6)
             vp.color = Color(12, 18, 28); vp.font = Font("Consolas", Font.BOLD, 10)
-            vp.drawString("↔${area.width} × ↕${area.height}", ax + 6, max(16, ay - 9))
+            vp.drawString(badge, ax + 6, max(16, ay - 9))
+            if (!confirmed) {
+                val mx = ax + aw / 2; val my = ay + ah / 2
+                val handles = listOf(ax to ay, mx to ay, ax + aw to ay, ax + aw to my, ax + aw to ay + ah, mx to ay + ah, ax to ay + ah, ax to my)
+                for ((hx, hy) in handles) {
+                    vp.color = Color.WHITE; vp.fillOval(hx - 4, hy - 4, 8, 8)
+                    vp.color = col; vp.stroke = BasicStroke(1.5f); vp.drawOval(hx - 4, hy - 4, 8, 8)
+                }
+            }
+        }
+
+        // Aviso visual si está eligiendo color de fondo para Estirar / Achicar
+        if (host.pickingAreaBgColor) {
+            val msg = "Elige el color de fondo: clic en la paleta o en el dibujo"
+            vp.font = Font("Segoe UI", Font.BOLD, 12)
+            val fm = vp.fontMetrics
+            val pw = fm.stringWidth(msg) + 26
+            val px = ((width - off) - pw) / 2
+            vp.color = Color(15, 23, 42, 235)
+            vp.fillRoundRect(px, 12, pw, 30, 10, 10)
+            vp.color = Color(251, 191, 36); vp.stroke = BasicStroke(1.8f)
+            vp.drawRoundRect(px, 12, pw, 30, 10, 10)
+            vp.color = Color(254, 243, 199)
+            vp.drawString(msg, px + 13, 31)
         }
 
         // Marquesina de multi-selección
@@ -707,7 +808,10 @@ class DesktopCanvasPanel(private val host: DesktopCanvasHost) : JPanel() {
         val sw = max(1f, (o.strokeWidth * zoom).toFloat())
         val stroke = BasicStroke(sw, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
         val paint = o.patternFill?.let { spec ->
-            val tile = spec.pattern.toTileBufferedImage(host.palette, spec.color1Idx, spec.color2Idx, spec.transparentBg)
+            val pKey = "${spec.pattern.id}:${spec.pattern.fastContentHash()}:${spec.color1Idx}:${spec.color2Idx}:${spec.transparentBg}"
+            val tile = patternTileCache.getOrPut(pKey) {
+                spec.pattern.toPreviewBufferedImage(host.palette, spec.color1Idx, spec.color2Idx, spec.transparentBg, maxDim = 1024)
+            }
             val tw = max(1.0, spec.pattern.width * zoom)
             val th = max(1.0, spec.pattern.height * zoom)
             TexturePaint(tile, Rectangle2D.Double(panX, panY, tw, th))

@@ -21,6 +21,7 @@ data class AreaSelectionRect(
     val cutOriginal: Boolean = false,
     val keepOnlyColorIdx: Int? = null,
     val detectedColors: List<Int> = emptyList(),
+    val confirmed: Boolean = false,
 ) {
     val right: Int get() = x + width
     val bottom: Int get() = y + height
@@ -216,4 +217,128 @@ object AreaSelectionEngine {
         }
         return cutCount
     }
+
+    /**
+     * Fills the pixels inside [rect] on [baseIdx] with [bgColorIdx] (clearing [baseTransparent]
+     * inside the rect). If [bgColorIdx] is null, delegates to [cutAreaToTransparent].
+     * Respects [protectedColors] and [rect.keepOnlyColorIdx].
+     */
+    fun fillAreaWithColor(
+        baseIdx: ByteArray,
+        baseTransparent: BooleanArray?,
+        canvasW: Int,
+        canvasH: Int,
+        rect: AreaSelectionRect,
+        bgColorIdx: Int?,
+        protectedColors: Set<Int> = emptySet(),
+    ): Int {
+        if (bgColorIdx == null) {
+            return if (baseTransparent != null) {
+                cutAreaToTransparent(baseIdx, baseTransparent, canvasW, canvasH, rect, protectedColors)
+            } else {
+                0
+            }
+        }
+        val x0 = rect.x.coerceIn(0, (canvasW - 1).coerceAtLeast(0))
+        val y0 = rect.y.coerceIn(0, (canvasH - 1).coerceAtLeast(0))
+        val x1 = rect.right.coerceIn(x0 + 1, canvasW.coerceAtLeast(x0 + 1))
+        val y1 = rect.bottom.coerceIn(y0 + 1, canvasH.coerceAtLeast(y0 + 1))
+        val keepOnly = rect.keepOnlyColorIdx
+        val targetByte = (bgColorIdx and 0xFF).toByte()
+        var changed = 0
+
+        for (y in y0 until y1) {
+            val row = y * canvasW
+            for (x in x0 until x1) {
+                val pos = row + x
+                if (pos !in baseIdx.indices) continue
+                val curIdx = baseIdx[pos].toInt() and 0xFF
+                if (curIdx in protectedColors) continue
+                if (keepOnly != null && curIdx != keepOnly) continue
+                baseIdx[pos] = targetByte
+                if (baseTransparent != null && pos in baseTransparent.indices) {
+                    baseTransparent[pos] = false
+                }
+                changed++
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Converts extracted area pixels directly into a [StitchPattern] with NO 128×128 limit
+     * and NO forced 1:1 aspect ratio (supports huge patterns like 1440×6000).
+     * Omits [StitchPattern.transparentMask] when all pixels are opaque to save 50% RAM.
+     */
+    fun extractedToStitchPattern(
+        extracted: ExtractedAreaPixels,
+        patternId: String,
+        containerId: String,
+        name: String,
+        targetW: Int = extracted.width,
+        targetH: Int = extracted.height,
+    ): StitchPattern {
+        val outW = targetW.coerceIn(1, PatternLimits.MAX_WIDTH)
+        val outH = targetH.coerceIn(1, PatternLimits.MAX_HEIGHT)
+        val srcW = extracted.width.coerceAtLeast(1)
+        val srcH = extracted.height.coerceAtLeast(1)
+
+        var anyTrans = false
+        for (i in 0 until minOf(extracted.transparentMask.size, srcW * srcH)) {
+            if (extracted.transparentMask[i].toInt() != 0) {
+                anyTrans = true
+                break
+            }
+        }
+
+        val cells: ByteArray
+        val mask: ByteArray?
+        if (outW == srcW && outH == srcH) {
+            cells = extracted.colorIndices.copyOf(outW * outH)
+            mask = if (anyTrans) extracted.transparentMask.copyOf(outW * outH) else null
+        } else {
+            cells = ByteArray(outW * outH)
+            mask = if (anyTrans) ByteArray(outW * outH) else null
+            var actualTrans = false
+            for (y in 0 until outH) {
+                val sy = ((y.toLong() * srcH) / outH).toInt().coerceIn(0, srcH - 1)
+                val srcRow = sy * srcW
+                val dstRow = y * outW
+                for (x in 0 until outW) {
+                    val sx = ((x.toLong() * srcW) / outW).toInt().coerceIn(0, srcW - 1)
+                    val sp = srcRow + sx
+                    val dp = dstRow + x
+                    cells[dp] = extracted.colorIndices[sp]
+                    if (mask != null && extracted.transparentMask[sp].toInt() != 0) {
+                        mask[dp] = 1
+                        actualTrans = true
+                    }
+                }
+            }
+            if (mask != null && !actualTrans) {
+                return StitchPattern(
+                    id = patternId,
+                    containerId = containerId,
+                    name = name,
+                    width = outW,
+                    height = outH,
+                    cells = cells,
+                    isMultiColor = true,
+                    transparentMask = null,
+                )
+            }
+        }
+
+        return StitchPattern(
+            id = patternId,
+            containerId = containerId,
+            name = name,
+            width = outW,
+            height = outH,
+            cells = cells,
+            isMultiColor = true,
+            transparentMask = mask,
+        )
+    }
 }
+

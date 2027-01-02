@@ -64,10 +64,11 @@ fun BoxScope.ShapeConfirmOverlay(
     endPadding: Dp = 74.dp,
     applyStatusBarPadding: Boolean = true,
 ) {
+    if (state.pickingAreaBgColor) return
     val pendingObj = state.pendingConfirmObject
     val area = state.areaSelection
     val dimPair = state.persistentNeedlesCourses
-    val showConfirm = pendingObj != null || area != null
+    val showConfirm = pendingObj != null || (area != null && !area.confirmed)
     if (!showConfirm && dimPair == null) return
     val join = state.pendingCurveJoin
     val agLabel = tr("ag")

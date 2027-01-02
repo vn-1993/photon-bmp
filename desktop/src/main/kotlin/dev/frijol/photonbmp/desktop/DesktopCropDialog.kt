@@ -122,6 +122,144 @@ object DesktopCropEngine {
         }
         return DesktopCourseStats(global.count { it }, maxRow, busiestY)
     }
+
+    fun computeRemovedIndices(
+        totalLen: Int,
+        start: Int,
+        endExclusive: Int,
+        count: Int,
+        mode: DesktopKnitRemoveMode,
+    ): BooleanArray {
+        val len = max(0, totalLen)
+        val removed = BooleanArray(len)
+        val maxRemovable = (len - 2).coerceAtLeast(0)
+        if (maxRemovable <= 0 || count <= 0) return removed
+
+        when (mode) {
+            DesktopKnitRemoveMode.CONTIGUOUS_RANGE -> {
+                val safeStart = start.coerceIn(0, (len - 1).coerceAtLeast(0))
+                val actual = count.coerceIn(0, min(maxRemovable, len - safeStart))
+                for (i in safeStart until safeStart + actual) removed[i] = true
+            }
+            DesktopKnitRemoveMode.EVENLY_DISTRIBUTED -> {
+                val safeStart = start.coerceIn(0, (len - 1).coerceAtLeast(0))
+                val safeEnd = endExclusive.coerceIn(safeStart + 1, len)
+                val span = safeEnd - safeStart
+                val actual = count.coerceIn(0, min(maxRemovable, span))
+                if (actual <= 0) return removed
+                var marked = 0
+                for (i in 0 until actual) {
+                    var pos = safeStart + (((i + 0.5) * span) / actual).toInt().coerceIn(0, span - 1)
+                    if (removed[pos]) {
+                        var found = -1
+                        var off = 1
+                        while (off < span) {
+                            val right = pos + off
+                            if (right < safeEnd && !removed[right]) { found = right; break }
+                            val left = pos - off
+                            if (left >= safeStart && !removed[left]) { found = left; break }
+                            off++
+                        }
+                        if (found < 0) continue
+                        pos = found
+                    }
+                    removed[pos] = true
+                    marked++
+                }
+                if (marked < actual) {
+                    for (pos in safeStart until safeEnd) {
+                        if (!removed[pos]) {
+                            removed[pos] = true
+                            marked++
+                            if (marked >= actual) break
+                        }
+                    }
+                }
+            }
+        }
+        return removed
+    }
+
+    fun removeCoursesOrNeedles(
+        src: ByteArray,
+        srcW: Int,
+        srcH: Int,
+        axis: DesktopKnitRemoveAxis,
+        start: Int,
+        endExclusive: Int,
+        count: Int,
+        mode: DesktopKnitRemoveMode,
+    ): DesktopKnitRemoveResult {
+        if (srcW <= 0 || srcH <= 0 || src.size != srcW * srcH) {
+            return DesktopKnitRemoveResult(src.copyOf(), srcW, srcH, 0)
+        }
+        val totalLen = if (axis == DesktopKnitRemoveAxis.COURSES_Y) srcH else srcW
+        val removedFlags = computeRemovedIndices(totalLen, start, endExclusive, count, mode)
+        var removedCount = 0
+        for (b in removedFlags) if (b) removedCount++
+        if (removedCount == 0) {
+            return DesktopKnitRemoveResult(src.copyOf(), srcW, srcH, 0)
+        }
+        return if (axis == DesktopKnitRemoveAxis.COURSES_Y) {
+            val newH = srcH - removedCount
+            val out = ByteArray(srcW * newH)
+            var dstY = 0
+            for (y in 0 until srcH) {
+                if (removedFlags[y]) continue
+                System.arraycopy(src, y * srcW, out, dstY * srcW, srcW)
+                dstY++
+            }
+            DesktopKnitRemoveResult(out, srcW, newH, removedCount)
+        } else {
+            val newW = srcW - removedCount
+            val keepX = IntArray(newW)
+            var kx = 0
+            for (x in 0 until srcW) if (!removedFlags[x]) keepX[kx++] = x
+            val out = ByteArray(newW * srcH)
+            for (y in 0 until srcH) {
+                val srcOff = y * srcW
+                val dstOff = y * newW
+                for (dx in 0 until newW) {
+                    out[dstOff + dx] = src[srcOff + keepX[dx]]
+                }
+            }
+            DesktopKnitRemoveResult(out, newW, srcH, removedCount)
+        }
+    }
+}
+
+enum class DesktopKnitRemoveAxis {
+    COURSES_Y,
+    NEEDLES_X,
+}
+
+enum class DesktopKnitRemoveMode {
+    CONTIGUOUS_RANGE,
+    EVENLY_DISTRIBUTED,
+}
+
+data class DesktopKnitRemoveResult(
+    val indices: ByteArray,
+    val newWidth: Int,
+    val newHeight: Int,
+    val removedCount: Int,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DesktopKnitRemoveResult) return false
+        return newWidth == other.newWidth &&
+            newHeight == other.newHeight &&
+            removedCount == other.removedCount &&
+            indices.contentEquals(other.indices)
+    }
+
+    override fun hashCode(): Int {
+        var r = indices.contentHashCode()
+        r = 31 * r + newWidth
+        r = 31 * r + newHeight
+        r = 31 * r + removedCount
+        return r
+    }
 }
 
 /**

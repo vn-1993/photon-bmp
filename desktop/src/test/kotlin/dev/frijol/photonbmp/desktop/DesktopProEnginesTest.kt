@@ -231,4 +231,62 @@ class DesktopProEnginesTest {
         assertEquals("文件", DesktopI18n.translate("Archivo", DesktopLanguage.ZH))
         assertEquals("Archivo", DesktopI18n.translate("Archivo", DesktopLanguage.ES))
     }
+
+    @Test
+    fun areaFillAndHugeNonSquarePatternGzipRoundTrip() {
+        val w = 10; val h = 10
+        val buf = ByteArray(w * h) { 11 }
+        buf[3 * w + 3] = 4 // protected
+        val rect = DesktopAreaSelectionRect(2, 2, 4, 4, confirmed = true)
+        val changed = DesktopAreaSelectionEngine.fillAreaWithColor(buf, null, w, h, rect, bgColorIdx = 9, protectedColors = setOf(4))
+        assertEquals(15, changed)
+        assertEquals(4, buf[3 * w + 3].toInt() and 0xFF)
+        assertEquals(9, buf[2 * w + 2].toInt() and 0xFF)
+
+        // Large non-square pattern (> 65_536 cells -> triggers GZIP binary file storage!)
+        val pw = 320; val ph = 640 // 204_800 cells
+        val cells = ByteArray(pw * ph) { i -> ((i / pw + i % pw) % 12 + 1).toByte() }
+        val ext = DesktopExtractedAreaPixels(pw, ph, ByteArray(0), emptyList(), cells, ByteArray(pw * ph), pw * ph)
+        val pat = DesktopAreaSelectionEngine.extractedToStitchPattern(ext, "pat_large_gzip", "c_320x640", "Panel Grande", pw, ph)
+        assertEquals(320, pat.width)
+        assertEquals(640, pat.height)
+        assertNull(pat.transparentMask)
+
+        val tmpDir = Files.createTempDirectory("photon_pat_gz_test").toFile()
+        val storeFile = java.io.File(tmpDir, "patterns.properties")
+        try {
+            val cont = DesktopPatternContainer("c_320x640", "320×640", 320, 640, false)
+            DesktopPatternStore.save(DesktopDefaultPatterns.defaultContainers() + cont, DesktopDefaultPatterns.starterPatterns() + pat, storeFile)
+            val gzFile = java.io.File(tmpDir, "patterns_bin/pat_large_gzip.cells.gz")
+            assertTrue("Expected GZIP file at ${gzFile.path}", gzFile.exists() && gzFile.length() > 0)
+            val (_, loadedPats) = DesktopPatternStore.load(storeFile)
+            val back = loadedPats.first { it.id == "pat_large_gzip" }
+            assertEquals(320, back.width)
+            assertEquals(640, back.height)
+            assertArrayEquals(pat.cells, back.cells)
+            val preview = back.toPreviewBufferedImage(DesktopPalette.buildMasterPalette(null), 1, 4, false, maxDim = 256)
+            assertEquals(256, preview.height)
+            assertEquals(128, preview.width)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun desktopCropEngine_removeCoursesAndNeedles_worksAndKeepsMinFloor() {
+        val w = 8; val h = 10
+        val rows = ByteArray(w * h) { i -> (i / w).toByte() }
+        val rY = DesktopCropEngine.removeCoursesOrNeedles(rows, w, h, DesktopKnitRemoveAxis.COURSES_Y, 2, 10, 3, DesktopKnitRemoveMode.CONTIGUOUS_RANGE)
+        assertEquals(8, rY.newWidth)
+        assertEquals(7, rY.newHeight)
+        assertEquals(5, rY.indices[2 * w].toInt() and 0xFF) // row 5 shifted into position 2
+
+        val rDistX = DesktopCropEngine.removeCoursesOrNeedles(rows, w, h, DesktopKnitRemoveAxis.NEEDLES_X, 0, w, 3, DesktopKnitRemoveMode.EVENLY_DISTRIBUTED)
+        assertEquals(5, rDistX.newWidth)
+        assertEquals(10, rDistX.newHeight)
+        assertEquals(3, rDistX.removedCount)
+
+        val rFloor = DesktopCropEngine.removeCoursesOrNeedles(rows, w, h, DesktopKnitRemoveAxis.COURSES_Y, 0, h, 500, DesktopKnitRemoveMode.CONTIGUOUS_RANGE)
+        assertEquals(2, rFloor.newHeight)
+    }
 }

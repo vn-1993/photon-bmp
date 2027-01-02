@@ -2,6 +2,18 @@ package com.example.engine
 
 import android.graphics.Bitmap
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Límites seguros y umbrales de almacenamiento para patterns (preparado para patrones gigantes como 1440×6000).
+ */
+object PatternLimits {
+    const val MAX_WIDTH = 8192
+    const val MAX_HEIGHT = 16384
+    const val MAX_GRID_EDITOR_DIM = 128
+    const val BINARY_STORAGE_THRESHOLD = 65_536
+}
 
 enum class PatternViewMode {
     DETAILED,
@@ -44,6 +56,38 @@ data class StitchPattern(
     val defaultColor2Idx: Int? = null,
     val savedTransparentBg: Boolean = false,
 ) {
+    fun fastContentHash(): Int {
+        val sz = cells.size
+        var h = width * 31 + height
+        h = 31 * h + sz
+        h = 31 * h + if (isMultiColor) 1 else 0
+        h = 31 * h + (transparentMask?.size ?: 0)
+        if (sz <= 4096) {
+            h = 31 * h + cells.contentHashCode()
+        } else {
+            val step = max(1, sz / 512)
+            var i = 0
+            while (i < sz) {
+                h = 31 * h + cells[i].toInt()
+                i += step
+            }
+            h = 31 * h + cells[sz - 1].toInt()
+            transparentMask?.let { m ->
+                val ms = m.size
+                if (ms > 0) {
+                    val mStep = max(1, ms / 128)
+                    var j = 0
+                    while (j < ms) {
+                        h = 31 * h + m[j].toInt()
+                        j += mStep
+                    }
+                    h = 31 * h + m[ms - 1].toInt()
+                }
+            }
+        }
+        return h
+    }
+
     fun sampleColorIndex(
         x: Int,
         y: Int,
@@ -76,24 +120,59 @@ data class StitchPattern(
         color1Idx: Int,
         color2Idx: Int,
         transparentBg: Boolean,
+    ): Bitmap = toPreviewBitmap(
+        palette = palette,
+        color1Idx = color1Idx,
+        color2Idx = color2Idx,
+        transparentBg = transparentBg,
+        maxDim = max(width, height).coerceAtLeast(1),
+    )
+
+    /**
+     * Genera un Bitmap de vista previa / textura seguro en memoria (preservando proporción exacta).
+     * Evita crashes OOM / `GL_MAX_TEXTURE_SIZE` con patterns gigantes como 1440×6000.
+     */
+    fun toPreviewBitmap(
+        palette: ByteArray,
+        color1Idx: Int,
+        color2Idx: Int,
+        transparentBg: Boolean = false,
+        maxDim: Int = 256,
     ): Bitmap {
-        val pixels = IntArray(width * height)
-        for (y in 0 until height) {
-            val row = y * width
-            for (x in 0 until width) {
-                val ci = sampleColorIndex(x, y, color1Idx, color2Idx, transparentBg)
+        val safeW = width.coerceAtLeast(1)
+        val safeH = height.coerceAtLeast(1)
+        val limit = maxDim.coerceAtLeast(1)
+        val outW: Int
+        val outH: Int
+        if (safeW <= limit && safeH <= limit) {
+            outW = safeW
+            outH = safeH
+        } else if (safeW >= safeH) {
+            outW = limit
+            outH = ((safeH.toDouble() * limit) / safeW).roundToInt().coerceIn(1, limit)
+        } else {
+            outH = limit
+            outW = ((safeW.toDouble() * limit) / safeH).roundToInt().coerceIn(1, limit)
+        }
+        val pixels = IntArray(outW * outH)
+        for (y in 0 until outH) {
+            val sy = ((y.toLong() * safeH) / outH).toInt().coerceIn(0, safeH - 1)
+            val row = y * outW
+            for (x in 0 until outW) {
+                val sx = ((x.toLong() * safeW) / outW).toInt().coerceIn(0, safeW - 1)
+                val ci = sampleColorIndex(sx, sy, color1Idx, color2Idx, transparentBg)
                 pixels[row + x] = if (ci == null) {
                     0x00000000
                 } else {
                     val o = (ci and 0xFF) * 3
-                    val r = palette[o].toInt() and 0xFF
-                    val g = palette[o + 1].toInt() and 0xFF
-                    val b = palette[o + 2].toInt() and 0xFF
+                    val r = if (o + 2 < palette.size) palette[o].toInt() and 0xFF else 0
+                    val g = if (o + 2 < palette.size) palette[o + 1].toInt() and 0xFF else 0
+                    val b = if (o + 2 < palette.size) palette[o + 2].toInt() and 0xFF else 0
                     (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
         }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -119,9 +198,8 @@ data class StitchPattern(
         r = 31 * r + name.hashCode()
         r = 31 * r + width
         r = 31 * r + height
-        r = 31 * r + cells.contentHashCode()
+        r = 31 * r + fastContentHash()
         r = 31 * r + isMultiColor.hashCode()
-        r = 31 * r + (transparentMask?.contentHashCode() ?: 0)
         r = 31 * r + (defaultColor1Idx ?: -1)
         r = 31 * r + (defaultColor2Idx ?: -1)
         r = 31 * r + savedTransparentBg.hashCode()

@@ -1274,16 +1274,17 @@ fun SaveOverlayToPatternDialog(
     viewModel: StudioViewModel,
 ) {
     val overlay = state.saveOverlayCandidate ?: return
-    val defaultW = abs(overlay.w).roundToInt().coerceIn(2, 128)
-    val defaultH = abs(overlay.h).roundToInt().coerceIn(2, 128)
+    val defaultW = abs(overlay.w).roundToInt().coerceIn(1, com.example.engine.PatternLimits.MAX_WIDTH)
+    val defaultH = abs(overlay.h).roundToInt().coerceIn(1, com.example.engine.PatternLimits.MAX_HEIGHT)
 
     var nameText by remember(overlay.id) { mutableStateOf(overlay.name) }
     var wText by remember(overlay.id) { mutableStateOf(defaultW.toString()) }
     var hText by remember(overlay.id) { mutableStateOf(defaultH.toString()) }
 
-    val parsedW = (wText.toIntOrNull() ?: defaultW).coerceIn(2, 128)
-    val parsedH = (hText.toIntOrNull() ?: defaultH).coerceIn(2, 128)
+    val parsedW = (wText.toIntOrNull() ?: defaultW).coerceIn(1, com.example.engine.PatternLimits.MAX_WIDTH)
+    val parsedH = (hText.toIntOrNull() ?: defaultH).coerceIn(1, com.example.engine.PatternLimits.MAX_HEIGHT)
     val matchingContainer = state.containers.firstOrNull { it.width == parsedW && it.height == parsedH }
+    val isHuge = parsedW.toLong() * parsedH.toLong() > com.example.engine.PatternLimits.BINARY_STORAGE_THRESHOLD
 
     AlertDialog(
         onDismissRequest = { viewModel.dismissSaveOverlayToPattern() },
@@ -1308,16 +1309,16 @@ fun SaveOverlayToPatternDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = wText,
-                        onValueChange = { wText = it.filter(Char::isDigit).take(3) },
-                        label = { Text(tr("Ancho (2-128)")) },
+                        onValueChange = { wText = it.filter(Char::isDigit).take(5) },
+                        label = { Text(tr("Ancho (ag)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
                         value = hText,
-                        onValueChange = { hText = it.filter(Char::isDigit).take(3) },
-                        label = { Text(tr("Alto (2-128)")) },
+                        onValueChange = { hText = it.filter(Char::isDigit).take(5) },
+                        label = { Text(tr("Alto (pas)")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
@@ -1332,10 +1333,15 @@ fun SaveOverlayToPatternDialog(
                     ),
                 ) {
                     Text(
-                        text = if (matchingContainer != null) {
-                            "${tr("Se guardará en el contenedor existente")}: ${matchingContainer.name}"
-                        } else {
-                            "${tr("Se creará un contenedor nuevo")}: ${parsedW}×${parsedH}"
+                        text = buildString {
+                            append(
+                                if (matchingContainer != null) {
+                                    "${tr("Se guardará en el contenedor existente")}: ${matchingContainer.name}"
+                                } else {
+                                    "${tr("Se creará un contenedor nuevo")}: ${parsedW}×${parsedH}"
+                                }
+                            )
+                            if (isHuge) append("\n${tr("Almacenamiento GZIP optimizado (sin límite 128×128 ni 1:1)")}")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (matchingContainer != null) PhotonCyan else PhotonEmerald,
@@ -1358,6 +1364,115 @@ fun SaveOverlayToPatternDialog(
         },
         dismissButton = {
             TextButton(onClick = { viewModel.dismissSaveOverlayToPattern() }) {
+                Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
+            }
+        },
+    )
+}
+
+/**
+ * Captura el área seleccionada confirmada directamente como Pattern reutilizable:
+ * sin límite de 128×128 y sin forzar proporción 1:1 (preparado para diseños enormes como 1440×6000).
+ */
+@Composable
+fun CaptureAreaToPatternDialog(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+) {
+    if (!state.showCaptureAreaPatternDialog) return
+    val area = state.areaSelection ?: return
+    val origW = area.width.coerceIn(1, com.example.engine.PatternLimits.MAX_WIDTH)
+    val origH = area.height.coerceIn(1, com.example.engine.PatternLimits.MAX_HEIGHT)
+
+    var nameText by remember(area.x, area.y, origW, origH) { mutableStateOf("Área ${origW}×${origH}") }
+    var wText by remember(area.x, area.y, origW, origH) { mutableStateOf(origW.toString()) }
+    var hText by remember(area.x, area.y, origW, origH) { mutableStateOf(origH.toString()) }
+
+    val parsedW = (wText.toIntOrNull() ?: origW).coerceIn(1, com.example.engine.PatternLimits.MAX_WIDTH)
+    val parsedH = (hText.toIntOrNull() ?: origH).coerceIn(1, com.example.engine.PatternLimits.MAX_HEIGHT)
+    val totalPx = parsedW.toLong() * parsedH.toLong()
+    val isHuge = totalPx > com.example.engine.PatternLimits.BINARY_STORAGE_THRESHOLD
+    val matchingContainer = state.containers.firstOrNull { it.width == parsedW && it.height == parsedH }
+
+    AlertDialog(
+        onDismissRequest = { viewModel.dismissCaptureAreaToPattern() },
+        containerColor = StudioSurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
+        title = {
+            Text(
+                text = tr("Capturar Pattern del área"),
+                style = MaterialTheme.typography.titleLarge,
+                color = StudioOnSurface,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    label = { Text(tr("Nombre del pattern")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wText,
+                        onValueChange = { wText = it.filter(Char::isDigit).take(5) },
+                        label = { Text("${tr("Ancho")} (ag)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = hText,
+                        onValueChange = { hText = it.filter(Char::isDigit).take(5) },
+                        label = { Text("${tr("Alto")} (pas)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        wText = origW.toString()
+                        hText = origH.toString()
+                    },
+                ) {
+                    Text("${tr("Usar medida exacta del área")}: ${origW}×${origH} px", color = PhotonCyan)
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (matchingContainer != null) PhotonCyanContainer else PhotonEmeraldContainer,
+                    border = BorderStroke(1.dp, if (matchingContainer != null) PhotonCyan else PhotonEmerald),
+                ) {
+                    Text(
+                        text = buildString {
+                            append(
+                                if (matchingContainer != null) "${tr("Contenedor")}: ${matchingContainer.name}"
+                                else "${tr("Nuevo contenedor libre")}: ${parsedW}×${parsedH}"
+                            )
+                            append(" · ${String.format("%,d", totalPx)} px")
+                            if (isHuge) append("\n${tr("Se guardará comprimido con GZIP para máximo rendimiento.")}")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (matchingContainer != null) PhotonCyan else PhotonEmerald,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { viewModel.confirmCaptureAreaToPattern(nameText, parsedW, parsedH) },
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PhotonEmerald, contentColor = StudioOnPrimary),
+                modifier = Modifier.testTag("btn_confirm_capture_area_pattern"),
+            ) {
+                Text(tr("Capturar Pattern"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { viewModel.dismissCaptureAreaToPattern() }) {
                 Text(tr("Cancelar"), color = StudioOnSurfaceMuted)
             }
         },

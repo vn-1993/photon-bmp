@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,6 +107,34 @@ fun PatternEditorDialog(
     val (container, existing) = target
     val gridW = existing?.width ?: container.width
     val gridH = existing?.height ?: container.height
+
+    if (gridW > com.example.engine.PatternLimits.MAX_GRID_EDITOR_DIM ||
+        gridH > com.example.engine.PatternLimits.MAX_GRID_EDITOR_DIM
+    ) {
+        LargePatternInfoDialog(
+            existing = existing,
+            width = gridW,
+            height = gridH,
+            palette = viewModel.palette,
+            color1Idx = state.patternColor1Idx,
+            color2Idx = state.patternColor2Idx,
+            onDismiss = { viewModel.closePatternEditor() },
+            onRenameSave = { newName ->
+                if (existing != null) {
+                    viewModel.saveCustomPattern(existing.copy(name = newName.trim().ifEmpty { existing.name }))
+                } else {
+                    viewModel.closePatternEditor()
+                }
+            },
+            onUse = {
+                if (existing != null) {
+                    viewModel.closePatternEditor()
+                    viewModel.selectPatternForUse(existing)
+                }
+            },
+        )
+        return
+    }
 
     var cells by remember(target) {
         mutableStateOf(
@@ -802,3 +831,124 @@ private fun MiniGridAction(
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }
+
+@Composable
+private fun LargePatternInfoDialog(
+    existing: StitchPattern?,
+    width: Int,
+    height: Int,
+    palette: ByteArray,
+    color1Idx: Int,
+    color2Idx: Int,
+    onDismiss: () -> Unit,
+    onRenameSave: (String) -> Unit,
+    onUse: () -> Unit,
+) {
+    var nameText by remember(existing?.id, width, height) {
+        mutableStateOf(existing?.name ?: "Pattern ${width}×${height}")
+    }
+    val previewBmp = remember(existing, color1Idx, color2Idx) {
+        existing?.toPreviewBitmap(
+            palette = palette,
+            color1Idx = existing.defaultColor1Idx ?: color1Idx,
+            color2Idx = existing.defaultColor2Idx ?: color2Idx,
+            transparentBg = existing.savedTransparentBg,
+            maxDim = 512,
+        )
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(16.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = StudioSurface,
+            border = BorderStroke(1.dp, StudioBorderAccent),
+            shadowElevation = 20.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${tr("Pattern grande")} · ${width}×${height} px",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StudioOnSurface,
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = tr("Cerrar"), tint = StudioOnSurfaceMuted)
+                    }
+                }
+                Text(
+                    text = tr("Los patterns mayores a 128×128 se muestran en vista previa optimizada (sin cuadrícula celda por celda) para mantener fluidez y evitar falta de memoria."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioOnSurfaceMuted,
+                )
+                if (previewBmp != null) {
+                    val imgBmp = remember(previewBmp) { previewBmp.asImageBitmap() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(StudioBackground, RoundedCornerShape(8.dp))
+                            .border(1.dp, StudioBorder, RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = imgBmp,
+                            contentDescription = nameText,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio((previewBmp.width.toFloat() / previewBmp.height.coerceAtLeast(1)).coerceIn(0.25f, 4f)),
+                        )
+                    }
+                }
+                if (existing != null) {
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = { nameText = it },
+                        label = { Text(tr("Nombre del pattern")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    OutlinedButton(onClick = onDismiss) {
+                        Text(tr("Cerrar"))
+                    }
+                    if (existing != null) {
+                        Button(
+                            onClick = { onRenameSave(nameText) },
+                            colors = ButtonDefaults.buttonColors(containerColor = PhotonCyan, contentColor = StudioOnPrimary),
+                        ) {
+                            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("Guardar nombre"))
+                        }
+                        Button(
+                            onClick = onUse,
+                            colors = ButtonDefaults.buttonColors(containerColor = PhotonEmerald, contentColor = StudioOnPrimary),
+                        ) {
+                            Text(tr("Usar"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

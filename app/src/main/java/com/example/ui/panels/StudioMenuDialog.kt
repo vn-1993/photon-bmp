@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -289,6 +290,19 @@ fun StudioMenuDialog(
                         onClick = {
                             viewModel.setShowStudioMenu(false)
                             onCloudStorageClick()
+                        },
+                    )
+                    MenuOptionCard(
+                        id = "remove_knit",
+                        title = tr("Quitar pasadas / agujas"),
+                        info = tr("Elimina filas (pasadas) o columnas (agujas) en banda exacta o distribuidas uniformemente uniendo el diseño sin costura."),
+                        icon = Icons.Filled.UnfoldLess,
+                        accent = PhotonAmber,
+                        expandedId = expandedInfoId,
+                        onToggleInfo = { expandedInfoId = if (expandedInfoId == it) null else it },
+                        onClick = {
+                            viewModel.setShowStudioMenu(false)
+                            viewModel.openRemoveCoursesNeedlesDialog()
                         },
                     )
 

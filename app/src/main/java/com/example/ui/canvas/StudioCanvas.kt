@@ -53,6 +53,8 @@ private sealed interface ActiveDrag {
     data class Create(val startImg: Vec2) : ActiveDrag
     data class AreaDraw(val startImg: Vec2) : ActiveDrag
     data class AreaPendingMove(val rect: AreaSelectionRect, val startImg: Vec2, val startScr: Offset) : ActiveDrag
+    data class AreaMoveFrame(val origRect: AreaSelectionRect, val startImg: Vec2) : ActiveDrag
+    data class AreaResizeHandle(val origRect: AreaSelectionRect, val handleId: String) : ActiveDrag
     data class Move(
         val origObj: VectorObject,
         val startImg: Vec2,
@@ -134,6 +136,42 @@ fun StudioCanvas(
                     val startScr = firstDown.position
                     val startImg = scrToImg(startScr, st0)
 
+                    // Picking background color for Area Stretch / Shrink directly from the canvas drawing!
+                    if (st0.pickingAreaBgColor) {
+                        val pickedIdx = viewModel.sampleCompositeColorAt(startImg.x, startImg.y)
+                        if (pickedIdx != null) {
+                            viewModel.applyAreaStretchShrinkWithBgColor(pickedIdx)
+                        } else {
+                            viewModel.showToast("Toca dentro del dibujo o elige un color de la barra")
+                        }
+                        firstDown.consume()
+                        return@awaitEachGesture
+                    }
+
+                    fun hitTestAreaHandle(rect: AreaSelectionRect, imgPt: Vec2, tolImg: Float): String? {
+                        val l = rect.x.toFloat()
+                        val t = rect.y.toFloat()
+                        val r = rect.right.toFloat()
+                        val b = rect.bottom.toFloat()
+                        val mx = (l + r) / 2f
+                        val my = (t + b) / 2f
+                        val handles = listOf(
+                            "nw" to Offset(l, t), "n" to Offset(mx, t), "ne" to Offset(r, t),
+                            "e" to Offset(r, my), "se" to Offset(r, b), "s" to Offset(mx, b),
+                            "sw" to Offset(l, b), "w" to Offset(l, my),
+                        )
+                        var bestId: String? = null
+                        var bestDist = tolImg.toDouble()
+                        for ((id, pt) in handles) {
+                            val d = hypot((imgPt.x - pt.x).toDouble(), (imgPt.y - pt.y).toDouble())
+                            if (d <= bestDist) {
+                                bestDist = d
+                                bestId = id
+                            }
+                        }
+                        return bestId
+                    }
+
                     when (st0.tool) {
                         DrawTool.PAN -> {
                             activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
@@ -159,6 +197,7 @@ fun StudioCanvas(
                         }
                         DrawTool.AREA_SELECT -> {
                             val existingArea = st0.areaSelection
+                            val handleTolImg = (22f * density) / max(0.05f, st0.zoom)
                             if (existingArea != null && st0.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) {
                                 val selList = st0.selectedObjects
                                 val tolImg = (20f * density) / max(0.05f, st0.zoom)
@@ -178,7 +217,19 @@ fun StudioCanvas(
                                 } else {
                                     activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
                                 }
-                            } else if (existingArea != null && existingArea.contains(startImg.x, startImg.y)) {
+                            } else if (existingArea != null && !existingArea.confirmed) {
+                                val hId = hitTestAreaHandle(existingArea, startImg, handleTolImg)
+                                if (hId != null) {
+                                    activeDrag = ActiveDrag.AreaResizeHandle(existingArea, hId)
+                                } else if (existingArea.contains(startImg.x, startImg.y)) {
+                                    // Phase 1: dragging inside unconfirmed area moves ONLY the frame, never extracts!
+                                    activeDrag = ActiveDrag.AreaMoveFrame(existingArea, startImg)
+                                } else {
+                                    viewModel.clearAreaSelection()
+                                    activeDrag = ActiveDrag.AreaDraw(startImg)
+                                    viewModel.updateDraftAreaSelection(startImg.x, startImg.y, startImg.x, startImg.y)
+                                }
+                            } else if (existingArea != null && existingArea.confirmed && existingArea.contains(startImg.x, startImg.y)) {
                                 activeDrag = ActiveDrag.AreaPendingMove(existingArea, startImg, startScr)
                                 if (!existingArea.cutOriginal) {
                                     holdJob = scope.launch {
@@ -212,7 +263,17 @@ fun StudioCanvas(
                         }
                         DrawTool.SELECT -> {
                             val activeArea = st0.areaSelection
-                            if (activeArea != null && st0.areaTargetMode == AreaTargetMode.BASE_CANVAS && activeArea.contains(startImg.x, startImg.y)) {
+                            val handleTolImg = (22f * density) / max(0.05f, st0.zoom)
+                            if (activeArea != null && st0.areaTargetMode == AreaTargetMode.BASE_CANVAS && !activeArea.confirmed) {
+                                val hId = hitTestAreaHandle(activeArea, startImg, handleTolImg)
+                                if (hId != null) {
+                                    activeDrag = ActiveDrag.AreaResizeHandle(activeArea, hId)
+                                } else if (activeArea.contains(startImg.x, startImg.y)) {
+                                    activeDrag = ActiveDrag.AreaMoveFrame(activeArea, startImg)
+                                } else {
+                                    activeDrag = ActiveDrag.Pan(startScr.x, startScr.y, st0.panX, st0.panY)
+                                }
+                            } else if (activeArea != null && st0.areaTargetMode == AreaTargetMode.BASE_CANVAS && activeArea.confirmed && activeArea.contains(startImg.x, startImg.y)) {
                                 activeDrag = ActiveDrag.AreaPendingMove(activeArea, startImg, startScr)
                                 if (!activeArea.cutOriginal) {
                                     holdJob = scope.launch {
@@ -498,6 +559,25 @@ fun StudioCanvas(
                             is ActiveDrag.AreaDraw -> {
                                 viewModel.updateDraftAreaSelection(drag.startImg.x, drag.startImg.y, imgPt.x, imgPt.y)
                             }
+                            is ActiveDrag.AreaMoveFrame -> {
+                                val dx = round(imgPt.x - drag.startImg.x).toInt()
+                                val dy = round(imgPt.y - drag.startImg.y).toInt()
+                                viewModel.moveAreaSelectionFrame(drag.origRect, dx, dy)
+                            }
+                            is ActiveDrag.AreaResizeHandle -> {
+                                val o = drag.origRect
+                                var l = o.x
+                                var t = o.y
+                                var r = o.right
+                                var b = o.bottom
+                                val ix = round(imgPt.x).toInt()
+                                val iy = round(imgPt.y).toInt()
+                                if ('w' in drag.handleId) l = ix.coerceIn(0, r - 2)
+                                if ('e' in drag.handleId) r = ix.coerceIn(l + 2, curState.canvasWidth)
+                                if ('n' in drag.handleId) t = iy.coerceIn(0, b - 2)
+                                if ('s' in drag.handleId) b = iy.coerceIn(t + 2, curState.canvasHeight)
+                                viewModel.setExactAreaSelectionBoundsLive(l, t, r, b)
+                            }
                             is ActiveDrag.AreaPendingMove -> {
                                 val moveScrDist = hypot(
                                     (scrPos.x - drag.startScr.x).toDouble(),
@@ -648,6 +728,8 @@ fun StudioCanvas(
                         when (val finished = activeDrag) {
                             is ActiveDrag.Create -> viewModel.commitDraft(snapRadiusImg = snapRadiusImg)
                             is ActiveDrag.AreaDraw -> viewModel.commitDraftAreaSelection()
+                            is ActiveDrag.AreaMoveFrame,
+                            is ActiveDrag.AreaResizeHandle -> viewModel.finishMoveOrResizeAreaFrame()
                             is ActiveDrag.AreaPendingMove -> viewModel.hideLoupeAndMeasure()
                             is ActiveDrag.GroupMove -> viewModel.commitTransform()
                             is ActiveDrag.Move -> {

@@ -41,6 +41,7 @@ import javax.swing.JPanel
 import javax.swing.JPopupMenu
 import javax.swing.JProgressBar
 import javax.swing.JSpinner
+import javax.swing.JTextField
 import javax.swing.KeyStroke
 import javax.swing.SpinnerNumberModel
 import javax.swing.SwingUtilities
@@ -95,6 +96,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     override var objects: List<DesktopVectorObject> = emptyList()
     override var selectedIds: Set<Int> = emptySet()
     override var areaSelection: DesktopAreaSelectionRect? = null
+    override var pickingAreaBgColor: Boolean = false
     override var activeTool: DesktopTool = DesktopTool.SELECT
     override var activeColorIdx = 3 // Rojo
     override var secondaryColorIdx = 4 // Amarillo limón
@@ -327,6 +329,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             addSeparator()
             item(dtr("Vectorizar") + " (PowerTRACE)…") { openVectorizePicker() }
             item(dtr("Recortar") + " (Crop)…") { openCropDialog() }
+            item("Quitar pasadas / agujas…") { openRemoveCoursesNeedlesDialog() }
             item(dtr("Redimensionar lienzo…")) {
                 DesktopResizeCanvasDialog(this@PhotonDesktopFrame, canvasW, canvasH) { nw, nh ->
                     val resized = DesktopImageImportProcessor.resampleIndicesNearest(composeForExport(), canvasW, canvasH, nw, nh)
@@ -427,6 +430,7 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         row1Bar.add(iconBtn("PowerTRACE", DesktopActionIcon.VECTORIZE, Color(167, 139, 250), dtr("Vectorizar")) { openVectorizePicker() })
         row1Bar.add(iconBtn(dtr("Patterns") + " (P)", DesktopActionIcon.PATTERNS, tc.accent, dtr("Patterns")) { openPatternLibrary() })
         row1Bar.add(iconBtn(dtr("Recortar"), DesktopActionIcon.CROP, tc.success) { openCropDialog() })
+        row1Bar.add(iconBtn("Quitar pasadas / agujas", DesktopActionIcon.CROP, Color(251, 191, 36), "Pas/Ag") { openRemoveCoursesNeedlesDialog() })
         row1Bar.revalidate(); row1Bar.repaint()
     }
 
@@ -472,22 +476,100 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
             row2Bar.add(ext("Todo", DesktopRectExtendMode.BOTH))
         }
 
-        // Controles contextuales: Área seleccionada
-        areaSelection?.let { rect ->
-            row2Bar.add(FlatButton("Copiar área → Capa", bg = tc.accentBg, cornerRadius = 5).apply {
+        // Controles contextuales: Aplicar capa flotante
+        if (selectedIds.isNotEmpty() && !pickingAreaBgColor) {
+            row2Bar.add(FlatButton("✓ Aplicar capa", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 5).apply {
                 margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
-                addActionListener { onExtractAreaToOverlay(rect, false, 16, 16) }
+                addActionListener { onFlattenSelected() }
             })
-            row2Bar.add(FlatButton("Recortar a área", bg = Color(5, 150, 105), cornerRadius = 5).apply {
+        }
+
+        // Controles contextuales: Área seleccionada (2 fases + selector de fondo)
+        if (pickingAreaBgColor) {
+            val domIdx = dominantBgCandidateForArea()
+            val domCol = DesktopPalette.colorForIndex(domIdx)
+            row2Bar.add(JLabel("Fondo (paleta o dibujo):").apply { foreground = Color(251, 191, 36); font = Font("Segoe UI", Font.BOLD, 11) })
+            row2Bar.add(FlatButton("Usar #$domIdx", bg = domCol.awtColor, fg = if ((domCol.r * 299 + domCol.g * 587 + domCol.b * 114) / 1000 > 135) Color.BLACK else Color.WHITE, borderColor = Color.WHITE, cornerRadius = 5).apply {
                 margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
-                addActionListener {
-                    val b = DesktopCropBounds(rect.x, rect.y, rect.right, rect.bottom)
-                    baseIdx = DesktopCropEngine.cropIndices(baseIdx, canvasW, canvasH, b)
-                    canvasW = b.width; canvasH = b.height; areaSelection = null; dirty = true
-                    refreshBackingImage(); pushHistory("Recorte área ${canvasW}×${canvasH}")
-                    SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+                addActionListener { onPickAreaBgColor(domIdx) }
+            })
+            row2Bar.add(FlatButton("Transparente", bg = Color(180, 83, 9), borderColor = Color(251, 191, 36), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { onPickAreaBgColor(null) }
+            })
+            row2Bar.add(FlatButton("Cancelar", bg = Color(127, 29, 29), cornerRadius = 5).apply {
+                margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                addActionListener { pickingAreaBgColor = false; canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint() }
+            })
+        } else if (activeTool == DesktopTool.AREA_SELECT || areaSelection != null) {
+            val rect = areaSelection
+            if (rect != null && rect.confirmed) {
+                row2Bar.add(FlatButton("Estirar / Achicar", bg = Color(180, 83, 9), borderColor = Color(251, 191, 36), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener {
+                        pickingAreaBgColor = true
+                        statusLabel.text = "Elige el color de fondo: clic en la paleta o sobre el dibujo"
+                        canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint()
+                    }
+                })
+                row2Bar.add(FlatButton("Capturar Pattern", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { openCaptureAreaPatternDialog(rect) }
+                })
+                row2Bar.add(FlatButton("Quitar pas/ag", bg = Color(124, 58, 237), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { openRemoveCoursesNeedlesDialog(rect) }
+                })
+                row2Bar.add(FlatButton("Copiar → Capa", bg = tc.accentBg, cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { onExtractAreaToOverlay(rect, false, 0, 0) }
+                })
+                row2Bar.add(FlatButton("Cortar → Capa", bg = Color(180, 83, 9), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { onExtractAreaToOverlay(rect, true, 0, 0) }
+                })
+                row2Bar.add(FlatButton("Recortar", bg = Color(5, 150, 105), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 7, 2, 7); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener {
+                        val b = DesktopCropBounds(rect.x, rect.y, rect.right, rect.bottom)
+                        baseIdx = DesktopCropEngine.cropIndices(baseIdx, canvasW, canvasH, b)
+                        canvasW = b.width; canvasH = b.height; areaSelection = null; dirty = true
+                        refreshBackingImage(); pushHistory("Recorte área ${canvasW}×${canvasH}")
+                        SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+                    }
+                })
+                row2Bar.add(FlatButton("Editar marco", bg = tc.surfaceElevated, fg = tc.textPrimary, borderColor = tc.border, cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { reopenDesktopAreaFrame() }
+                })
+                row2Bar.add(FlatButton("✕", bg = Color(127, 29, 29), cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { areaSelection = null; pickingAreaBgColor = false; rebuildRow2PropertyBar(); canvasPanel.repaint() }
+                })
+            } else {
+                row2Bar.add(FlatButton("Área entera", bg = tc.surfaceElevated, fg = tc.accent, borderColor = tc.accent, cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { selectEntireArea() }
+                })
+                row2Bar.add(FlatButton("A todo lo ancho", bg = tc.surfaceElevated, fg = tc.accent, borderColor = tc.accent, cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { extendAreaFullWidth() }
+                })
+                row2Bar.add(FlatButton("A todo lo largo", bg = tc.surfaceElevated, fg = tc.accent, borderColor = tc.accent, cornerRadius = 5).apply {
+                    margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                    addActionListener { extendAreaFullHeight() }
+                })
+                if (rect != null) {
+                    row2Bar.add(FlatButton("✓ Confirmar (${rect.width}×${rect.height})", bg = Color(5, 150, 105), borderColor = Color(52, 211, 153), cornerRadius = 5).apply {
+                        margin = java.awt.Insets(2, 8, 2, 8); font = Font("Segoe UI", Font.BOLD, 10)
+                        addActionListener { confirmDesktopAreaSelection() }
+                    })
+                    row2Bar.add(FlatButton("Cancelar", bg = Color(127, 29, 29), cornerRadius = 5).apply {
+                        margin = java.awt.Insets(2, 6, 2, 6); font = Font("Segoe UI", Font.BOLD, 10)
+                        addActionListener { areaSelection = null; rebuildRow2PropertyBar(); canvasPanel.repaint() }
+                    })
                 }
-            })
+            }
         }
 
         // Insignia de Pattern activo
@@ -575,7 +657,14 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         if (ix !in 0 until canvasW || iy !in 0 until canvasH) return 0
         if (objects.isNotEmpty()) {
             val hit = objects.asReversed().firstOrNull { !it.hidden && DesktopVectorGeometry.hitTestObject(it, ix.toFloat(), iy.toFloat(), 0.7f, true) }
-            if (hit != null && hit !is DesktopImageOverlayObj) {
+            if (hit is DesktopImageOverlayObj) {
+                val lx = (((ix - hit.x) / max(1f, hit.w)) * hit.srcWidth).toInt().coerceIn(0, hit.srcWidth - 1)
+                val ly = (((iy - hit.y) / max(1f, hit.h)) * hit.srcHeight).toInt().coerceIn(0, hit.srcHeight - 1)
+                val pos = ly * hit.srcWidth + lx
+                if (pos in hit.colorIndices.indices && (pos !in hit.transparentMask.indices || hit.transparentMask[pos].toInt() == 0)) {
+                    return hit.colorIndices[pos].toInt() and 0xFF
+                }
+            } else if (hit != null) {
                 val p = hit.patternFill
                 return p?.pattern?.sampleColorIndex(ix, iy, p.color1Idx, p.color2Idx, p.transparentBg) ?: hit.colorIdx
             }
@@ -587,6 +676,33 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         activeColorIdx = idx and 0xFF
         statusLabel.text = "Color tomado: #$activeColorIdx ${DesktopPalette.colorForIndex(activeColorIdx).name}"
         rightDock.refreshAll()
+    }
+
+    override fun onPickAreaBgColor(idx: Int?) {
+        val rect = areaSelection ?: return
+        val comp = composeForExport()
+        val extracted = DesktopAreaSelectionEngine.extractAreaCopy(comp, canvasW, canvasH, rect, palette)
+        val next = baseIdx.copyOf()
+        if (idx == null) {
+            val trans = BooleanArray(next.size)
+            DesktopAreaSelectionEngine.cutAreaToTransparent(next, trans, canvasW, canvasH, rect, protectedColors, 11)
+        } else {
+            DesktopAreaSelectionEngine.fillAreaWithColor(next, null, canvasW, canvasH, rect, idx, protectedColors)
+        }
+        baseIdx = next
+        refreshBackingImage()
+        val overlay = DesktopAreaSelectionEngine.toOverlayObject(extracted, nextObjectId(), rect.x.toFloat(), rect.y.toFloat(), "Área (capa)")
+        objects = objects + overlay
+        selectedIds = setOf(overlay.id)
+        areaSelection = null
+        pickingAreaBgColor = false
+        dirty = true
+        pushHistory("Estirar/achicar área")
+        setTool(DesktopTool.SELECT)
+        rightDock.refreshAll()
+        val bgTxt = if (idx == null) "transparente" else "#$idx ${DesktopPalette.colorForIndex(idx).name}"
+        statusLabel.text = "Capa flotante lista (fondo $bgTxt) · Estira/achica y pulsa 'Aplicar capa'"
+        canvasPanel.repaint()
     }
 
     override fun onContourPick(idx: Int) {
@@ -716,6 +832,10 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     }
 
     override fun onPickPrimaryColor(idx: Int) {
+        if (pickingAreaBgColor) {
+            onPickAreaBgColor(idx and 0xFF)
+            return
+        }
         activeColorIdx = idx and 0xFF
         if (selectedIds.isNotEmpty()) {
             onObjectsReplaced(objects.map { if (it.id in selectedIds) it.withColorIdx(activeColorIdx) else it }, "Recolorear")
@@ -973,6 +1093,78 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
         }.isVisible = true
     }
 
+    private fun openRemoveCoursesNeedlesDialog(initialArea: DesktopAreaSelectionRect? = null) {
+        val beforeW = canvasW; val beforeH = canvasH
+        DesktopRemoveCoursesNeedlesDialog(this, composeForExport(), canvasW, canvasH, palette, initialArea) { res, axis ->
+            canvasW = res.newWidth; canvasH = res.newHeight; baseIdx = res.indices; dirty = true
+            objects = emptyList(); selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false
+            refreshBackingImage()
+            val lbl = if (axis == DesktopKnitRemoveAxis.COURSES_Y) "pasadas" else "agujas"
+            pushHistory("Quitar ${res.removedCount} $lbl (${canvasW}×${canvasH})")
+            statusLabel.text = "Lienzo: ${beforeW}×${beforeH} → ${canvasW}×${canvasH} (-${res.removedCount} $lbl)"
+            rightDock.refreshAll(); rebuildRow2PropertyBar()
+            SwingUtilities.invokeLater { canvasPanel.fitToScreen() }
+        }.isVisible = true
+    }
+
+    private fun openCaptureAreaPatternDialog(rect: DesktopAreaSelectionRect) {
+        val nameField = JTextField("Área ${rect.width}×${rect.height}", 20)
+        val wSp = JSpinner(SpinnerNumberModel(rect.width.coerceIn(1, DesktopPatternLimits.MAX_WIDTH), 1, DesktopPatternLimits.MAX_WIDTH, 1))
+        val hSp = JSpinner(SpinnerNumberModel(rect.height.coerceIn(1, DesktopPatternLimits.MAX_HEIGHT), 1, DesktopPatternLimits.MAX_HEIGHT, 1))
+        val exactBtn = FlatButton("Exacta (${rect.width}×${rect.height})", bg = DesktopThemeManager.colors.surfaceElevated, fg = DesktopThemeManager.colors.accent, borderColor = DesktopThemeManager.colors.accent).apply {
+            addActionListener { wSp.value = rect.width; hSp.value = rect.height }
+        }
+        val panel = JPanel(GridLayout(0, 2, 8, 6)).apply {
+            add(JLabel("Nombre:")); add(nameField)
+            add(JLabel("Ancho (ag):")); add(wSp)
+            add(JLabel("Alto (pas):")); add(hSp)
+            add(JLabel("Sin límite 128 ni 1:1")); add(exactBtn)
+        }
+        if (JOptionPane.showConfirmDialog(this, panel, "Capturar Pattern del área", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return
+        val outW = (wSp.value as Int).coerceIn(1, DesktopPatternLimits.MAX_WIDTH)
+        val outH = (hSp.value as Int).coerceIn(1, DesktopPatternLimits.MAX_HEIGHT)
+        val cleanName = nameField.text.trim().ifEmpty { "Área ${outW}×${outH}" }
+        val compSnap = composeForExport().copyOf()
+        val wSnap = canvasW; val hSnap = canvasH; val palSnap = palette.copyOf()
+        statusLabel.text = "Guardando pattern $cleanName (${outW}×${outH})…"
+        object : SwingWorker<DesktopStitchPattern, Void>() {
+            override fun doInBackground(): DesktopStitchPattern {
+                val extracted = DesktopAreaSelectionEngine.extractAreaCopy(compSnap, wSnap, hSnap, rect, palSnap)
+                val cid = "c_${outW}x${outH}"
+                val pat = DesktopAreaSelectionEngine.extractedToStitchPattern(
+                    extracted = extracted,
+                    patternId = "pat_${System.currentTimeMillis()}",
+                    containerId = cid,
+                    name = cleanName,
+                    targetW = outW,
+                    targetH = outH,
+                )
+                return pat
+            }
+            override fun done() {
+                val pat = runCatching { get() }.getOrNull() ?: run {
+                    statusLabel.text = "Error al capturar pattern"
+                    return
+                }
+                if (patternContainers.none { it.id == pat.containerId }) {
+                    patternContainers.add(DesktopPatternContainer(pat.containerId, "${outW}×${outH}", outW, outH, false))
+                }
+                stitchPatterns.add(pat)
+                val gzNote = if (outW.toLong() * outH.toLong() > DesktopPatternLimits.BINARY_STORAGE_THRESHOLD) " · GZIP" else ""
+                statusLabel.text = "Guardando archivos$gzNote…"
+                object : SwingWorker<Unit, Void>() {
+                    override fun doInBackground() {
+                        DesktopPatternStore.save(patternContainers, stitchPatterns)
+                    }
+                    override fun done() {
+                        statusLabel.text = "Pattern '$cleanName' (${outW}×${outH}$gzNote) guardado"
+                        rightDock.refreshAll()
+                    }
+                }.execute()
+            }
+        }.execute()
+    }
+
     private fun openPerfectionDialog() {
         DesktopPerfectionDialog(this, composeForExport(), canvasW, canvasH, palette, protectedColors.toSet()) { newIdx, nw, nh, changed ->
             canvasW = nw; canvasH = nh; baseIdx = newIdx; dirty = true
@@ -1217,8 +1409,60 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
     }
 
     private fun selectEntireArea() {
-        areaSelection = DesktopAreaSelectionRect(0, 0, canvasW, canvasH)
-        rebuildRow2PropertyBar(); canvasPanel.repaint()
+        areaSelection = DesktopAreaSelectionRect(0, 0, canvasW, canvasH, confirmed = false)
+        pickingAreaBgColor = false
+        setTool(DesktopTool.AREA_SELECT)
+        statusLabel.text = "Área entera (${canvasW}×${canvasH}) · Pulsa ✓ Confirmar o Enter"
+        canvasPanel.repaint()
+    }
+
+    private fun extendAreaFullWidth() {
+        val cur = areaSelection
+        areaSelection = if (cur != null) cur.copy(x = 0, width = canvasW, confirmed = false)
+        else {
+            val h = (canvasH / 2).coerceAtLeast(2)
+            DesktopAreaSelectionRect(0, (canvasH - h) / 2, canvasW, h, confirmed = false)
+        }
+        pickingAreaBgColor = false
+        setTool(DesktopTool.AREA_SELECT)
+        canvasPanel.repaint()
+    }
+
+    private fun extendAreaFullHeight() {
+        val cur = areaSelection
+        areaSelection = if (cur != null) cur.copy(y = 0, height = canvasH, confirmed = false)
+        else {
+            val w = (canvasW / 2).coerceAtLeast(2)
+            DesktopAreaSelectionRect((canvasW - w) / 2, 0, w, canvasH, confirmed = false)
+        }
+        pickingAreaBgColor = false
+        setTool(DesktopTool.AREA_SELECT)
+        canvasPanel.repaint()
+    }
+
+    private fun confirmDesktopAreaSelection() {
+        val cur = areaSelection ?: return
+        val detected = DesktopAreaSelectionEngine.detectColorsInArea(composeForExport(), canvasW, canvasH, cur)
+        areaSelection = cur.copy(confirmed = true, detectedColors = detected)
+        pickingAreaBgColor = false
+        statusLabel.text = "Área confirmada (${cur.width}×${cur.height}) · Elige Estirar/Achicar, Capturar Pattern o Quitar pas/ag"
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    private fun reopenDesktopAreaFrame() {
+        val cur = areaSelection ?: return
+        areaSelection = cur.copy(confirmed = false)
+        pickingAreaBgColor = false
+        canvasPanel.updateCursorForTool()
+        rebuildRow2PropertyBar()
+        canvasPanel.repaint()
+    }
+
+    private fun dominantBgCandidateForArea(): Int {
+        val rect = areaSelection
+        if (rect != null && rect.detectedColors.isNotEmpty()) return rect.detectedColors.first()
+        return if (baseIdx.isNotEmpty()) baseIdx[0].toInt() and 0xFF else 11
     }
 
     private fun confirmExit() {
@@ -1307,7 +1551,26 @@ class PhotonDesktopFrame(private var prefs: DesktopPrefsData = DesktopPreference
                     KeyEvent.VK_PLUS, KeyEvent.VK_EQUALS, KeyEvent.VK_ADD -> { canvasPanel.setZoomCentered(canvasPanel.zoom * 1.25); return@addKeyEventDispatcher true }
                     KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> { canvasPanel.setZoomCentered(canvasPanel.zoom / 1.25); return@addKeyEventDispatcher true }
                     KeyEvent.VK_DELETE, KeyEvent.VK_BACK_SPACE -> { if (selectedIds.isNotEmpty()) { deleteSelected(); return@addKeyEventDispatcher true } }
-                    KeyEvent.VK_ESCAPE, KeyEvent.VK_ENTER -> { selectedIds = emptySet(); areaSelection = null; rebuildRow2PropertyBar(); rightDock.refreshAll(); canvasPanel.repaint(); return@addKeyEventDispatcher true }
+                    KeyEvent.VK_ENTER -> {
+                        val area = areaSelection
+                        if (area != null && !area.confirmed) {
+                            confirmDesktopAreaSelection()
+                        } else {
+                            selectedIds = emptySet(); areaSelection = null; pickingAreaBgColor = false
+                            canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); rightDock.refreshAll(); canvasPanel.repaint()
+                        }
+                        return@addKeyEventDispatcher true
+                    }
+                    KeyEvent.VK_ESCAPE -> {
+                        if (pickingAreaBgColor) {
+                            pickingAreaBgColor = false
+                            canvasPanel.updateCursorForTool(); rebuildRow2PropertyBar(); canvasPanel.repaint()
+                        } else {
+                            selectedIds = emptySet(); areaSelection = null
+                            rebuildRow2PropertyBar(); rightDock.refreshAll(); canvasPanel.repaint()
+                        }
+                        return@addKeyEventDispatcher true
+                    }
                     KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_UP, KeyEvent.VK_DOWN -> {
                         if (selectedIds.isNotEmpty()) {
                             val step = if (shift) 10f else 1f

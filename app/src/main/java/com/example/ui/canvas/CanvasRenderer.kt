@@ -78,10 +78,16 @@ object RenderBitmapCache {
 
     fun getPatternShader(spec: PatternFillSpec, palette: ByteArray): BitmapShader {
         val p = spec.pattern
-        val key = "${p.id}_${p.width}x${p.height}_${spec.color1Idx}_${spec.color2Idx}_${spec.transparentBg}_${p.cells.contentHashCode()}"
+        val key = "${p.id}_${p.width}x${p.height}_${spec.color1Idx}_${spec.color2Idx}_${spec.transparentBg}_${p.fastContentHash()}"
         return patternShaders.getOrPut(key) {
-            val bmp: Bitmap = p.toTileBitmap(palette, spec.color1Idx, spec.color2Idx, spec.transparentBg)
-            BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            val bmp: Bitmap = p.toPreviewBitmap(palette, spec.color1Idx, spec.color2Idx, spec.transparentBg, maxDim = 1024)
+            BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).also { shader ->
+                if (bmp.width != p.width || bmp.height != p.height) {
+                    val m = android.graphics.Matrix()
+                    m.setScale(p.width.toFloat() / bmp.width.coerceAtLeast(1), p.height.toFloat() / bmp.height.coerceAtLeast(1))
+                    shader.setLocalMatrix(m)
+                }
+            }
         }
     }
 
@@ -788,13 +794,14 @@ fun DrawScope.drawAreaSelectionMarquee(
 
     val accent = when {
         isDraft -> PhotonCyan
+        rect.confirmed -> PhotonCyan
         rect.cutOriginal -> PhotonAmber
         else -> PhotonEmerald
     }
 
     // Franjas verdes de alineación horizontal y vertical al seleccionar área
-    val bandFill = Color(0xFF22C55E).copy(alpha = 0.20f)
-    val bandEdge = Color(0xFF16A34A).copy(alpha = 0.52f)
+    val bandFill = (if (rect.confirmed) PhotonCyan else Color(0xFF22C55E)).copy(alpha = if (rect.confirmed) 0.14f else 0.20f)
+    val bandEdge = (if (rect.confirmed) PhotonCyan else Color(0xFF16A34A)).copy(alpha = 0.52f)
     drawRect(
         color = bandFill,
         topLeft = Offset(left, 0f),
@@ -812,29 +819,29 @@ fun DrawScope.drawAreaSelectionMarquee(
     drawLine(bandEdge, Offset(0f, bottom), Offset(size.width, bottom), strokeWidth = edgeSw)
 
     drawRect(
-        color = accent.copy(alpha = if (rect.cutOriginal) 0.14f else 0.08f),
+        color = accent.copy(alpha = if (rect.cutOriginal) 0.14f else if (rect.confirmed) 0.12f else 0.08f),
         topLeft = Offset(left, top),
         size = Size(w, h),
     )
 
-    val dash = PathEffect.dashPathEffect(floatArrayOf(8f * densityPx, 5f * densityPx))
-    // Dark contrast outline under dashed marquee so it stays legible over bright Santoni colors
+    val dash = if (rect.confirmed) null else PathEffect.dashPathEffect(floatArrayOf(8f * densityPx, 5f * densityPx))
+    // Dark contrast outline under marquee so it stays legible over bright Santoni colors
     drawRect(
-        color = Color.Black.copy(alpha = 0.75f),
+        color = Color.Black.copy(alpha = 0.78f),
         topLeft = Offset(left, top),
         size = Size(w, h),
-        style = Stroke(width = 3.2f * densityPx),
+        style = Stroke(width = (if (rect.confirmed) 4.0f else 3.2f) * densityPx),
     )
     drawRect(
         color = accent,
         topLeft = Offset(left, top),
         size = Size(w, h),
-        style = Stroke(width = 2.0f * densityPx, pathEffect = dash),
+        style = Stroke(width = (if (rect.confirmed) 2.6f else 2.0f) * densityPx, pathEffect = dash),
     )
 
     // Precision L-shaped corner brackets
     val cornerLen = (14f * densityPx).coerceAtMost(minOf(w, h) * 0.35f)
-    val bracketSw = 3.0f * densityPx
+    val bracketSw = 3.2f * densityPx
     // Top-left
     drawLine(accent, Offset(left, top), Offset(left + cornerLen, top), strokeWidth = bracketSw)
     drawLine(accent, Offset(left, top), Offset(left, top + cornerLen), strokeWidth = bracketSw)
@@ -847,6 +854,23 @@ fun DrawScope.drawAreaSelectionMarquee(
     // Bottom-right
     drawLine(accent, Offset(right, bottom), Offset(right - cornerLen, bottom), strokeWidth = bracketSw)
     drawLine(accent, Offset(right, bottom), Offset(right, bottom - cornerLen), strokeWidth = bracketSw)
+
+    // 8 draggable grab handles when adjusting the unconfirmed frame
+    if (!isDraft && !rect.confirmed) {
+        val midX = (left + right) / 2f
+        val midY = (top + bottom) / 2f
+        val hr = 5.5f * densityPx
+        val pts = listOf(
+            Offset(left, top), Offset(midX, top), Offset(right, top),
+            Offset(right, midY), Offset(right, bottom), Offset(midX, bottom),
+            Offset(left, bottom), Offset(left, midY),
+        )
+        for (p in pts) {
+            drawCircle(color = Color.Black.copy(alpha = 0.7f), radius = hr + 1.5f * densityPx, center = p)
+            drawCircle(color = Color.White, radius = hr, center = p)
+            drawCircle(color = accent, radius = hr - 1.5f * densityPx, center = p)
+        }
+    }
 }
 
 fun DrawScope.drawGroupSelectionGizmo(

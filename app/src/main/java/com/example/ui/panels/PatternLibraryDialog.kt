@@ -355,7 +355,7 @@ fun PatternLibraryDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = newWText,
-                                        onValueChange = { newWText = it.filter(Char::isDigit).take(3) },
+                                        onValueChange = { newWText = it.filter(Char::isDigit).take(5) },
                                         label = { Text(tr("Ancho")) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -363,7 +363,7 @@ fun PatternLibraryDialog(
                                     )
                                     OutlinedTextField(
                                         value = newHText,
-                                        onValueChange = { newHText = it.filter(Char::isDigit).take(3) },
+                                        onValueChange = { newHText = it.filter(Char::isDigit).take(5) },
                                         label = { Text(tr("Alto")) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -373,14 +373,14 @@ fun PatternLibraryDialog(
                                 OutlinedTextField(
                                     value = newNameText,
                                     onValueChange = { newNameText = it },
-                                    label = { Text(tr("Nombre (opcional, ej. Jacquard 10×14)")) },
+                                    label = { Text(tr("Nombre (opcional, ej. Jacquard 1440×6000)")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Button(
                                     onClick = {
-                                        val w = (newWText.toIntOrNull() ?: 10).coerceIn(2, 128)
-                                        val h = (newHText.toIntOrNull() ?: 10).coerceIn(2, 128)
+                                        val w = (newWText.toIntOrNull() ?: 10).coerceIn(1, com.example.engine.PatternLimits.MAX_WIDTH)
+                                        val h = (newHText.toIntOrNull() ?: 10).coerceIn(1, com.example.engine.PatternLimits.MAX_HEIGHT)
                                         val created = viewModel.createPatternContainer(w, h, newNameText)
                                         selectedContainerId = created.id
                                         showNewContainerForm = false
@@ -874,7 +874,7 @@ private fun PatternIconTile(
     modifier: Modifier = Modifier,
 ) {
     val tileImg = remember(pattern, color1Idx, color2Idx, transparentBg) {
-        pattern.toTileBitmap(palette, color1Idx, color2Idx, transparentBg).asImageBitmap()
+        pattern.toPreviewBitmap(palette, color1Idx, color2Idx, transparentBg, maxDim = 256).asImageBitmap()
     }
     val c1 = PhotonPalette.colorForIndex(color1Idx)
     Surface(
@@ -960,7 +960,7 @@ private fun PatternTileCard(
     modifier: Modifier = Modifier,
 ) {
     val tileImg = remember(pattern, color1Idx, color2Idx, transparentBg) {
-        pattern.toTileBitmap(palette, color1Idx, color2Idx, transparentBg).asImageBitmap()
+        pattern.toPreviewBitmap(palette, color1Idx, color2Idx, transparentBg, maxDim = 256).asImageBitmap()
     }
     val c1 = PhotonPalette.colorForIndex(color1Idx)
     Surface(

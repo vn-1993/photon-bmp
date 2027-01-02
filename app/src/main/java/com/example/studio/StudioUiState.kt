@@ -11,6 +11,8 @@ import com.example.engine.EdgeCleanupMode
 import com.example.engine.EndpointJoint
 import com.example.engine.ImageOverlayObj
 import com.example.engine.KnitCourseColorStats
+import com.example.engine.KnitRemoveAxis
+import com.example.engine.KnitRemoveMode
 import com.example.engine.LineObj
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
@@ -198,6 +200,14 @@ data class CurveJoinState(
     val confirmed: Boolean = false,
 )
 
+data class RemoveKnitUiState(
+    val axis: KnitRemoveAxis = KnitRemoveAxis.COURSES_Y,
+    val mode: KnitRemoveMode = KnitRemoveMode.CONTIGUOUS_RANGE,
+    val start: Int = 0,
+    val endExclusive: Int = 0,
+    val count: Int = 10,
+)
+
 data class StudioUiState(
     val fileName: String = "lienzo_santoni",
     val canvasWidth: Int = 1440,
@@ -251,12 +261,14 @@ data class StudioUiState(
     val showPatternLibrary: Boolean = false,
     val editingPatternTarget: Pair<PatternContainer, StitchPattern?>? = null,
 
-    // Area Selection (Copy on Move/Mirror/Rotate; 2-second hold = Cut to Transparent; Layer Detection Prompt)
+    // Area Selection (2-phase: adjust frame -> Confirm -> options incl. Stretch/Shrink, Capture Pattern, Remove courses/needles)
     val areaSelection: AreaSelectionRect? = null,
     val draftAreaRect: AreaSelectionRect? = null,
     val areaTargetMode: AreaTargetMode = AreaTargetMode.BASE_CANVAS,
     val areaDetectedLayerIds: List<Int> = emptyList(),
     val hasTransparentCutouts: Boolean = false,
+    val pickingAreaBgColor: Boolean = false,
+    val showCaptureAreaPatternDialog: Boolean = false,
 
     // Import Overlay, Pixel Alignment & Save-to-Pattern Dialogs
     val importOverlayUi: ImportOverlayUiState? = null,
@@ -273,6 +285,8 @@ data class StudioUiState(
     val edgeCleanupUi: EdgeCleanupUiState? = null,
     // Recorte de lienzo visual + numérico (Crop Canvas)
     val cropBounds: CropBounds? = null,
+    // Quitar pasadas (Y) o agujas (X)
+    val removeKnitUi: RemoveKnitUiState? = null,
     // Apariencia / Tema / Cuadrícula de píxeles + Menú organizado del estudio
     val appearance: StudioAppearanceConfig = StudioAppearanceConfig(),
     val showAppearanceDialog: Boolean = false,
@@ -338,7 +352,7 @@ data class StudioUiState(
         }
 
     val hasActiveConfirmableWork: Boolean
-        get() = pendingConfirmObject != null || areaSelection != null
+        get() = pendingConfirmObject != null || (areaSelection != null && !areaSelection.confirmed)
 
     val persistentNeedlesCourses: Pair<Int, Int>?
         get() {

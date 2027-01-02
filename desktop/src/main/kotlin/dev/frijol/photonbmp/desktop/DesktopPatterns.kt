@@ -2,9 +2,25 @@ package dev.frijol.photonbmp.desktop
 
 import java.awt.image.BufferedImage
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.Base64
 import java.util.Properties
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Límites seguros y umbrales para patterns en Windows Desktop (preparado para patrones gigantes como 1440×6000).
+ */
+object DesktopPatternLimits {
+    const val MAX_WIDTH = 8192
+    const val MAX_HEIGHT = 16384
+    const val MAX_GRID_EDITOR_DIM = 128
+    const val BINARY_STORAGE_THRESHOLD = 65_536
+}
 
 /**
  * Contenedor (carpeta) que agrupa patterns de una medida específica ancho × alto.
@@ -34,6 +50,38 @@ data class DesktopStitchPattern(
     val defaultColor2Idx: Int? = null,
     val savedTransparentBg: Boolean = false,
 ) {
+    fun fastContentHash(): Int {
+        val sz = cells.size
+        var h = width * 31 + height
+        h = 31 * h + sz
+        h = 31 * h + if (isMultiColor) 1 else 0
+        h = 31 * h + (transparentMask?.size ?: 0)
+        if (sz <= 4096) {
+            h = 31 * h + cells.contentHashCode()
+        } else {
+            val step = max(1, sz / 512)
+            var i = 0
+            while (i < sz) {
+                h = 31 * h + cells[i].toInt()
+                i += step
+            }
+            h = 31 * h + cells[sz - 1].toInt()
+            transparentMask?.let { m ->
+                val ms = m.size
+                if (ms > 0) {
+                    val mStep = max(1, ms / 128)
+                    var j = 0
+                    while (j < ms) {
+                        h = 31 * h + m[j].toInt()
+                        j += mStep
+                    }
+                    h = 31 * h + m[ms - 1].toInt()
+                }
+            }
+        }
+        return h
+    }
+
     fun sampleColorIndex(
         x: Int,
         y: Int,
@@ -64,14 +112,43 @@ data class DesktopStitchPattern(
         color1Idx: Int,
         color2Idx: Int,
         transparentBg: Boolean = false,
+    ): BufferedImage = toPreviewBufferedImage(
+        palette = palette,
+        color1Idx = color1Idx,
+        color2Idx = color2Idx,
+        transparentBg = transparentBg,
+        maxDim = max(width, height).coerceAtLeast(1),
+    )
+
+    fun toPreviewBufferedImage(
+        palette: ByteArray,
+        color1Idx: Int,
+        color2Idx: Int,
+        transparentBg: Boolean = false,
+        maxDim: Int = 256,
     ): BufferedImage {
-        val w = width.coerceAtLeast(1)
-        val h = height.coerceAtLeast(1)
-        val pixels = IntArray(w * h)
-        for (y in 0 until h) {
-            val row = y * w
-            for (x in 0 until w) {
-                val ci = sampleColorIndex(x, y, color1Idx, color2Idx, transparentBg)
+        val safeW = width.coerceAtLeast(1)
+        val safeH = height.coerceAtLeast(1)
+        val limit = maxDim.coerceAtLeast(1)
+        val outW: Int
+        val outH: Int
+        if (safeW <= limit && safeH <= limit) {
+            outW = safeW
+            outH = safeH
+        } else if (safeW >= safeH) {
+            outW = limit
+            outH = ((safeH.toDouble() * limit) / safeW).roundToInt().coerceIn(1, limit)
+        } else {
+            outH = limit
+            outW = ((safeW.toDouble() * limit) / safeH).roundToInt().coerceIn(1, limit)
+        }
+        val pixels = IntArray(outW * outH)
+        for (y in 0 until outH) {
+            val sy = ((y.toLong() * safeH) / outH).toInt().coerceIn(0, safeH - 1)
+            val row = y * outW
+            for (x in 0 until outW) {
+                val sx = ((x.toLong() * safeW) / outW).toInt().coerceIn(0, safeW - 1)
+                val ci = sampleColorIndex(sx, sy, color1Idx, color2Idx, transparentBg)
                 pixels[row + x] = if (ci == null) {
                     0x00000000
                 } else {
@@ -83,8 +160,8 @@ data class DesktopStitchPattern(
                 }
             }
         }
-        return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
-            setRGB(0, 0, w, h, pixels, 0, w)
+        return BufferedImage(outW, outH, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(0, 0, outW, outH, pixels, 0, outW)
         }
     }
 
@@ -111,9 +188,8 @@ data class DesktopStitchPattern(
         r = 31 * r + name.hashCode()
         r = 31 * r + width
         r = 31 * r + height
-        r = 31 * r + cells.contentHashCode()
+        r = 31 * r + fastContentHash()
         r = 31 * r + isMultiColor.hashCode()
-        r = 31 * r + (transparentMask?.contentHashCode() ?: 0)
         r = 31 * r + (defaultColor1Idx ?: -1)
         r = 31 * r + (defaultColor2Idx ?: -1)
         r = 31 * r + savedTransparentBg.hashCode()
@@ -226,6 +302,33 @@ object DesktopDefaultPatterns {
 object DesktopPatternStore {
     private val defaultFile = File(File(System.getProperty("user.home")), ".photon-bmp/patterns.properties")
 
+    private fun binDirFor(storeFile: File): File = File(storeFile.parentFile ?: File("."), "patterns_bin")
+
+    private fun sanitizeFileToken(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(96).ifBlank { "pat" }
+
+    private fun readGzipSafe(binDir: File, fileName: String): ByteArray? {
+        if (fileName.isBlank()) return null
+        val rootCanon = runCatching { binDir.canonicalPath }.getOrNull() ?: return null
+        val target = File(binDir, fileName)
+        val targetCanon = runCatching { target.canonicalPath }.getOrNull() ?: return null
+        if (!targetCanon.startsWith(rootCanon + File.separator) || !target.exists()) return null
+        return runCatching {
+            GZIPInputStream(FileInputStream(target)).use { it.readBytes() }
+        }.getOrNull()
+    }
+
+    private fun writeGzipAtomic(binDir: File, fileName: String, bytes: ByteArray): Boolean {
+        return runCatching {
+            binDir.mkdirs()
+            val target = File(binDir, fileName)
+            val tmp = File(binDir, "$fileName.tmp")
+            GZIPOutputStream(FileOutputStream(tmp)).use { it.write(bytes) }
+            if (target.exists()) target.delete()
+            tmp.renameTo(target)
+        }.getOrDefault(false)
+    }
+
     fun load(storeFile: File = defaultFile): Pair<List<DesktopPatternContainer>, List<DesktopStitchPattern>> {
         val containers = DesktopDefaultPatterns.defaultContainers().toMutableList()
         val patterns = DesktopDefaultPatterns.starterPatterns().toMutableList()
@@ -240,14 +343,15 @@ object DesktopPatternStore {
         for (i in 0 until cCount) {
             val id = props.getProperty("container.$i.id") ?: continue
             val name = props.getProperty("container.$i.name") ?: continue
-            val w = props.getProperty("container.$i.w")?.toIntOrNull() ?: continue
-            val h = props.getProperty("container.$i.h")?.toIntOrNull() ?: continue
+            val w = (props.getProperty("container.$i.w")?.toIntOrNull() ?: continue).coerceIn(1, DesktopPatternLimits.MAX_WIDTH)
+            val h = (props.getProperty("container.$i.h")?.toIntOrNull() ?: continue).coerceIn(1, DesktopPatternLimits.MAX_HEIGHT)
             val builtIn = props.getProperty("container.$i.builtIn", "false").toBoolean()
             if (containers.none { it.id == id }) {
                 containers.add(DesktopPatternContainer(id, name, w, h, builtIn))
             }
         }
 
+        val binDir = binDirFor(storeFile)
         val pCount = props.getProperty("pattern.count", "0").toIntOrNull() ?: 0
         val enc = Base64.getDecoder()
         for (i in 0 until pCount) {
@@ -256,16 +360,20 @@ object DesktopPatternStore {
             val name = props.getProperty("pattern.$i.name") ?: continue
             val w = props.getProperty("pattern.$i.w")?.toIntOrNull() ?: continue
             val h = props.getProperty("pattern.$i.h")?.toIntOrNull() ?: continue
-            val cellsB64 = props.getProperty("pattern.$i.cells") ?: continue
-            val cells = runCatching { enc.decode(cellsB64) }.getOrNull() ?: continue
+            if (w !in 1..DesktopPatternLimits.MAX_WIDTH || h !in 1..DesktopPatternLimits.MAX_HEIGHT) continue
+            val cellsFile = props.getProperty("pattern.$i.cellsFile").orEmpty()
+            val cells = (if (cellsFile.isNotEmpty()) readGzipSafe(binDir, cellsFile) else null)
+                ?: props.getProperty("pattern.$i.cells")?.takeIf { it.isNotEmpty() }?.let { runCatching { enc.decode(it) }.getOrNull() }
+                ?: continue
             if (cells.size != w * h) continue
             val multi = props.getProperty("pattern.$i.multi", "false").toBoolean()
-            val maskB64 = props.getProperty("pattern.$i.mask")
-            val mask = maskB64?.takeIf { it.isNotEmpty() }?.let { runCatching { enc.decode(it) }.getOrNull() }
+            val maskFile = props.getProperty("pattern.$i.maskFile").orEmpty()
+            val mask = (if (maskFile.isNotEmpty()) readGzipSafe(binDir, maskFile) else null)
+                ?: props.getProperty("pattern.$i.mask")?.takeIf { it.isNotEmpty() }?.let { runCatching { enc.decode(it) }.getOrNull() }
             val c1 = props.getProperty("pattern.$i.c1")?.toIntOrNull()
             val c2 = props.getProperty("pattern.$i.c2")?.toIntOrNull()
             val transBg = props.getProperty("pattern.$i.transBg", "false").toBoolean()
-            val pat = DesktopStitchPattern(id, cid, name, w, h, cells, multi, mask, c1, c2, transBg)
+            val pat = DesktopStitchPattern(id, cid, name, w, h, cells, multi, mask?.takeIf { it.size == w * h }, c1, c2, transBg)
             val existingIdx = patterns.indexOfFirst { it.id == id }
             if (existingIdx >= 0) patterns[existingIdx] = pat else patterns.add(pat)
         }
@@ -279,6 +387,8 @@ object DesktopPatternStore {
     ) {
         runCatching {
             storeFile.parentFile?.mkdirs()
+            val binDir = binDirFor(storeFile)
+            val usedBinFiles = HashSet<String>()
             val props = Properties()
             val customContainers = containers.filter { !it.isBuiltIn }
             props.setProperty("container.count", customContainers.size.toString())
@@ -294,19 +404,55 @@ object DesktopPatternStore {
             val customPatterns = patterns.filter { !it.id.startsWith("starter_") }
             props.setProperty("pattern.count", customPatterns.size.toString())
             customPatterns.forEachIndexed { i, p ->
+                val safeToken = sanitizeFileToken(p.id)
+                val useBinary = p.cells.size > DesktopPatternLimits.BINARY_STORAGE_THRESHOLD
                 props.setProperty("pattern.$i.id", p.id)
                 props.setProperty("pattern.$i.cid", p.containerId)
                 props.setProperty("pattern.$i.name", p.name)
                 props.setProperty("pattern.$i.w", p.width.toString())
                 props.setProperty("pattern.$i.h", p.height.toString())
-                props.setProperty("pattern.$i.cells", b64.encodeToString(p.cells))
+                if (useBinary) {
+                    val cellsName = "$safeToken.cells.gz"
+                    if (writeGzipAtomic(binDir, cellsName, p.cells)) {
+                        props.setProperty("pattern.$i.cellsFile", cellsName)
+                        usedBinFiles.add(cellsName)
+                    } else {
+                        props.setProperty("pattern.$i.cells", b64.encodeToString(p.cells))
+                    }
+                } else {
+                    props.setProperty("pattern.$i.cells", b64.encodeToString(p.cells))
+                }
                 props.setProperty("pattern.$i.multi", p.isMultiColor.toString())
-                props.setProperty("pattern.$i.mask", p.transparentMask?.let { b64.encodeToString(it) }.orEmpty())
+                val mask = p.transparentMask
+                if (mask != null) {
+                    if (useBinary) {
+                        val maskName = "$safeToken.mask.gz"
+                        if (writeGzipAtomic(binDir, maskName, mask)) {
+                            props.setProperty("pattern.$i.maskFile", maskName)
+                            usedBinFiles.add(maskName)
+                        } else {
+                            props.setProperty("pattern.$i.mask", b64.encodeToString(mask))
+                        }
+                    } else {
+                        props.setProperty("pattern.$i.mask", b64.encodeToString(mask))
+                    }
+                } else {
+                    props.setProperty("pattern.$i.mask", "")
+                }
                 if (p.defaultColor1Idx != null) props.setProperty("pattern.$i.c1", p.defaultColor1Idx.toString())
                 if (p.defaultColor2Idx != null) props.setProperty("pattern.$i.c2", p.defaultColor2Idx.toString())
                 props.setProperty("pattern.$i.transBg", p.savedTransparentBg.toString())
             }
             storeFile.outputStream().use { props.store(it, "Photon BMP Desktop Patterns") }
+
+            if (binDir.exists() && binDir.isDirectory) {
+                binDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.endsWith(".gz") && f.name !in usedBinFiles) {
+                        f.delete()
+                    }
+                }
+            }
         }
     }
 }
+

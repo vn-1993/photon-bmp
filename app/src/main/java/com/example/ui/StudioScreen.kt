@@ -68,10 +68,12 @@ import com.example.ui.panels.AppearanceDialog
 import com.example.ui.panels.BatchCompressionDialog
 import com.example.ui.panels.BottomToolCategory
 import com.example.ui.panels.BusyOverlay
+import com.example.ui.panels.CaptureAreaToPatternDialog
 import com.example.ui.panels.CloudStorageDialog
 import com.example.ui.panels.ColorProtectionOptionsDialog
 import com.example.ui.panels.ContourDialog
 import com.example.ui.panels.CropCanvasDialog
+import com.example.ui.panels.RemoveCoursesNeedlesDialog
 import com.example.ui.panels.DisconnectJointPickerDialog
 import com.example.ui.panels.EdgeCleanupDialog
 import com.example.ui.panels.EdgeCleanupSourcePickerDialog
@@ -408,6 +410,9 @@ fun StudioScreen(
         state.contourUi != null ||
         state.edgeCleanupUi != null ||
         state.cropBounds != null ||
+        state.removeKnitUi != null ||
+        state.showCaptureAreaPatternDialog ||
+        state.pickingAreaBgColor ||
         state.showAppearanceDialog ||
         state.showStudioMenu ||
         showPerfectionStudio ||
@@ -436,6 +441,9 @@ fun StudioScreen(
                 activeTourStep = null
                 GuidedTourPreferences.markCompleted(context)
             }
+            state.pickingAreaBgColor -> viewModel.cancelAreaBgColorPick()
+            state.showCaptureAreaPatternDialog -> viewModel.dismissCaptureAreaToPattern()
+            state.removeKnitUi != null -> viewModel.dismissRemoveCoursesNeedlesDialog()
             state.pendingFill != null -> viewModel.cancelPendingFill()
             showSaveHub -> showSaveHub = false
             showConversion -> showConversion = false
@@ -562,6 +570,7 @@ fun StudioScreen(
                     onPerfectionClick = { showPerfectionStudio = true },
                     onVectorizeClick = { viewModel.setShowVectorizeSourcePicker(true) },
                     onCropClick = { viewModel.openCropDialog() },
+                    onRemoveKnitClick = { viewModel.openRemoveCoursesNeedlesDialog() },
                     onEdgeCleanupClick = { viewModel.openEdgeCleanupDialog(com.example.engine.EdgeCleanupMode.DEJAG) },
                 )
 
@@ -641,6 +650,7 @@ fun StudioScreen(
         ContourDialog(state = state, viewModel = viewModel)
         EdgeCleanupDialog(state = state, viewModel = viewModel)
         CropCanvasDialog(state = state, viewModel = viewModel)
+        RemoveCoursesNeedlesDialog(state = state, viewModel = viewModel)
         AppearanceDialog(state = state, viewModel = viewModel)
         StudioMenuDialog(
             state = state,
@@ -720,6 +730,7 @@ fun StudioScreen(
         BmpConversionDialog(state = state, viewModel = viewModel)
         ResizeObjectDialog(state = state, viewModel = viewModel)
         SaveOverlayToPatternDialog(state = state, viewModel = viewModel)
+        CaptureAreaToPatternDialog(state = state, viewModel = viewModel)
         ConversionDialog(
             visible = showConversion,
             state = state,

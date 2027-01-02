@@ -192,7 +192,7 @@ fun PhotonTabletWorkspace(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (state.aligningOverlay == null) {
-                        if (state.areaSelection != null || state.tool == DrawTool.AREA_SELECT) {
+                        if (state.areaSelection != null || state.tool == DrawTool.AREA_SELECT || state.pickingAreaBgColor) {
                             InlineAreaSelectionBar(state = state, viewModel = viewModel)
                             Spacer(modifier = Modifier.height(6.dp))
                         }
@@ -345,6 +345,12 @@ private fun PhotonTabletTopBars(
                 selected = state.vectorizeUi != null,
                 testTag = "btn_tablet_vectorize",
                 onClick = { viewModel.setShowVectorizeSourcePicker(true) },
+            )
+            CadSmallToggleChip(
+                label = tr("Quitar pas/ag"),
+                selected = state.removeKnitUi != null,
+                testTag = "btn_tablet_remove_knit",
+                onClick = { viewModel.openRemoveCoursesNeedlesDialog() },
             )
             CadSmallToggleChip(
                 label = tr("Galería"),

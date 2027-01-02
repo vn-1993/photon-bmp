@@ -42,12 +42,15 @@ import com.example.engine.HardRasterizer
 import com.example.engine.ImageImportProcessor
 import com.example.engine.ImageOverlayObj
 import com.example.engine.IndexCleanup
+import com.example.engine.KnitRemoveAxis
+import com.example.engine.KnitRemoveMode
 import com.example.engine.SdiDisFolders
 import com.example.engine.LineObj
 import com.example.engine.MirrorMode
 import com.example.engine.PaletteMode
 import com.example.engine.PatternContainer
 import com.example.engine.PatternLibraryData
+import com.example.engine.PatternLimits
 import com.example.engine.PatternRepository
 import com.example.engine.PatternViewMode
 import com.example.engine.PhotonPalette
@@ -706,12 +709,241 @@ class StudioViewModel : ViewModel() {
             width = newW,
             height = newH,
             detectedColors = detected,
+            confirmed = false,
         )
         _uiState.update {
             it.copy(
                 areaSelection = updatedRect,
                 areaDetectedLayerIds = detectLayersForArea(st, updatedRect),
             )
+        }
+    }
+
+    fun setExactAreaSelectionBoundsLive(left: Int, top: Int, right: Int, bottom: Int) {
+        val st = _uiState.value
+        val cur = st.areaSelection ?: return
+        val l = left.coerceIn(0, (st.canvasWidth - 2).coerceAtLeast(0))
+        val t = top.coerceIn(0, (st.canvasHeight - 2).coerceAtLeast(0))
+        val r = right.coerceIn(l + 2, st.canvasWidth.coerceAtLeast(l + 2))
+        val b = bottom.coerceIn(t + 2, st.canvasHeight.coerceAtLeast(t + 2))
+        val newW = r - l
+        val newH = b - t
+        _uiState.update {
+            it.copy(
+                areaSelection = cur.copy(x = l, y = t, width = newW, height = newH, confirmed = false),
+                measureText = "Área ${newW}×${newH}px",
+            )
+        }
+    }
+
+    fun moveAreaSelectionFrame(origRect: AreaSelectionRect, dx: Int, dy: Int) {
+        val st = _uiState.value
+        val maxX = (st.canvasWidth - origRect.width).coerceAtLeast(0)
+        val maxY = (st.canvasHeight - origRect.height).coerceAtLeast(0)
+        val nx = (origRect.x + dx).coerceIn(0, maxX)
+        val ny = (origRect.y + dy).coerceIn(0, maxY)
+        _uiState.update {
+            it.copy(
+                areaSelection = origRect.copy(x = nx, y = ny, confirmed = false),
+                measureText = "Mover marco ($nx, $ny)",
+            )
+        }
+    }
+
+    fun finishMoveOrResizeAreaFrame() {
+        val st = _uiState.value
+        val cur = st.areaSelection ?: return
+        val comp = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = comp,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = cur,
+            transparentMask = baseTransparent,
+        )
+        val updated = cur.copy(detectedColors = detected, confirmed = false)
+        val hitLayerIds = detectLayersForArea(st, updated)
+        _uiState.update {
+            it.copy(
+                areaSelection = updated,
+                areaDetectedLayerIds = hitLayerIds,
+                measureText = null,
+            )
+        }
+    }
+
+    // =========================================================================
+    // QUITAR PASADAS (Y) Y AGUJAS (X)
+    // =========================================================================
+
+    fun openRemoveCoursesNeedlesDialog(initialArea: AreaSelectionRect? = null) {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val ui = if (initialArea != null) {
+            val pickCourses = initialArea.width >= w * 0.85f || initialArea.width >= initialArea.height
+            if (pickCourses) {
+                val maxRem = (h - 2).coerceAtLeast(0)
+                RemoveKnitUiState(
+                    axis = KnitRemoveAxis.COURSES_Y,
+                    mode = KnitRemoveMode.CONTIGUOUS_RANGE,
+                    start = initialArea.y.coerceIn(0, (h - 1).coerceAtLeast(0)),
+                    endExclusive = initialArea.bottom.coerceIn(1, h),
+                    count = initialArea.height.coerceIn(1, maxRem.coerceAtLeast(1)),
+                )
+            } else {
+                val maxRem = (w - 2).coerceAtLeast(0)
+                RemoveKnitUiState(
+                    axis = KnitRemoveAxis.NEEDLES_X,
+                    mode = KnitRemoveMode.CONTIGUOUS_RANGE,
+                    start = initialArea.x.coerceIn(0, (w - 1).coerceAtLeast(0)),
+                    endExclusive = initialArea.right.coerceIn(1, w),
+                    count = initialArea.width.coerceIn(1, maxRem.coerceAtLeast(1)),
+                )
+            }
+        } else {
+            RemoveKnitUiState(
+                axis = KnitRemoveAxis.COURSES_Y,
+                mode = KnitRemoveMode.CONTIGUOUS_RANGE,
+                start = (h / 2).coerceIn(0, (h - 1).coerceAtLeast(0)),
+                endExclusive = h,
+                count = minOf(20, (h - 2).coerceAtLeast(1)),
+            )
+        }
+        _uiState.update { it.copy(removeKnitUi = ui, pickingAreaBgColor = false) }
+    }
+
+    fun updateRemoveKnitUi(transform: (RemoveKnitUiState) -> RemoveKnitUiState) {
+        _uiState.update { st ->
+            val cur = st.removeKnitUi ?: return@update st
+            st.copy(removeKnitUi = transform(cur))
+        }
+    }
+
+    fun dismissRemoveCoursesNeedlesDialog() {
+        _uiState.update { it.copy(removeKnitUi = null) }
+    }
+
+    suspend fun buildRemoveKnitPreviewBitmap(
+        ui: RemoveKnitUiState,
+        maxDim: Int = 360,
+    ): Bitmap? {
+        val st = _uiState.value
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        if (w <= 0 || h <= 0) return null
+        val comp = buildCompositeIndexBuffer(st).copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        return withContext(Dispatchers.Default) {
+            val res = CanvasCropEngine.removeCoursesOrNeedles(
+                src = comp,
+                srcW = w,
+                srcH = h,
+                axis = ui.axis,
+                start = ui.start,
+                endExclusive = ui.endExclusive,
+                count = ui.count,
+                mode = ui.mode,
+                srcTransparent = transSnap,
+            )
+            val nw = res.newWidth.coerceAtLeast(1)
+            val nh = res.newHeight.coerceAtLeast(1)
+            val outW: Int
+            val outH: Int
+            if (nw <= maxDim && nh <= maxDim) {
+                outW = nw; outH = nh
+            } else if (nw >= nh) {
+                outW = maxDim; outH = ((nh.toDouble() * maxDim) / nw).roundToInt().coerceIn(1, maxDim)
+            } else {
+                outH = maxDim; outW = ((nw.toDouble() * maxDim) / nh).roundToInt().coerceIn(1, maxDim)
+            }
+            val pixels = IntArray(outW * outH)
+            for (y in 0 until outH) {
+                val sy = ((y.toLong() * nh) / outH).toInt().coerceIn(0, nh - 1)
+                val dstRow = y * outW
+                val srcRow = sy * nw
+                for (x in 0 until outW) {
+                    val sx = ((x.toLong() * nw) / outW).toInt().coerceIn(0, nw - 1)
+                    val sp = srcRow + sx
+                    val isTrans = res.transparentMask != null && res.transparentMask[sp]
+                    pixels[dstRow + x] = if (isTrans) {
+                        0x00000000
+                    } else {
+                        val ci = res.indices[sp].toInt() and 0xFF
+                        val po = ci * 3
+                        val r = if (po + 2 < palSnap.size) palSnap[po].toInt() and 0xFF else 0
+                        val g = if (po + 2 < palSnap.size) palSnap[po + 1].toInt() and 0xFF else 0
+                        val b = if (po + 2 < palSnap.size) palSnap[po + 2].toInt() and 0xFF else 0
+                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+            }
+            Bitmap.createBitmap(pixels, outW, outH, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    fun applyRemoveCoursesOrNeedles() {
+        val st = _uiState.value
+        val ui = st.removeKnitUi ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val comp = buildCompositeIndexBuffer(st)
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val protColors = st.protectedColors
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, removeKnitUi = null) }
+            val result = withContext(Dispatchers.Default) {
+                val r = CanvasCropEngine.removeCoursesOrNeedles(
+                    src = comp,
+                    srcW = w,
+                    srcH = h,
+                    axis = ui.axis,
+                    start = ui.start,
+                    endExclusive = ui.endExclusive,
+                    count = ui.count,
+                    mode = ui.mode,
+                    srcTransparent = transSnap,
+                )
+                val bmp = BmpCodec.indicesToBitmap(r.indices, r.newWidth, r.newHeight, palSnap, r.transparentMask)
+                r to bmp
+            }
+            val (res, bmp) = result
+            if (res.removedCount <= 0) {
+                bmp.recycle()
+                _uiState.update { it.copy(isBusy = false) }
+                showToast("No había pasadas o agujas para quitar")
+                return@launch
+            }
+            baseIdx = res.indices
+            baseTransparent = res.transparentMask
+            val oldBmp = backingBitmap
+            backingBitmap = bmp
+            _uiState.update { s ->
+                s.copy(
+                    canvasWidth = res.newWidth,
+                    canvasHeight = res.newHeight,
+                    baseBitmap = bmp.asImageBitmap(),
+                    objects = emptyList(),
+                    selectedId = null,
+                    selectedIds = emptySet(),
+                    pendingConfirmObjectId = null,
+                    draftObject = null,
+                    areaSelection = null,
+                    draftAreaRect = null,
+                    pickingAreaBgColor = false,
+                    hasTransparentCutouts = res.transparentMask != null,
+                    isBusy = false,
+                )
+            }
+            oldBmp?.recycle()
+            if (protColors.isNotEmpty()) rebuildProtectedMaskAsync(protColors)
+            val axisLbl = if (ui.axis == KnitRemoveAxis.COURSES_Y) "pasadas" else "agujas"
+            pushHistory("Quitar ${res.removedCount} $axisLbl (${res.newWidth}×${res.newHeight})", includeBase = true)
+            fitToScreen()
+            showToast("Lienzo: ${w}×${h} → ${res.newWidth}×${res.newHeight} (-${res.removedCount} $axisLbl)", 3600)
         }
     }
 
@@ -1830,8 +2062,8 @@ class StudioViewModel : ViewModel() {
     }
 
     fun createPatternContainer(width: Int, height: Int, customName: String? = null): PatternContainer {
-        val w = width.coerceIn(2, 128)
-        val h = height.coerceIn(2, 128)
+        val w = width.coerceIn(1, PatternLimits.MAX_WIDTH)
+        val h = height.coerceIn(1, PatternLimits.MAX_HEIGHT)
         val existing = _uiState.value.containers.firstOrNull { it.width == w && it.height == h && customName.isNullOrBlank() }
         if (existing != null) {
             showToast("El contenedor ${w}×${h} ya existe")
@@ -4246,7 +4478,290 @@ class StudioViewModel : ViewModel() {
         if (hitLayerIds.isNotEmpty()) {
             showToast("Se detectaron ${hitLayerIds.size} capas en el área · Elige dónde trabajar", 3400)
         } else {
-            showToast("Área entera seleccionada (${st.canvasWidth}×${st.canvasHeight}) · Elige color visible y pulsa Espejo H", 3200)
+            showToast("Área entera seleccionada (${st.canvasWidth}×${st.canvasHeight}) · Ajusta o pulsa ✓ Confirmar", 3200)
+        }
+    }
+
+    fun extendAreaSelectionFullWidth() {
+        val st = _uiState.value
+        val cur = st.areaSelection
+        val rect = if (cur != null) {
+            cur.copy(x = 0, width = st.canvasWidth, confirmed = false)
+        } else {
+            val h = (st.canvasHeight / 2).coerceAtLeast(2)
+            val y = ((st.canvasHeight - h) / 2).coerceAtLeast(0)
+            AreaSelectionRect(x = 0, y = y, width = st.canvasWidth, height = h, confirmed = false)
+        }
+        val composite = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = composite,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = rect,
+            transparentMask = baseTransparent,
+        )
+        val committed = rect.copy(detectedColors = detected)
+        val hitLayerIds = detectLayersForArea(st, committed)
+        _uiState.update {
+            it.copy(
+                tool = DrawTool.AREA_SELECT,
+                areaSelection = committed,
+                draftAreaRect = null,
+                pickingAreaBgColor = false,
+                areaTargetMode = if (hitLayerIds.isNotEmpty()) AreaTargetMode.ASK_USER else AreaTargetMode.BASE_CANVAS,
+                areaDetectedLayerIds = hitLayerIds,
+                selectedId = null,
+                selectedIds = emptySet(),
+            )
+        }
+        showToast("Selección a todo lo ancho (${committed.width}×${committed.height}) · Pulsa ✓ Confirmar", 2800)
+    }
+
+    fun extendAreaSelectionFullHeight() {
+        val st = _uiState.value
+        val cur = st.areaSelection
+        val rect = if (cur != null) {
+            cur.copy(y = 0, height = st.canvasHeight, confirmed = false)
+        } else {
+            val w = (st.canvasWidth / 2).coerceAtLeast(2)
+            val x = ((st.canvasWidth - w) / 2).coerceAtLeast(0)
+            AreaSelectionRect(x = x, y = 0, width = w, height = st.canvasHeight, confirmed = false)
+        }
+        val composite = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = composite,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = rect,
+            transparentMask = baseTransparent,
+        )
+        val committed = rect.copy(detectedColors = detected)
+        val hitLayerIds = detectLayersForArea(st, committed)
+        _uiState.update {
+            it.copy(
+                tool = DrawTool.AREA_SELECT,
+                areaSelection = committed,
+                draftAreaRect = null,
+                pickingAreaBgColor = false,
+                areaTargetMode = if (hitLayerIds.isNotEmpty()) AreaTargetMode.ASK_USER else AreaTargetMode.BASE_CANVAS,
+                areaDetectedLayerIds = hitLayerIds,
+                selectedId = null,
+                selectedIds = emptySet(),
+            )
+        }
+        showToast("Selección a todo lo largo (${committed.width}×${committed.height}) · Pulsa ✓ Confirmar", 2800)
+    }
+
+    fun reopenAreaSelectionFrame() {
+        val cur = _uiState.value.areaSelection ?: return
+        _uiState.update {
+            it.copy(
+                areaSelection = cur.copy(confirmed = false),
+                pickingAreaBgColor = false,
+            )
+        }
+    }
+
+    fun startAreaStretchShrinkBgPick() {
+        val cur = _uiState.value.areaSelection ?: return
+        if (!cur.confirmed) return
+        _uiState.update { it.copy(pickingAreaBgColor = true) }
+        showToast("Toca un color en la barra o sobre el dibujo para el fondo", 3600)
+    }
+
+    fun cancelAreaBgColorPick() {
+        _uiState.update { it.copy(pickingAreaBgColor = false) }
+    }
+
+    fun dominantBgCandidateForArea(): Int {
+        val st = _uiState.value
+        val rect = st.areaSelection
+        if (rect != null && rect.detectedColors.isNotEmpty()) {
+            return rect.detectedColors.first()
+        }
+        return if (baseIdx.isNotEmpty()) baseIdx[0].toInt() and 0xFF else 11
+    }
+
+    fun sampleCompositeColorAt(imgX: Float, imgY: Float): Int? {
+        val st = _uiState.value
+        val x = imgX.roundToInt()
+        val y = imgY.roundToInt()
+        if (x !in 0 until st.canvasWidth || y !in 0 until st.canvasHeight) return null
+        val tol = 4f / max(0.05f, st.zoom)
+        for (i in st.objects.lastIndex downTo 0) {
+            val o = st.objects[i]
+            if (o.hidden) continue
+            if (o is ImageOverlayObj) {
+                if (VectorGeometry.hitTestObject(o, x.toFloat(), y.toFloat(), 0.7f, ignoreLocked = true)) {
+                    val lx = (((x - o.x) / max(1f, o.w)) * o.srcWidth).toInt().coerceIn(0, o.srcWidth - 1)
+                    val ly = (((y - o.y) / max(1f, o.h)) * o.srcHeight).toInt().coerceIn(0, o.srcHeight - 1)
+                    val pos = ly * o.srcWidth + lx
+                    if (pos in o.colorIndices.indices && (pos !in o.transparentMask.indices || o.transparentMask[pos].toInt() == 0)) {
+                        return o.colorIndices[pos].toInt() and 0xFF
+                    }
+                }
+            } else if (VectorGeometry.hitTestObject(o, x.toFloat(), y.toFloat(), tol, ignoreLocked = true)) {
+                val p = o.patternFill
+                return p?.pattern?.sampleColorIndex(x, y, p.color1Idx, p.color2Idx, p.transparentBg) ?: o.colorIdx
+            }
+        }
+        return getPixelIndexAt(x.toFloat(), y.toFloat())
+    }
+
+    fun applyAreaStretchShrinkWithBgColor(bgColorIdx: Int?) {
+        val st = _uiState.value
+        val rect = st.areaSelection ?: return
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val composite = buildCompositeIndexBuffer(st)
+        val extracted = AreaSelectionEngine.extractAreaCopy(
+            compositeBuf = composite,
+            canvasW = w,
+            canvasH = h,
+            rect = rect,
+            palette = palette,
+            baseTransparentMask = baseTransparent,
+        )
+        if (extracted.opaquePixelCount == 0) {
+            _uiState.update { it.copy(pickingAreaBgColor = false) }
+            showToast("El área no tiene píxeles visibles")
+            return
+        }
+        val mask = baseTransparent ?: if (bgColorIdx == null) BooleanArray(w * h) else null
+        AreaSelectionEngine.fillAreaWithColor(
+            baseIdx = baseIdx,
+            baseTransparent = mask,
+            canvasW = w,
+            canvasH = h,
+            rect = rect,
+            bgColorIdx = bgColorIdx,
+            protectedColors = st.protectedColors,
+        )
+        if (mask != null) baseTransparent = mask
+        val bmp = BmpCodec.indicesToBitmap(baseIdx, w, h, palette, baseTransparent)
+        val oldBmp = backingBitmap
+        backingBitmap = bmp
+        oldBmp?.recycle()
+        if (st.protectedColors.isNotEmpty()) {
+            rebuildProtectedMaskAsync(st.protectedColors)
+        }
+        val overlay = ImageOverlayObj(
+            id = nextId++,
+            name = "Área (capa)",
+            colorIdx = rect.keepOnlyColorIdx ?: st.colorIdx,
+            strokeWidth = 1,
+            srcWidth = extracted.width,
+            srcHeight = extracted.height,
+            slotMap = extracted.slotMap,
+            slots = extracted.slots,
+            colorIndices = extracted.colorIndices,
+            transparentMask = extracted.transparentMask,
+            x = rect.x.toFloat(),
+            y = rect.y.toFloat(),
+            w = extracted.width.toFloat(),
+            h = extracted.height.toFloat(),
+        )
+        _uiState.update { s ->
+            s.copy(
+                baseBitmap = bmp.asImageBitmap(),
+                hasTransparentCutouts = baseTransparent != null,
+                objects = s.objects + overlay,
+                selectedId = overlay.id,
+                selectedIds = setOf(overlay.id),
+                pendingConfirmObjectId = overlay.id,
+                tool = DrawTool.SELECT,
+                areaSelection = null,
+                draftAreaRect = null,
+                pickingAreaBgColor = false,
+                measureText = null,
+            )
+        }
+        pushHistory("Estirar/achicar área", includeBase = true)
+        val bgMsg = if (bgColorIdx == null) "transparente" else "#$bgColorIdx ${PhotonPalette.colorForIndex(bgColorIdx).name}"
+        showToast("Capa lista (fondo $bgMsg) · Estira/achica y pulsa ✓ Aplicar", 3600)
+    }
+
+    fun materializeConfirmedAreaAsLayer(cutOriginal: Boolean) {
+        val st = _uiState.value
+        val rect = st.areaSelection ?: return
+        _uiState.update { it.copy(areaSelection = rect.copy(cutOriginal = cutOriginal)) }
+        val res = materializeAreaInternal(action = null, pushHistoryNow = true)
+        if (res != null) {
+            val (overlay, _) = res
+            _uiState.update { s ->
+                s.copy(
+                    pendingConfirmObjectId = overlay.id,
+                    selectedId = overlay.id,
+                    selectedIds = setOf(overlay.id),
+                    pickingAreaBgColor = false,
+                )
+            }
+        } else {
+            showToast("El área no tiene píxeles visibles")
+        }
+    }
+
+    fun requestCaptureAreaToPattern() {
+        val cur = _uiState.value.areaSelection ?: return
+        if (!cur.confirmed) return
+        _uiState.update { it.copy(showCaptureAreaPatternDialog = true, pickingAreaBgColor = false) }
+    }
+
+    fun dismissCaptureAreaToPattern() {
+        _uiState.update { it.copy(showCaptureAreaPatternDialog = false) }
+    }
+
+    fun confirmCaptureAreaToPattern(name: String, targetW: Int, targetH: Int) {
+        val st = _uiState.value
+        val rect = st.areaSelection ?: return
+        val outW = targetW.coerceIn(1, PatternLimits.MAX_WIDTH)
+        val outH = targetH.coerceIn(1, PatternLimits.MAX_HEIGHT)
+        val w = st.canvasWidth
+        val h = st.canvasHeight
+        val composite = buildCompositeIndexBuffer(st).copyOf()
+        val transSnap = baseTransparent?.copyOf()
+        val palSnap = palette.copyOf()
+        val existingContainer = st.containers.firstOrNull { it.width == outW && it.height == outH }
+        val container = existingContainer ?: PatternContainer(
+            id = "c_${outW}x${outH}_${UUID.randomUUID().toString().take(5)}",
+            name = "${outW}×${outH}",
+            width = outW,
+            height = outH,
+            isBuiltIn = false,
+        )
+        val createdNewContainer = existingContainer == null
+        val cleanName = name.trim().ifEmpty { "Área ${outW}×${outH}" }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, showCaptureAreaPatternDialog = false) }
+            val pattern = withContext(Dispatchers.Default) {
+                val extracted = AreaSelectionEngine.extractAreaCopy(
+                    compositeBuf = composite,
+                    canvasW = w,
+                    canvasH = h,
+                    rect = rect,
+                    palette = palSnap,
+                    baseTransparentMask = transSnap,
+                )
+                AreaSelectionEngine.extractedToStitchPattern(
+                    extracted = extracted,
+                    patternId = "pat_${UUID.randomUUID().toString().take(8)}",
+                    containerId = container.id,
+                    name = cleanName,
+                    targetW = outW,
+                    targetH = outH,
+                )
+            }
+            _uiState.update { s ->
+                s.copy(
+                    containers = if (createdNewContainer) s.containers + container else s.containers,
+                    patterns = s.patterns + pattern,
+                    isBusy = false,
+                )
+            }
+            persistPatternLibrary()
+            val storedNote = if (outW.toLong() * outH.toLong() > PatternLimits.BINARY_STORAGE_THRESHOLD) " · GZIP" else ""
+            showToast("Pattern \"$cleanName\" (${outW}×${outH}$storedNote) guardado", 3600)
         }
     }
 
@@ -4288,6 +4803,8 @@ class StudioViewModel : ViewModel() {
             st.copy(
                 areaSelection = null,
                 draftAreaRect = null,
+                pickingAreaBgColor = false,
+                showCaptureAreaPatternDialog = false,
                 areaTargetMode = AreaTargetMode.BASE_CANVAS,
                 areaDetectedLayerIds = emptyList(),
                 selectedId = if (st.tool == DrawTool.AREA_SELECT) null else st.selectedId,
@@ -4570,8 +5087,8 @@ class StudioViewModel : ViewModel() {
 
     fun confirmSaveOverlayToPattern(overlayId: Int, patternName: String, targetW: Int, targetH: Int) {
         val overlay = _uiState.value.objects.firstOrNull { it.id == overlayId } as? ImageOverlayObj ?: return
-        val w = targetW.coerceIn(2, 128)
-        val h = targetH.coerceIn(2, 128)
+        val w = targetW.coerceIn(1, PatternLimits.MAX_WIDTH)
+        val h = targetH.coerceIn(1, PatternLimits.MAX_HEIGHT)
         val st = _uiState.value
         val existingContainer = st.containers.firstOrNull { it.width == w && it.height == h }
         val container = existingContainer ?: PatternContainer(
@@ -4583,6 +5100,38 @@ class StudioViewModel : ViewModel() {
         )
         val createdNewContainer = existingContainer == null
         val cleanName = patternName.trim().ifEmpty { overlay.name }
+        val isLarge = w.toLong() * h.toLong() > PatternLimits.BINARY_STORAGE_THRESHOLD
+
+        if (isLarge) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isBusy = true, saveOverlayToPatternId = null) }
+                val pattern = withContext(Dispatchers.Default) {
+                    ImageImportProcessor.overlayToStitchPattern(
+                        overlay = overlay,
+                        patternId = "pat_${UUID.randomUUID().toString().take(8)}",
+                        containerId = container.id,
+                        name = cleanName,
+                        targetW = w,
+                        targetH = h,
+                    )
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        containers = if (createdNewContainer) s.containers + container else s.containers,
+                        patterns = s.patterns + pattern,
+                        isBusy = false,
+                    )
+                }
+                persistPatternLibrary()
+                showToast(
+                    if (createdNewContainer) "Guardado en nuevo contenedor ${w}×${h}: \"$cleanName\""
+                    else "Guardado en contenedor ${container.name}: \"$cleanName\"",
+                    3600,
+                )
+            }
+            return
+        }
+
         val pattern = ImageImportProcessor.overlayToStitchPattern(
             overlay = overlay,
             patternId = "pat_${UUID.randomUUID().toString().take(8)}",
@@ -4613,8 +5162,8 @@ class StudioViewModel : ViewModel() {
 
     fun resizeSelectedObject(newW: Int, newH: Int) {
         val sel = _uiState.value.selectedObject as? BoxVectorObject ?: return
-        val w = newW.coerceIn(2, 4096).toFloat()
-        val h = newH.coerceIn(2, 8000).toFloat()
+        val w = newW.coerceIn(2, PatternLimits.MAX_WIDTH).toFloat()
+        val h = newH.coerceIn(2, PatternLimits.MAX_HEIGHT).toFloat()
         val cx = sel.x + sel.w / 2f
         val cy = sel.y + sel.h / 2f
         val updated = sel.withBox(
@@ -4827,6 +5376,11 @@ class StudioViewModel : ViewModel() {
     fun setActiveColor(idx: Int, applyToSelected: Boolean = true) {
         val color = PhotonPalette.colorForIndex(idx)
         val st0 = _uiState.value
+
+        if (st0.pickingAreaBgColor) {
+            applyAreaStretchShrinkWithBgColor(color.idx)
+            return
+        }
 
         // If Pattern Mode is active (and it's a 2-color stitch pattern), tapping a color sets Pattern Color 1 or 2 and saves it!
         if (st0.activePattern != null && !st0.activePattern.isMultiColor) {
@@ -5490,20 +6044,26 @@ class StudioViewModel : ViewModel() {
 
     fun confirmAreaSelection() {
         val st = _uiState.value
-        if (st.areaSelection == null) return
+        val cur = st.areaSelection ?: return
+        if (cur.confirmed) return
+        val comp = buildCompositeIndexBuffer(st)
+        val detected = AreaSelectionEngine.detectColorsInArea(
+            compositeBuf = comp,
+            canvasW = st.canvasWidth,
+            canvasH = st.canvasHeight,
+            rect = cur,
+            transparentMask = baseTransparent,
+        )
         _uiState.update {
             it.copy(
-                areaSelection = null,
+                areaSelection = cur.copy(confirmed = true, detectedColors = detected),
                 draftAreaRect = null,
-                areaTargetMode = AreaTargetMode.BASE_CANVAS,
-                areaDetectedLayerIds = emptyList(),
-                selectedId = null,
-                selectedIds = emptySet(),
+                pickingAreaBgColor = false,
                 loupe = it.loupe.copy(active = false),
                 measureText = null,
             )
         }
-        showToast("Selección confirmada", 2000)
+        showToast("Área confirmada · Elige una acción abajo (Estirar, Pattern, Quitar pas/ag…)", 2800)
     }
 
     fun confirmPendingObject() {

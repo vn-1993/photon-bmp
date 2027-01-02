@@ -15,14 +15,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +65,7 @@ import com.example.ui.theme.PhotonCyan
 import com.example.ui.theme.PhotonCyanContainer
 import com.example.ui.theme.PhotonEmerald
 import com.example.ui.theme.PhotonEmeraldContainer
+import com.example.ui.theme.PhotonFuchsia
 import com.example.ui.theme.PhotonRose
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioBorder
@@ -66,13 +75,11 @@ import com.example.ui.theme.StudioOnSurfaceMuted
 
 /**
  * Contextual Area Selection bar shown directly above the bottom dock when
- * [DrawTool.AREA_SELECT] is active or an [AreaSelectionRect] is present.
+ * [DrawTool.AREA_SELECT] is active, an [AreaSelectionRect] is present, or picking bg color.
  *
- * Supports:
- * - 1-tap "Área entera" (select full canvas)
- * - Copy mode (default) vs Cut-to-Transparent mode (2s hold or tap toggle)
- * - Single-color transparency filter ("todo transparente menos [color]")
- * - Instant Mirror H / Mirror V / Rotate 90° acting just like moving (copy or cut)
+ * Phase 1 (unconfirmed): full canvas / full width / full height, exact W×H editor, ✓ Confirmar.
+ * Phase 2 (confirmed): Estirar/Achicar (prompts bg color), Capturar Pattern (unlimited non-square),
+ * Quitar pasadas/agujas, Copiar/Cortar a capa, Espejo H/V, Rotar 90°, Recortar, Editar marco.
  */
 @Composable
 fun InlineAreaSelectionBar(
@@ -81,11 +88,106 @@ fun InlineAreaSelectionBar(
 ) {
     if (state.aligningOverlay != null) return
     val area = state.areaSelection
-    if (area == null && state.tool != DrawTool.AREA_SELECT) return
-    if (area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS) return
+    if (area == null && state.tool != DrawTool.AREA_SELECT && !state.pickingAreaBgColor) return
+    if (area != null && state.areaTargetMode == AreaTargetMode.FLOATING_LAYERS && !state.pickingAreaBgColor) return
     var showPrecisionEditor by remember { mutableStateOf(false) }
 
     val barShape = RoundedCornerShape(12.dp)
+
+    // Mode A: Picking background color for Stretch / Shrink (tap color rail OR tap canvas drawing!)
+    if (state.pickingAreaBgColor) {
+        val domIdx = remember(area, state.canvasWidth, state.canvasHeight) {
+            viewModel.dominantBgCandidateForArea()
+        }
+        val domColor = PhotonPalette.colorForIndex(domIdx)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .testTag("area_bg_color_picker_bar"),
+            shape = barShape,
+            color = Color.Transparent,
+            shadowElevation = 14.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(barShape)
+                    .background(CadPanelBrush)
+                    .border(width = 1.6.dp, color = PhotonAmber, shape = barShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Palette, contentDescription = null, tint = PhotonAmber, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = tr("Elige el color de fondo: toca un color en la barra o sobre el dibujo"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudioOnSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.applyAreaStretchShrinkWithBgColor(domIdx) }
+                            .testTag("btn_area_bg_dominant"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = PhotonCyanContainer,
+                        border = BorderStroke(1.dp, PhotonCyan),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(domColor.composeColor)
+                                    .border(1.dp, Color.White, RoundedCornerShape(4.dp)),
+                            )
+                            Text(
+                                text = "${tr("Usar")} #${domColor.idx}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PhotonCyan,
+                            )
+                        }
+                    }
+                    AreaActionChip(
+                        label = tr("Transparente"),
+                        icon = Icons.Filled.ContentCut,
+                        accent = PhotonAmber,
+                        selected = true,
+                        testTag = "btn_area_bg_transparent",
+                        onClick = { viewModel.applyAreaStretchShrinkWithBgColor(null) },
+                    )
+                    AreaActionChip(
+                        label = tr("Cancelar"),
+                        icon = Icons.Filled.Close,
+                        accent = PhotonRose,
+                        selected = false,
+                        testTag = "btn_area_bg_cancel",
+                        onClick = { viewModel.cancelAreaBgColorPick() },
+                    )
+                }
+            }
+        }
+        return
+    }
+
     if (area != null && state.areaTargetMode == AreaTargetMode.ASK_USER) {
         val count = state.areaDetectedLayerIds.size
         val layersDetectedTitle = tr("Capas detectadas en el área")
@@ -171,63 +273,95 @@ fun InlineAreaSelectionBar(
                 .clip(barShape)
                 .background(CadPanelBrush)
                 .border(
-                    width = 1.dp,
-                    color = if (area?.cutOriginal == true) PhotonAmber else StudioBorderAccent,
+                    width = if (area?.confirmed == true) 1.5.dp else 1.dp,
+                    color = when {
+                        area?.confirmed == true -> PhotonCyan
+                        area?.cutOriginal == true -> PhotonAmber
+                        else -> StudioBorderAccent
+                    },
                     shape = barShape,
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Row 1: Full-Area button, Copy/Cut indicator, and instant Mirror/Rotate transforms
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                AreaActionChip(
-                    label = tr("Área entera"),
-                    photonKind = PhotonActionIconKind.FULL_AREA,
-                    accent = PhotonEmerald,
-                    selected = area != null && area.width == state.canvasWidth && area.height == state.canvasHeight,
-                    testTag = "btn_area_select_all",
-                    onClick = { viewModel.selectEntireCanvasArea() },
-                )
-
-                if (area != null) {
-                    AreaActionChip(
-                        label = "${area.width}×${area.height} px",
-                        icon = Icons.Filled.Tune,
-                        accent = PhotonCyan,
-                        selected = showPrecisionEditor,
-                        testTag = "btn_area_precision_toggle",
-                        onClick = { showPrecisionEditor = !showPrecisionEditor },
+            if (area != null && area.confirmed) {
+                // Phase 2: Confirmed Area Options bar!
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "✓ ${tr("Área confirmada")} · ↔${area.width} × ↕${area.height} px",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PhotonCyan,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AreaActionChip(
+                            label = tr("Editar marco"),
+                            icon = Icons.Filled.Edit,
+                            accent = StudioOnSurfaceMuted,
+                            selected = false,
+                            testTag = "btn_area_reopen_frame",
+                            onClick = { viewModel.reopenAreaSelectionFrame() },
+                        )
+                        AreaActionChip(
+                            label = tr("Cerrar"),
+                            icon = Icons.Filled.Close,
+                            accent = PhotonRose,
+                            selected = false,
+                            testTag = "btn_area_clear",
+                            onClick = { viewModel.clearAreaSelection() },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     AreaActionChip(
-                        label = tr("Recortar"),
-                        icon = Icons.Filled.Crop,
-                        accent = PhotonEmerald,
-                        selected = false,
-                        testTag = "btn_area_crop_canvas",
-                        onClick = {
-                            viewModel.openCropDialog(
-                                initialBounds = CropBounds(
-                                    left = area.x,
-                                    top = area.y,
-                                    right = area.x + area.width,
-                                    bottom = area.y + area.height,
-                                )
-                            )
-                        },
-                    )
-                    AreaActionChip(
-                        label = if (area.cutOriginal) tr("CORTE (transp.)") else tr("COPIA (mantiene)"),
-                        icon = if (area.cutOriginal) Icons.Filled.ContentCut else Icons.Filled.ContentCopy,
-                        accent = if (area.cutOriginal) PhotonAmber else PhotonCyan,
+                        label = tr("Estirar / Achicar"),
+                        icon = Icons.Filled.OpenWith,
+                        accent = PhotonAmber,
                         selected = true,
-                        testTag = "btn_area_toggle_cut",
-                        onClick = { viewModel.toggleAreaCutMode() },
+                        testTag = "btn_area_stretch_shrink",
+                        onClick = { viewModel.startAreaStretchShrinkBgPick() },
+                    )
+                    AreaActionChip(
+                        label = tr("Capturar Pattern"),
+                        icon = Icons.Filled.GridView,
+                        accent = PhotonEmerald,
+                        selected = true,
+                        testTag = "btn_area_capture_pattern",
+                        onClick = { viewModel.requestCaptureAreaToPattern() },
+                    )
+                    AreaActionChip(
+                        label = tr("Quitar pas/ag"),
+                        icon = Icons.Filled.UnfoldLess,
+                        accent = PhotonFuchsia,
+                        selected = true,
+                        testTag = "btn_area_remove_knit",
+                        onClick = { viewModel.openRemoveCoursesNeedlesDialog(area) },
+                    )
+                    AreaActionChip(
+                        label = tr("Copiar → Capa"),
+                        icon = Icons.Filled.ContentCopy,
+                        accent = PhotonCyan,
+                        selected = false,
+                        testTag = "btn_area_copy_layer",
+                        onClick = { viewModel.materializeConfirmedAreaAsLayer(cutOriginal = false) },
+                    )
+                    AreaActionChip(
+                        label = tr("Cortar → Capa"),
+                        icon = Icons.Filled.ContentCut,
+                        accent = PhotonAmber,
+                        selected = false,
+                        testTag = "btn_area_cut_layer",
+                        onClick = { viewModel.materializeConfirmedAreaAsLayer(cutOriginal = true) },
                     )
                     AreaActionChip(
                         label = tr("Espejo H"),
@@ -254,33 +388,103 @@ fun InlineAreaSelectionBar(
                         onClick = { viewModel.transformAreaSelection(StudioViewModel.AreaTransformAction.ROTATE_90) },
                     )
                     AreaActionChip(
-                        label = tr("Quitar"),
-                        icon = Icons.Filled.Close,
-                        accent = PhotonRose,
+                        label = tr("Recortar"),
+                        icon = Icons.Filled.Crop,
+                        accent = PhotonEmerald,
                         selected = false,
-                        testTag = "btn_area_clear",
-                        onClick = { viewModel.clearAreaSelection() },
+                        testTag = "btn_area_crop_canvas",
+                        onClick = {
+                            viewModel.openCropDialog(
+                                initialBounds = CropBounds(
+                                    left = area.x,
+                                    top = area.y,
+                                    right = area.x + area.width,
+                                    bottom = area.y + area.height,
+                                )
+                            )
+                        },
                     )
-                } else {
-                    Text(
-                        text = tr("Arrastra en el lienzo o pulsa Área entera"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = StudioOnSurfaceMuted,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                }
+            } else {
+                // Phase 1: Frame adjustment bar (Full area, Full width, Full height, WxH editor, Confirm!)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AreaActionChip(
+                        label = tr("Área entera"),
+                        photonKind = PhotonActionIconKind.FULL_AREA,
+                        accent = PhotonEmerald,
+                        selected = area != null && area.width == state.canvasWidth && area.height == state.canvasHeight,
+                        testTag = "btn_area_select_all",
+                        onClick = { viewModel.selectEntireCanvasArea() },
                     )
                     AreaActionChip(
-                        label = tr("Cerrar"),
-                        icon = Icons.Filled.Close,
-                        accent = PhotonRose,
-                        selected = false,
-                        testTag = "btn_area_exit_tool",
-                        onClick = { viewModel.setTool(DrawTool.SELECT) },
+                        label = tr("A todo lo ancho"),
+                        icon = Icons.Filled.SwapHoriz,
+                        accent = PhotonCyan,
+                        selected = area != null && area.width == state.canvasWidth && area.height < state.canvasHeight,
+                        testTag = "btn_area_full_width",
+                        onClick = { viewModel.extendAreaSelectionFullWidth() },
                     )
+                    AreaActionChip(
+                        label = tr("A todo lo largo"),
+                        icon = Icons.Filled.Height,
+                        accent = PhotonCyan,
+                        selected = area != null && area.height == state.canvasHeight && area.width < state.canvasWidth,
+                        testTag = "btn_area_full_height",
+                        onClick = { viewModel.extendAreaSelectionFullHeight() },
+                    )
+
+                    if (area != null) {
+                        AreaActionChip(
+                            label = "${area.width}×${area.height} px",
+                            icon = Icons.Filled.Tune,
+                            accent = PhotonCyan,
+                            selected = showPrecisionEditor,
+                            testTag = "btn_area_precision_toggle",
+                            onClick = { showPrecisionEditor = !showPrecisionEditor },
+                        )
+                        AreaActionChip(
+                            label = tr("Confirmar"),
+                            icon = Icons.Filled.Check,
+                            accent = PhotonEmerald,
+                            selected = true,
+                            testTag = "btn_area_confirm_inline",
+                            onClick = { viewModel.confirmAreaSelection() },
+                        )
+                        AreaActionChip(
+                            label = tr("Quitar"),
+                            icon = Icons.Filled.Close,
+                            accent = PhotonRose,
+                            selected = false,
+                            testTag = "btn_area_clear",
+                            onClick = { viewModel.clearAreaSelection() },
+                        )
+                    } else {
+                        Text(
+                            text = tr("Arrastra o elige ancho/largo"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StudioOnSurfaceMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        AreaActionChip(
+                            label = tr("Cerrar"),
+                            icon = Icons.Filled.Close,
+                            accent = PhotonRose,
+                            selected = false,
+                            testTag = "btn_area_exit_tool",
+                            onClick = { viewModel.setTool(DrawTool.SELECT) },
+                        )
+                    }
                 }
             }
 
             // Row 1B: Ajuste numérico exacto al píxel de los 4 lados de la selección (evita saltos al soltar el dedo)
-            if (area != null && showPrecisionEditor) {
+            if (area != null && showPrecisionEditor && !area.confirmed) {
                 val left = area.x
                 val top = area.y
                 val right = (area.x + area.width).coerceAtMost(state.canvasWidth)
